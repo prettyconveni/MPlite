@@ -51,6 +51,8 @@ public final class WebDavClient implements RemoteClient {
     /** Non-null when the server answered a Basic attempt with a Digest challenge. */
     private volatile DigestAuth digest;
     private final String basicAuthorization;
+    /** OpenList/AList and token-based servers: blank username, token as the password. */
+    private final String bearerAuthorization;
 
     public WebDavClient(String address, String username, String password) {
         HttpUrl parsed = HttpUrl.get(address);
@@ -64,6 +66,8 @@ public final class WebDavClient implements RemoteClient {
                 ? parsed.encodedPath() : parsed.encodedPath() + "/").build();
         basicAuthorization = this.username.isEmpty() ? null
                 : Credentials.basic(this.username, this.password, StandardCharsets.UTF_8);
+        bearerAuthorization = this.username.isEmpty() && !this.password.isEmpty()
+                ? "Bearer " + this.password : null;
         // Redirects are handled below, confined to this origin and collection.
         http = new OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS)
@@ -86,12 +90,20 @@ public final class WebDavClient implements RemoteClient {
         int code = response.code();
         if (code == 401) throw new IOException("WebDAV HTTP 401: the server rejected the credentials"
                 + challengeSummary(response)
-                + ". Check the username and password; accounts with two-factor login (Nextcloud, ownCloud,"
-                + " Synology) must use an app password instead of the login password. AList/OpenList expose WebDAV"
-                + " at .../dav, not at the site root, and the account needs the WebDAV permission enabled.");
+                + ". Check the username and password, and make sure neither is empty or has a trailing space."
+                + " Accounts with two-factor login (Nextcloud, ownCloud, Synology) must use an app password"
+                + " instead of the login password. AList/OpenList expose WebDAV at .../dav, not at the site root,"
+                + " and the account needs the WebDAV read permission enabled.");
         if (code == 403) throw new IOException("WebDAV HTTP 403: signed in, but this account may not read"
                 + " this collection" + challengeSummary(response)
                 + "; check the sharing settings and folder permissions on the server");
+        if (code == 429) {
+            String retry = response.header("Retry-After");
+            throw new IOException("WebDAV HTTP 429: too many failed sign-in attempts from this address."
+                    + " OpenList/AList lock WebDAV for about five minutes after a handful of wrong passwords;"
+                    + " wait" + (retry == null ? "" : " " + retry + " seconds") + " and retry with the password"
+                    + " copied from the OpenList admin panel.");
+        }
         throw new IOException("WebDAV HTTP " + code);
     }
 
@@ -123,6 +135,7 @@ public final class WebDavClient implements RemoteClient {
             Request.Builder builder = request.newBuilder();
             if (current != null) builder.header("Authorization", current.authorization(request.method(), request.url()));
             else if (basicAuthorization != null) builder.header("Authorization", basicAuthorization);
+            else if (bearerAuthorization != null) builder.header("Authorization", bearerAuthorization);
             request = builder.build();
         }
         Response response = follow(request);

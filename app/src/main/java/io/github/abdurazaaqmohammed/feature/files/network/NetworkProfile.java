@@ -26,6 +26,11 @@ public final class NetworkProfile {
             HttpUrl url = HttpUrl.get(address);
             if (!url.username().isEmpty() || !url.password().isEmpty() || url.query() != null || url.fragment() != null)
                 throw new IllegalArgumentException("Enter an HTTP(S) collection URL without credentials, query or fragment");
+            // A copy from a terminal or password manager often keeps a trailing
+            // space or newline; that alone turns a valid password into HTTP 401.
+            if (!username.equals(username.trim()) || !password.equals(password.trim()))
+                throw new IllegalArgumentException("The username or password starts or ends with a space."
+                        + " Re-enter both without surrounding spaces or line breaks");
         } else if (protocol.equals("smb")) {
             URI uri = smbUri();
             RemotePath.validateName(share());
