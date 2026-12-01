@@ -85,6 +85,28 @@ public final class WebDavClient implements RemoteClient {
         return new Request.Builder().url(url(path));
     }
 
+    /**
+     * Unauthenticated OPTIONS probe. OpenList/AList answer OPTIONS as a guest even when
+     * every other method needs a login, so a wrong collection path can be spotted without
+     * spending one of the server's limited failed-sign-in attempts.
+     */
+    static boolean answersWebdav(String address) {
+        HttpUrl url;
+        try { url = HttpUrl.get(address); } catch (Exception invalid) { return false; }
+        OkHttpClient probe = new OkHttpClient.Builder()
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
+                .followRedirects(true).followSslRedirects(true).build();
+        Request request = new Request.Builder().url(url).method("OPTIONS", null).build();
+        try (Response response = probe.newCall(request).execute()) {
+            int code = response.code();
+            if (response.header("DAV") != null) return true;
+            return code == 200 || code == 207 || code == 405;
+        } catch (Exception offline) {
+            return false;
+        }
+    }
+
     private static void requireSuccess(Response response) throws IOException {
         if (response.isSuccessful()) return;
         int code = response.code();

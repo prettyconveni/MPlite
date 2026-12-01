@@ -360,13 +360,22 @@ public final class NetworkController {
      * so that one case is retried at {@code /dav} and the address is repaired.
      */
     private RemoteClient openVerified(NetworkProfile profile, String[] corrected) throws Exception {
+        // Pick the collection path with a free OPTIONS probe first: OpenList/AList answer
+        // OPTIONS as a guest but count every wrong Basic login, and a handful of those
+        // lock the whole address out with HTTP 429.
+        String candidate = davEndpointCandidate(profile);
+        if (candidate != null && WebDavClient.answersWebdav(candidate)
+                && !WebDavClient.answersWebdav(profile.address)) {
+            profile.address = candidate;
+            corrected[0] = candidate;
+            candidate = null;
+        }
         RemoteClient client = profile.connect();
         try {
             requireRoot(client);
             return client;
         } catch (Exception first) {
             client.close();
-            String candidate = davEndpointCandidate(profile);
             if (candidate == null) throw first;
             NetworkProfile probe = copyOf(profile);
             probe.address = candidate;
