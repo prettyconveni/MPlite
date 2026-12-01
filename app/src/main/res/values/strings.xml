@@ -3,7 +3,7 @@
     <string name="success_saved">File saved successfully to %s</string>
     <string name="enable_logs" >Save logs</string>
     <string name="xposed_patcher_lite_title">LSPatch</string>
-    <string name="xposed_patcher_lite_message">The Xposed patcher engine (LSPatch) is not bundled in the lite build. Install the full version of MP Manager to patch APKs with embedded modules.</string>
+    <string name="xposed_patcher_lite_message">The Xposed patcher engine (LSPatch) is not bundled in the lite build. Install the full version of MPlite to patch APKs with embedded modules.</string>
     <string name="sign_apk_after_merge">Sign the APK after merging</string>
     <string name="signing">Signing %1$s</string>
     <string name="saving">Saving…</string>
