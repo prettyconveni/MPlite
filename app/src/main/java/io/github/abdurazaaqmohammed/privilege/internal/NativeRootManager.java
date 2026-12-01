@@ -468,7 +468,14 @@ public final class NativeRootManager {
                         if (control != null) control.checkpoint();
                     }
                 };
-                if (!FileUtils.deleteTree(file, listener)) throw new NativeDeleteException("Cannot delete " + path);
+                List<String> survivors = FileUtils.deleteTreeSurvivors(file, listener);
+                if (!survivors.isEmpty()) {
+                    // Entries the app uid cannot unlink (root-owned or foreign-uid
+                    // leftovers, files the FUSE daemon still holds open) are not a
+                    // reason to abort the selection and leave everything else in
+                    // place. Finish the same tree through the root helper below.
+                    nativePaths.add(path);
+                }
             } else {
                 nativePaths.add(path);
             }

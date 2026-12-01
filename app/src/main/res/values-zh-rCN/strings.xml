@@ -2837,8 +2837,6 @@ Layout Inspector
     <string name="aapt2_install_failed">无法安装 AAPT2：%1$s</string>
 
     <!-- ===== 同步自 values/strings.xml（新增功能） ===== -->
-    <string name="xposed_patcher_lite_title">LSPatch</string>
-    <string name="xposed_patcher_lite_message">精简版未内置 Xposed 补丁引擎（LSPatch）。请安装完整版 MP Manager，以便为 APK 打入内嵌模块。</string>
     <string name="eye_protection_on">护眼模式已开启</string>
     <string name="eye_protection_off">护眼模式已关闭</string>
     <string name="unsparse_image_title">解包 Sparse 镜像</string>

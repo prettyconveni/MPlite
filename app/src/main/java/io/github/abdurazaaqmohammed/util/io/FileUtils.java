@@ -653,6 +653,27 @@ public class FileUtils {
      * @return true when nothing of the tree is left behind
      */
     public static boolean deleteTree(File root, TransferListener listener) {
+        return deleteTreeTolerant(root, listener, null);
+    }
+
+    /**
+     * Same walk as {@link #deleteTree}, but keeps going when one entry cannot be
+     * unlinked and reports it instead of abandoning the rest of the tree.
+     *
+     * <p>A single foreign-owned or still-open child used to abort the whole
+     * selection: the user saw "Cannot delete …", the folder survived, and the
+     * entries deleted before the failure were already gone. Callers that can
+     * escalate (root, Shizuku) need the survivors, not the first refusal.
+     *
+     * @return paths that still exist afterwards; empty means the tree is gone
+     */
+    public static List<String> deleteTreeSurvivors(File root, TransferListener listener) {
+        java.util.ArrayList<String> survivors = new java.util.ArrayList<>();
+        deleteTreeTolerant(root, listener, survivors);
+        return survivors;
+    }
+
+    private static boolean deleteTreeTolerant(File root, TransferListener listener, List<String> survivors) {
         if (root == null) return true;
         // The checkpoint sits before each entry, so a cancel stops the walk
         // before the next unlink rather than after the whole tree is gone.
@@ -673,16 +694,21 @@ public class FileUtils {
                 kids = null;
             }
             if (kids != null) {
-                for (File kid : kids) if (!deleteTree(kid, listener)) return false;
-            } else {
-                return false;
+                for (File kid : kids) deleteTreeTolerant(kid, listener, survivors);
             }
+            // A directory whose listing failed is still worth one rmdir attempt:
+            // it may be empty, and the caller only cares about what survived.
         }
         long size = isFile ? safeLength(root) : 0L;
         boolean gone = root.delete();
-        if (gone && listener != null) listener.onFile(root, null);
-        if (gone && size > 0 && listener != null) listener.onBytes(size);
-        return gone || !root.exists();
+        if (gone) {
+            if (listener != null) listener.onFile(root, null);
+            if (size > 0 && listener != null) listener.onBytes(size);
+            return true;
+        }
+        boolean exists = root.exists();
+        if (exists && survivors != null) survivors.add(root.getPath());
+        return !exists;
     }
 
     /** {@code st_mode} from lstat, or -1 when it cannot be read. */
