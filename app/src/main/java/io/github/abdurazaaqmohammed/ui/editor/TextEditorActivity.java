@@ -29,6 +29,7 @@ import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.Toolbar;
+import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.view.GravityCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.FragmentManager;
@@ -69,6 +70,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.feature.webpreview.detector.WebProjectDetector;
+import io.github.abdurazaaqmohammed.feature.webpreview.integration.GlobalEditorPreviewHelper;
 import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
 import io.github.abdurazaaqmohammed.ui.editor.UnifiedEditorFragment;
 import io.github.abdurazaaqmohammed.util.text.AbxUtil;
@@ -76,6 +79,7 @@ import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 import modder.hub.dexeditor.views.FastScrollerRecyclerView;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 public class TextEditorActivity extends BaseActivity implements UnifiedEditorFragment.EditorCallback {
 
@@ -118,7 +122,8 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
     private DrawerLayout drawerLayout;
     private FastScrollerRecyclerView tabsRecyclerView;
     private TabRowAdapter tabAdapter;
-    private ImageButton btnUndo, btnRedo, btnSave, btnEdit, btnFile;
+    private ImageButton btnUndo, btnRedo, btnSave, btnWebPreview, btnEdit, btnFile;
+    private int previewCheckToken = 0;
 
     private Uri currentFileUri;
     private File currentFile;
@@ -139,15 +144,29 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         setContentView(R.layout.activity_editor);
 
         initViews();
+        WebProjectDetector.init(this);
         setupListeners();
         initEditorFragment();
-        restoreSession();
-        // handleIntent() is what selects and loads the tab for whatever was
-        // requested. Selecting the restored tab here as well started a read for
-        // it even when the user was opening something else, which surfaced that
-        // tab's failure (a gone share-menu file, a revoked permission) as an
-        // error next to the file actually being opened.
-        handleIntent(getIntent());
+        ParkedTextState parked = takeParkedState(ParkedTextState.class);
+        if (parked != null) {
+            tabs.clear();
+            tabs.addAll(parked.tabs);
+            int target = Math.max(0, Math.min(parked.currentIndex, tabs.size() - 1));
+            if (!tabs.isEmpty()) {
+                selectTab(target);
+                updateTabsList();
+            } else {
+                handleIntent(getIntent());
+            }
+        } else {
+            restoreSession();
+            // handleIntent() is what selects and loads the tab for whatever was
+            // requested. Selecting the restored tab here as well started a read for
+            // it even when the user was opening something else, which surfaced that
+            // tab's failure (a gone share-menu file, a revoked permission) as an
+            // error next to the file actually being opened.
+            handleIntent(getIntent());
+        }
     }
 
     @Override
@@ -156,6 +175,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         setIntent(intent);
         handleIntent(intent);
     }
+
 
     @Override
     protected void onThemeChanged() {
@@ -167,16 +187,80 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
     }
 
     @Override
+    protected String getMinimizeTitle() {
+        return MinimizedEditors.composeLabel(this, R.string.text_editor, getTabMinimizeTitle(getCurrentTab()));
+    }
+
+    @Override
+    public MinimizedEditors.ParkedState createParkedStateForMinimize() {
+        UnifiedEditorFragment f = getFragment();
+        EditorTab cur = getCurrentTab();
+        if (f != null && f.getEditor() != null && cur != null) {
+            cur.document = f.getEditor().getText();
+            cur.readOnly = !f.getEditor().isEditable();
+        }
+        List<EditorTab> parkedTabs = new ArrayList<>(tabs.size());
+        for (EditorTab t : tabs) {
+            EditorTab copy = new EditorTab();
+            copy.title = t.title;
+            copy.file = t.file;
+            copy.fileUri = t.fileUri;
+            copy.rootOriginalPath = t.rootOriginalPath;
+            copy.zipFilePath = t.zipFilePath;
+            copy.zipEntryPath = t.zipEntryPath;
+            copy.axml = t.axml;
+            copy.abx = t.abx;
+            copy.resEntries = t.resEntries;
+            copy.poolEncoding = t.poolEncoding;
+            copy.allowLargeText = t.allowLargeText;
+            copy.readOnly = t.readOnly;
+            copy.lightweight = t.lightweight;
+            copy.fileSize = t.fileSize;
+            copy.modified = t.modified;
+            copy.pendingArchiveUpdate = t.pendingArchiveUpdate;
+            copy.exportedCopyPath = t.exportedCopyPath;
+            String text = t.document != null ? t.document.toString()
+                    : (t.content != null ? t.content : t.pendingDecoded);
+            copy.pendingDecoded = text;
+            parkedTabs.add(copy);
+        }
+        return new ParkedTextState(parkedTabs, currentIndex, sessionFile());
+    }
+
+    private static final class ParkedTextState implements MinimizedEditors.ParkedState {
+        final List<EditorTab> tabs;
+        final int currentIndex;
+        final File sessionFile;
+
+        ParkedTextState(List<EditorTab> tabs, int currentIndex, File sessionFile) {
+            this.tabs = tabs;
+            this.currentIndex = currentIndex;
+            this.sessionFile = sessionFile;
+        }
+
+        @Override
+        public void discard() {
+            tabs.clear();
+            if (sessionFile != null && sessionFile.isFile()) {
+                //noinspection ResultOfMethodCallIgnored
+                sessionFile.delete();
+            }
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         if (editorFragment != null) {
             editorFragment.loadBottomBarFunctions();
         }
+        updateWebPreviewButtonVisibility();
     }
 
     @Override
     protected void onStop() {
         super.onStop();
+        if (wasMinimizedFinish()) return;
         UnifiedEditorFragment f = getFragment();
         EditorTab t = getCurrentTab();
         if (f != null && f.getEditor() != null && t != null) {
@@ -332,8 +416,12 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         btnUndo = findViewById(R.id.btn_undo);
         btnRedo = findViewById(R.id.btn_redo);
         btnSave = findViewById(R.id.btn_save);
+        btnWebPreview = findViewById(R.id.btn_web_preview);
         btnEdit = findViewById(R.id.btn_edit);
         btnFile = findViewById(R.id.btn_file);
+        if (btnWebPreview != null) {
+            TooltipCompat.setTooltipText(btnWebPreview, getString(R.string.wp_action_open_preview));
+        }
 
         tabsRecyclerView = findViewById(R.id.tabs_recycler_view);
         tabsRecyclerView.setLayoutManager(new LinearLayoutManager(this));
@@ -396,6 +484,10 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             pickSaveCopyDir(tab, text != null ? text : "", true);
             return true;
         });
+
+        if (btnWebPreview != null) {
+            btnWebPreview.setOnClickListener(v -> previewCurrentHtmlTab());
+        }
 
         btnEdit.setOnClickListener(v -> {
             UnifiedEditorFragment f = getFragment();
@@ -534,6 +626,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         if (!t.loaded && !t.loading) loadTabContent(t);
         updateTitleBar();
         updateTabsList();
+        updateWebPreviewButtonVisibility();
         tabsRecyclerView.scrollToPosition(index);
     }
 
@@ -733,7 +826,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         tab.loading = true;
         tab.loadFailed = false;
         final int token = ++tab.loadToken;
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             try {
                 if (tab.pendingDecoded == null && (tab.file != null || tab.fileUri != null) && !ensureReadableFile(tab)) {
                     markLoadFailed(tab, null, token);
@@ -741,7 +834,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                 }
                 tab.fileSize = tabSize(tab);
                 if (!tab.allowLargeText && tab.fileSize > MAX_TEXT_OPEN_BYTES) {
-                    runOnUiThread(() -> offerLargeFileWarning(tab, token));
+                    AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> offerLargeFileWarning(tab, token));
                     return;
                 }
                 tab.readOnly = tab.fileSize > 2L * 1024 * 1024;
@@ -768,7 +861,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                         markLoadFailed(tab, null, token);
                         return;
                     }
-                    runOnUiThread(() -> {
+                    AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> {
                         if (tab.loadToken != token) return;
                         new MaterialAlertDialogBuilder(this).setMessage(R.string.rest_chang).setTitle(R.string.unsaved_changes_found)
                                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
@@ -777,11 +870,11 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                                     } catch (Exception e) {
                                         new ErrorUtil(this).showError(e);
                                     }
-                                    new Thread(() -> {
+                                    AppExecutors.io().execute(() -> {
                                         Content text = readTabText(tab, token);
                                         if (text == null) markLoadFailed(tab, null, token);
                                         else applyLoadedText(tab, text, token);
-                                    }).start();
+                                    });
                                 })
                                 .setNegativeButton(android.R.string.cancel, (dialog, which) -> applyLoadedText(tab, fileText, token)).show();
                     });
@@ -805,7 +898,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             } catch (Throwable t) {
                 markLoadFailed(tab, t, token);
             }
-        }).start();
+        });
     }
 
     /**
@@ -965,7 +1058,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
      * message is only surfaced when the failing tab is the one on screen.
      */
     private void markLoadFailed(EditorTab tab, Throwable error, int token) {
-        runOnUiThread(() -> {
+        AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> {
             if (tab.loadToken != token || !tabs.contains(tab) || isDestroyed()) return;
             tab.loading = false;
             tab.loadFailed = true;
@@ -976,6 +1069,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             // session persist an empty snapshot for a tab with no content.
             tab.modified = false;
             updateTabsList();
+            updateWebPreviewButtonVisibility();
             if (getCurrentTab() != tab) return;
             String message = error == null || error.getMessage() == null
                     ? getString(R.string.cannot_open_item) : error.getMessage();
@@ -985,7 +1079,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
 
     private void applyLoadedText(EditorTab tab, CharSequence text, int token) {
         Content document = text instanceof Content ? (Content) text : new Content(text == null ? "" : text);
-        runOnUiThread(() -> {
+        AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> {
             if (tab.loadToken != token || !tabs.contains(tab) || isFinishing() || isDestroyed()) return;
             tab.loading = false;
             tab.loadFailed = false;
@@ -1017,6 +1111,9 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                 }
             }
             updateTabsList();
+            if (getCurrentTab() == tab) {
+                updateWebPreviewButtonVisibility();
+            }
         });
     }
 
@@ -1124,13 +1221,13 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         ProgressManager pm = new ProgressManager(this, true);
         pm.setText(getString(R.string.saving));
         pm.show();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             try {
                 doWriteTabText(tab, text, onDone);
             } finally {
-                runOnUiThread(pm::dismiss);
+                AppExecutors.runOnUiIfAlive(TextEditorActivity.this, pm::dismiss);
             }
-        }).start();
+        });
     }
 
     private void doWriteTabText(EditorTab tab, String text, Runnable onDone) {
@@ -1144,14 +1241,14 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             tab.content = text;
             tab.modified = false;
             tab.exportedCopyPath = null;
-            runOnUiThread(() -> {
+            AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> {
                 Extensions.showMessage(this, getString(R.string.saved));
                 if (onDone != null) onDone.run();
             });
         } catch (Exception e) {
             tab.modified = true;
             if (handleSaveFailureElevated(tab, text, onDone, e)) return;
-            runOnUiThread(() -> showSaveFallbackDialog(tab, text, onDone, e));
+            AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> showSaveFallbackDialog(tab, text, onDone, e));
         }
     }
 
@@ -1180,7 +1277,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             tab.content = text;
             tab.modified = false;
             tab.exportedCopyPath = null;
-            runOnUiThread(() -> {
+            AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> {
                 Extensions.showMessage(this, getString(R.string.saved_elevated));
                 if (onDone != null) onDone.run();
             });
@@ -1234,8 +1331,16 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
     }
 
     private void pickSaveCopyDir(EditorTab tab, String text, boolean isExportCopy) {
-        FilePickerDialog.Properties props =
-                new FilePickerDialog.Properties();
+        pickSaveCopyDir(tab, text, isExportCopy, false);
+    }
+
+    private void pickSaveCopyDir(EditorTab tab, String text, boolean isExportCopy, boolean plainXml) {
+        pickSaveCopyDir(tab, text, isExportCopy, plainXml, false);
+    }
+
+    private void pickSaveCopyDir(EditorTab tab, String text, boolean isExportCopy,
+                                 boolean plainXml, boolean compiledAxml) {
+        FilePickerDialog.Properties props = new FilePickerDialog.Properties();
         props.selection_mode = FilePickerDialog.SINGLE_MODE;
         props.selection_type = FilePickerDialog.DIR_SELECT;
         props.root = Environment.getExternalStorageDirectory();
@@ -1249,6 +1354,10 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                     : (tab.title != null ? tab.title : "untitled.txt");
             if (initialName.endsWith(" (root)")) {
                 initialName = initialName.substring(0, initialName.length() - 7);
+            }
+            if ((plainXml || compiledAxml)
+                    && !initialName.toLowerCase(java.util.Locale.ROOT).endsWith(".xml")) {
+                initialName += ".xml";
             }
 
             final String defaultName = initialName;
@@ -1273,28 +1382,43 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                         String chosenName = input.getText().toString().trim();
                         if (chosenName.isEmpty()) chosenName = defaultName;
                         final String finalName = chosenName;
-                        new Thread(() -> {
+                        AppExecutors.io().execute(() -> {
                             try {
                                 File dest = FileUtils.getUnusedFile(new File(targetDir, finalName));
                                 try (OutputStream os = FileUtils.getOutputStream(dest)) {
-                                    writeTabPayload(tab, text, os);
+                                    // An explicit export must not consult the source format,
+                                    // even after switching tabs.
+                                    if (plainXml) {
+                                        OutputStreamWriter writer = new OutputStreamWriter(os, StandardCharsets.UTF_8);
+                                        writer.write(text);
+                                        writer.flush();
+                                    } else if (compiledAxml) {
+                                        os.write(new aXMLEncoder().encodeString(
+                                                text, TextEditorActivity.this,
+                                                tab.resEntries, tab.poolEncoding));
+                                    } else {
+                                        writeTabPayload(tab, text, os);
+                                    }
                                 }
-                                tab.content = text;
-                                if (isExportCopy) {
-                                    tab.exportedCopyPath = dest.getAbsolutePath();
-                                    tab.modified = true;
-                                } else {
-                                    tab.modified = false;
+                                // Format exports do not save changes to the source tab.
+                                if (!plainXml && !compiledAxml) {
+                                    tab.content = text;
+                                    if (isExportCopy) {
+                                        tab.exportedCopyPath = dest.getAbsolutePath();
+                                        tab.modified = true;
+                                    } else {
+                                        tab.modified = false;
+                                    }
                                 }
-                                runOnUiThread(() -> {
+                                AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> {
                                     updateTabsList();
                                     Extensions.showMessage(this,
                                             getString(R.string.saved_to_x, dest.getAbsolutePath()));
                                 });
                             } catch (Exception e) {
-                                runOnUiThread(() -> new ErrorUtil(this).showError(e));
+                                AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> new ErrorUtil(this).showError(e));
                             }
-                        }).start();
+                        });
                     })
                     .setNegativeButton(android.R.string.cancel, null)
                     .show();
@@ -1331,13 +1455,13 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             ProgressManager pm = new ProgressManager(this, true);
             pm.setText(getString(R.string.saving));
             pm.show();
-            new Thread(() -> {
+            AppExecutors.io().execute(() -> {
                 try {
                     saveTabTextRootInline(tab, text, onDone);
                 } finally {
-                    runOnUiThread(pm::dismiss);
+                    AppExecutors.runOnUiIfAlive(TextEditorActivity.this, pm::dismiss);
                 }
-            }).start();
+            });
             return;
         }
         saveTabTextRootInline(tab, text, onDone);
@@ -1351,28 +1475,28 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             }
         } catch (Exception e) {
             tab.modified = true;
-            runOnUiThread(() -> new ErrorUtil(this).showError(e));
+            AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> new ErrorUtil(this).showError(e));
             return;
         }
         tab.content = text;
-        runOnUiThread(() -> Extensions.showMessage(this, getString(R.string.editor_writing_root)));
-        new Thread(() -> {
+        AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> Extensions.showMessage(this, getString(R.string.editor_writing_root)));
+        AppExecutors.io().execute(() -> {
             try {
                 if (text.isEmpty() && originalKnownNonEmpty(tab)) {
                     String target = tab.rootOriginalPath;
-                    runOnUiThread(() -> new MaterialAlertDialogBuilder(this)
+                    AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> new MaterialAlertDialogBuilder(this)
                             .setTitle(getString(R.string.editor_overwrite_empty))
                             .setMessage(getString(R.string.editor_overwrite_empty_msg, target))
-                            .setPositiveButton(getString(R.string.editor_overwrite), (d, w) -> new Thread(() -> doRootWriteBack(tab, text, onDone)).start())
+                            .setPositiveButton(getString(R.string.editor_overwrite), (d, w) -> AppExecutors.io().execute(() -> doRootWriteBack(tab, text, onDone)))
                             .setNegativeButton(android.R.string.cancel, null)
                             .show());
                     return;
                 }
                 doRootWriteBack(tab, text, onDone);
             } catch (Exception e) {
-                runOnUiThread(() -> new ErrorUtil(this).showError(e));
+                AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> new ErrorUtil(this).showError(e));
             }
-        }).start();
+        });
     }
 
     private boolean originalKnownNonEmpty(EditorTab tab) {
@@ -1394,7 +1518,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
     private void doRootWriteBack(EditorTab tab, String text, Runnable onDone) {
         try {
             PrivilegeManager.Staging.writeBack(this, tab.file, tab.rootOriginalPath);
-            runOnUiThread(() -> {
+            AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> {
                 tab.modified = false;
                 tab.exportedCopyPath = null;
                 updateTabsList();
@@ -1403,7 +1527,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                 if (onDone != null) onDone.run();
             });
         } catch (Exception e) {
-            runOnUiThread(() -> new ErrorUtil(this).showError(e));
+            AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> new ErrorUtil(this).showError(e));
         }
     }
 
@@ -1481,12 +1605,19 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
     @Override
     public void onToggleAxmlMode() {
         EditorTab t = getCurrentTab();
-        if (t == null) return;
-        t.axml = !t.axml;
+        if (t == null || !t.loaded || t.loading || t.loadFailed) return;
         UnifiedEditorFragment f = getFragment();
-        if (f != null) f.setAxml(t.axml);
-        axml = t.axml;
-        Extensions.showMessage(this, t.axml ? getString(R.string.save_as_axml) : getString(R.string.save_as_plain_xml));
+        if (t.axml) {
+            if (f == null || f.getEditor() == null) return;
+            // Capture the decoded editor buffer now, not the archive temp file
+            // or a tab's stale cached content when the picker completes.
+            pickSaveCopyDir(t, f.getEditor().getText().toString(), true, true);
+            return;
+        }
+        if (f == null || f.getEditor() == null) return;
+        // Compile the live editor buffer directly to a new copy. Do not change
+        // the tab's source format: Save must continue to preserve the original.
+        pickSaveCopyDir(t, f.getEditor().getText().toString(), false, false, true);
     }
 
     private boolean isXmlFile(EditorTab tab) {
@@ -1602,7 +1733,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         UnifiedEditorFragment f = getFragment();
         if (f != null && f.getEditor() != null) {
             EditorTab t = getCurrentTab();
-            if (!manualFinish && t != null && t.modified && t.exportedCopyPath == null) {
+            if (!manualFinish && !wasMinimizedFinish() && t != null && t.modified && t.exportedCopyPath == null) {
                 boolean isFromFile = currentFile != null;
                 if (isFromFile) {
                     // Write to a temporary first and only then rename: the cache
@@ -1773,14 +1904,14 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         long version = document.getDocumentVersion();
         ProgressManager progress = new ProgressManager(this, false).show();
         progress.setText(getString(R.string.saving));
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             try {
                 backupForSave(tab.file, null);
                 try (OutputStream output = tab.file != null ? FileUtils.getOutputStream(tab.file)
                         : getContentResolver().openOutputStream(tab.fileUri, "wt")) {
                     ContentIO.writeTo(snapshot, output, StandardCharsets.UTF_8, false);
                 }
-                runOnUiThread(() -> {
+                AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> {
                     progress.dismiss();
                     if (isDestroyed()) return;
                     tab.modified = document.getDocumentVersion() != version;
@@ -1791,11 +1922,134 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                     if (onDone != null && !tab.modified) onDone.run();
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> {
+                AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> {
                     progress.dismiss();
                     if (!isDestroyed()) showSaveFallbackDialog(tab, snapshot.toString(), onDone, error);
                 });
             }
-        }, "text-save").start();
+        });
+    }
+
+    private String resolveTabEffectiveName(@Nullable EditorTab tab) {
+        if (tab == null) return "";
+        if (tab.zipEntryPath != null && !tab.zipEntryPath.isEmpty()) {
+            return new File(tab.zipEntryPath).getName();
+        }
+        if (tab.rootOriginalPath != null && !tab.rootOriginalPath.isEmpty()) {
+            return new File(tab.rootOriginalPath).getName();
+        }
+        if (tab.file != null) {
+            return tab.file.getName();
+        }
+        return tab.title != null ? tab.title : "";
+    }
+
+    private CharSequence resolveTabSample(@Nullable EditorTab tab) {
+        if (tab == null) return null;
+        if (tab.document != null) return tab.document;
+        return tab.content;
+    }
+
+    private void updateWebPreviewButtonVisibility() {
+        if (btnWebPreview == null) return;
+        final int token = ++previewCheckToken;
+        final EditorTab tab = getCurrentTab();
+        if (tab == null) {
+            btnWebPreview.setVisibility(View.GONE);
+            return;
+        }
+        final String effectiveName = resolveTabEffectiveName(tab);
+        if (!GlobalEditorPreviewHelper.isHtmlTabNameCandidate(
+                effectiveName, tab.axml, tab.abx, tab.loadFailed)) {
+            btnWebPreview.setVisibility(View.GONE);
+            return;
+        }
+        final boolean hasUriFallback = tab.fileUri != null;
+        final boolean loaded = tab.loaded;
+        final CharSequence sample = loaded ? resolveTabSample(tab) : null;
+        if (loaded && GlobalEditorPreviewHelper.containsBinaryNullByte(sample)) {
+            btnWebPreview.setVisibility(View.GONE);
+            return;
+        }
+        final File targetFile = tab.file;
+        if (targetFile == null) {
+            btnWebPreview.setVisibility(loaded && hasUriFallback ? View.VISIBLE : View.GONE);
+            return;
+        }
+        new Thread(() -> {
+            boolean eligible = GlobalEditorPreviewHelper.isTabPreviewEligibleSync(
+                    effectiveName,
+                    targetFile,
+                    hasUriFallback,
+                    loaded,
+                    sample,
+                    tab.axml,
+                    tab.abx,
+                    tab.loadFailed);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || btnWebPreview == null) return;
+                if (previewCheckToken != token || getCurrentTab() != tab) return;
+                btnWebPreview.setVisibility(eligible ? View.VISIBLE : View.GONE);
+            });
+        }, "web-preview-eye-check").start();
+    }
+
+    private void previewCurrentHtmlTab() {
+        EditorTab tab = getCurrentTab();
+        if (tab == null) return;
+        String effectiveName = resolveTabEffectiveName(tab);
+        if (!GlobalEditorPreviewHelper.isHtmlTabNameCandidate(
+                effectiveName, tab.axml, tab.abx, tab.loadFailed)) {
+            updateWebPreviewButtonVisibility();
+            return;
+        }
+        if (tab.modified && !tab.readOnly && (tab.file != null || tab.fileUri != null)) {
+            saveFile(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (tab.zipFilePath != null && !tab.zipFilePath.isEmpty()
+                        && tab.file != null && tab.file.isFile()
+                        && new File(tab.zipFilePath).isFile()) {
+                    tab.pendingArchiveUpdate = true;
+                    persistSession();
+                }
+                launchWebPreviewForTab(tab);
+            });
+        } else {
+            launchWebPreviewForTab(tab);
+        }
+    }
+
+    private void launchWebPreviewForTab(EditorTab tab) {
+        if (tab == null || isFinishing() || isDestroyed()) return;
+        final String effectiveName = resolveTabEffectiveName(tab);
+        UnifiedEditorFragment f = getFragment();
+        final String bufferText = (f != null && f.getEditor() != null && getCurrentTab() == tab)
+                ? f.getEditor().getText().toString()
+                : tabText(tab);
+        final File targetFile = tab.file;
+        final String zipFile = tab.zipFilePath;
+        final String zipEntry = tab.zipEntryPath;
+        final boolean archiveEdited = tab.pendingArchiveUpdate || tab.modified;
+
+        new Thread(() -> {
+            GlobalEditorPreviewHelper.PreviewLaunchSpec spec =
+                    GlobalEditorPreviewHelper.resolveLaunchSpec(
+                            this,
+                            targetFile,
+                            effectiveName,
+                            zipFile,
+                            zipEntry,
+                            archiveEdited,
+                            bufferText);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (spec == null) {
+                    updateWebPreviewButtonVisibility();
+                    Extensions.showMessage(this, getString(R.string.cannot_open_item));
+                    return;
+                }
+                GlobalEditorPreviewHelper.launchPreview(this, spec);
+            });
+        }, "web-preview-eye-launch").start();
     }
 }

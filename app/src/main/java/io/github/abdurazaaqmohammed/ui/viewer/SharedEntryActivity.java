@@ -35,6 +35,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
+import io.github.abdurazaaqmohammed.feature.webpreview.WebPreviewManager;
+import io.github.abdurazaaqmohammed.feature.webpreview.detector.ArchiveProjectAnalyzer;
+import io.github.abdurazaaqmohammed.feature.webpreview.integration.SharedWebPreviewHelper;
+import io.github.abdurazaaqmohammed.feature.webpreview.integration.WebPreviewActionHandler;
+import io.github.abdurazaaqmohammed.feature.webpreview.integration.WebPreviewEligibilityChecker;
+import io.github.abdurazaaqmohammed.feature.webpreview.model.DetectionStatus;
+import io.github.abdurazaaqmohammed.ui.main.FileIconSpec;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
@@ -46,6 +53,7 @@ import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
 import io.github.codehasan.colorpicker.extensions.Extensions;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
  * Single share/view entry point replacing the old Locate / Save / Image-edit /
@@ -61,7 +69,7 @@ import io.github.codehasan.colorpicker.extensions.Extensions;
 public class SharedEntryActivity extends BaseActivity {
 
     private static final Set<String> IMAGE_EXTS = new HashSet<>(Arrays.asList(
-            "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "heic", "heif",
+            "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "svgz", "heic", "heif",
             "avif", "ico", "tif", "tiff", "dng", "psd"));
 
     private static final Set<String> TEXT_EXTS = new HashSet<>(Arrays.asList(
@@ -99,6 +107,7 @@ public class SharedEntryActivity extends BaseActivity {
     private int selected = 0;
 
     private ExecutorService executor;
+    private ExecutorService webPreviewExecutor;
     private Future<?> resolveJob;
     private volatile boolean cancelled;
 
@@ -111,6 +120,7 @@ public class SharedEntryActivity extends BaseActivity {
     private LinearLayout fileList;
     private MaterialButton locateBtn;
     private MaterialButton textBtn;
+    private MaterialButton webPreviewBtn;
     private MaterialButton imageBtn;
     private MaterialButton mediaBtn;
     private MaterialButton hexBtn;
@@ -118,6 +128,7 @@ public class SharedEntryActivity extends BaseActivity {
     private MaterialButton saveBtn;
     private TextView locateHint;
     private TextView textHint;
+    private TextView webPreviewHint;
     private TextView imageHint;
     private TextView mediaHint;
     private TextView hexHint;
@@ -131,6 +142,11 @@ public class SharedEntryActivity extends BaseActivity {
         long size = -1;
         SharedPathResolver.Result resolved;
         boolean resolving = true;
+        boolean webPreviewChecked;
+        boolean webPreviewInspecting;
+        boolean webPreviewEligible;
+        boolean webPreviewCorrupt;
+        String webPreviewWarning;
     }
 
     @Override
@@ -149,6 +165,7 @@ public class SharedEntryActivity extends BaseActivity {
         fileList = findViewById(R.id.sharedEntryFileList);
         locateBtn = findViewById(R.id.sharedEntryLocate);
         textBtn = findViewById(R.id.sharedEntryText);
+        webPreviewBtn = findViewById(R.id.sharedEntryWebPreview);
         imageBtn = findViewById(R.id.sharedEntryImage);
         mediaBtn = findViewById(R.id.sharedEntryMedia);
         hexBtn = findViewById(R.id.sharedEntryHex);
@@ -156,6 +173,7 @@ public class SharedEntryActivity extends BaseActivity {
         saveBtn = findViewById(R.id.sharedEntrySave);
         locateHint = findViewById(R.id.sharedEntryLocateHint);
         textHint = findViewById(R.id.sharedEntryTextHint);
+        webPreviewHint = findViewById(R.id.sharedEntryWebPreviewHint);
         imageHint = findViewById(R.id.sharedEntryImageHint);
         mediaHint = findViewById(R.id.sharedEntryMediaHint);
         hexHint = findViewById(R.id.sharedEntryHexHint);
@@ -176,14 +194,25 @@ public class SharedEntryActivity extends BaseActivity {
             ItemState item = new ItemState();
             item.uri = uri;
             item.name = guessName(uri);
+            if (SharedPathResolver.isFromOtherUser(uri)) {
+                // Shared from the work profile (or another user): there is no
+                // path to find here, so show the final state right away instead
+                // of a spinner that can only end in "Could not locate".
+                item.resolved = new SharedPathResolver.Result();
+                item.resolved.otherProfile = true;
+                item.resolving = false;
+            }
             items.add(item);
         }
+
+        webPreviewExecutor = Executors.newSingleThreadExecutor();
 
         updateCapabilities();
         renderSelection();
 
         locateBtn.setOnClickListener(v -> openLocate());
         textBtn.setOnClickListener(v -> openTextEditor());
+        webPreviewBtn.setOnClickListener(v -> openWebPreview());
         imageBtn.setOnClickListener(v -> openImageEditor());
         mediaBtn.setOnClickListener(v -> openMediaPlayer());
         hexBtn.setOnClickListener(v -> openHexEditor());
@@ -204,6 +233,10 @@ public class SharedEntryActivity extends BaseActivity {
         }
         try {
             if (executor != null) executor.shutdownNow();
+        } catch (Exception ignored) {
+        }
+        try {
+            if (webPreviewExecutor != null) webPreviewExecutor.shutdownNow();
         } catch (Exception ignored) {
         }
         super.onDestroy();
@@ -396,6 +429,8 @@ public class SharedEntryActivity extends BaseActivity {
         } else {
             setAction(locateBtn, locateHint, false, getString(R.string.locate_resolving));
         }
+
+        updateWebPreviewCapability();
     }
 
     private String effectiveMime(ItemState item) {
@@ -412,12 +447,12 @@ public class SharedEntryActivity extends BaseActivity {
             ItemState item = items.get(i);
             queryMeta(item);
             final int index = i;
-            runOnUiThread(() -> {
+            AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
                 if (index == selected) renderSelection();
                 renderFileList();
             });
         }
-        runOnUiThread(this::updateCapabilities);
+        AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, this::updateCapabilities);
         for (int i = 0; i < items.size() && !cancelled; i++) {
             ItemState item = items.get(i);
             SharedPathResolver.Result r;
@@ -429,15 +464,18 @@ public class SharedEntryActivity extends BaseActivity {
             item.resolved = r;
             item.resolving = false;
             if (item.name == null || item.name.isEmpty()) item.name = r.displayName;
+            // Re-inspect once on-disk path resolves (important for folders and local dependency warnings)
+            item.webPreviewChecked = false;
             final int index = i;
-            runOnUiThread(() -> {
+            AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
                 if (index == selected) renderSelection();
                 renderFileList();
             });
         }
-        runOnUiThread(() -> {
+        AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
             progress.setVisibility(View.GONE);
             progress.setIndeterminate(false);
+            updateWebPreviewCapability();
             renderSelection();
             renderFileList();
         });
@@ -486,6 +524,7 @@ public class SharedEntryActivity extends BaseActivity {
             pathHintView.setText(R.string.locate_failed);
             setAction(locateBtn, locateHint, false,
                     getString(R.string.shared_entry_no_path_hint));
+            updateWebPreviewCapability();
             return;
         }
         nameView.setText(item.name != null ? item.name : getString(R.string.shared_entry_unknown));
@@ -508,7 +547,8 @@ public class SharedEntryActivity extends BaseActivity {
             meta.append(sourcePackage);
         }
         metaView.setText(meta.toString());
-        iconView.setImageResource(iconFor(item.mime, item.name));
+        iconView.setColorFilter(null);
+        iconView.setImageDrawable(specFor(item.mime, item.name).drawable(this));
 
         if (item.resolving) {
             progress.setVisibility(View.VISIBLE);
@@ -535,12 +575,18 @@ public class SharedEntryActivity extends BaseActivity {
                     getString(R.string.shared_entry_needs_root));
         } else {
             if (allDone()) progress.setVisibility(View.GONE);
-            pathView.setText(R.string.locate_failed);
-            pathHintView.setText(R.string.shared_entry_no_path_hint);
-            setAction(locateBtn, locateHint, false,
-                    getString(R.string.shared_entry_no_path_hint));
+            boolean otherProfile = item.resolved != null && item.resolved.otherProfile;
+            int hint = otherProfile
+                    ? R.string.shared_entry_other_profile_hint
+                    : R.string.shared_entry_no_path_hint;
+            pathView.setText(otherProfile
+                    ? R.string.shared_entry_other_profile
+                    : R.string.locate_failed);
+            pathHintView.setText(hint);
+            setAction(locateBtn, locateHint, false, getString(hint));
         }
         renderFileList();
+        updateWebPreviewCapability();
     }
 
     private boolean allDone() {
@@ -805,6 +851,239 @@ public class SharedEntryActivity extends BaseActivity {
         }
     }
 
+    private File usableResolvedEntry(ItemState item) {
+        if (item == null || item.resolved == null || item.resolved.path == null || item.resolved.inaccessible) {
+            return null;
+        }
+        try {
+            return new File(item.resolved.path);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private File usableReadableFile(ItemState item) {
+        File f = usableResolvedEntry(item);
+        try {
+            if (f != null && f.isFile() && f.canRead()) return f;
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private File usableReadableDirectory(ItemState item) {
+        File f = usableResolvedEntry(item);
+        try {
+            if (f != null && f.isDirectory() && f.canRead()) return f;
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private void updateWebPreviewCapability() {
+        if (webPreviewBtn == null || webPreviewHint == null) return;
+        ItemState item = current();
+        if (item == null) {
+            webPreviewBtn.setVisibility(View.GONE);
+            webPreviewHint.setVisibility(View.GONE);
+            return;
+        }
+        File resolvedEntry = usableResolvedEntry(item);
+        SharedWebPreviewHelper.CandidateKind kind = SharedWebPreviewHelper.classifyCandidate(
+                item.name, effectiveMime(item), resolvedEntry);
+
+        if (kind == SharedWebPreviewHelper.CandidateKind.UNSUPPORTED) {
+            webPreviewBtn.setVisibility(View.GONE);
+            webPreviewHint.setVisibility(View.GONE);
+            return;
+        }
+
+        if (kind == SharedWebPreviewHelper.CandidateKind.HTML_FILE) {
+            webPreviewBtn.setVisibility(View.VISIBLE);
+            setAction(webPreviewBtn, webPreviewHint, true, null);
+            if (item.webPreviewWarning != null && !item.webPreviewWarning.isEmpty()) {
+                webPreviewHint.setText(item.webPreviewWarning);
+                webPreviewHint.setVisibility(View.VISIBLE);
+            }
+            if (!item.resolving && !item.webPreviewChecked && !item.webPreviewInspecting
+                    && usableReadableFile(item) != null) {
+                inspectItemForWebPreview(item, kind);
+            }
+            return;
+        }
+
+        if (kind == SharedWebPreviewHelper.CandidateKind.FOLDER) {
+            File readableDir = usableReadableDirectory(item);
+            if (readableDir == null) {
+                webPreviewBtn.setVisibility(View.GONE);
+                webPreviewHint.setVisibility(View.GONE);
+                return;
+            }
+            if (!item.webPreviewChecked) {
+                webPreviewBtn.setVisibility(View.GONE);
+                webPreviewHint.setVisibility(View.GONE);
+                if (!item.webPreviewInspecting) {
+                    inspectItemForWebPreview(item, kind);
+                }
+                return;
+            }
+            if (item.webPreviewEligible) {
+                webPreviewBtn.setVisibility(View.VISIBLE);
+                setAction(webPreviewBtn, webPreviewHint, true, null);
+                if (item.webPreviewWarning != null && !item.webPreviewWarning.isEmpty()) {
+                    webPreviewHint.setText(item.webPreviewWarning);
+                    webPreviewHint.setVisibility(View.VISIBLE);
+                }
+            } else {
+                webPreviewBtn.setVisibility(View.GONE);
+                webPreviewHint.setVisibility(View.GONE);
+            }
+            return;
+        }
+
+        // ZIP_ARCHIVE
+        if (!item.webPreviewChecked) {
+            webPreviewBtn.setVisibility(View.GONE);
+            webPreviewHint.setVisibility(View.GONE);
+            if (!item.webPreviewInspecting) {
+                inspectItemForWebPreview(item, kind);
+            }
+            return;
+        }
+        if (item.webPreviewEligible) {
+            webPreviewBtn.setVisibility(View.VISIBLE);
+            setAction(webPreviewBtn, webPreviewHint, true, null);
+            if (item.webPreviewWarning != null && !item.webPreviewWarning.isEmpty()) {
+                webPreviewHint.setText(item.webPreviewWarning);
+                webPreviewHint.setVisibility(View.VISIBLE);
+            }
+        } else {
+            webPreviewBtn.setVisibility(View.GONE);
+            webPreviewHint.setVisibility(View.GONE);
+        }
+    }
+
+    private void inspectItemForWebPreview(ItemState item, SharedWebPreviewHelper.CandidateKind kind) {
+        if (webPreviewExecutor == null || webPreviewExecutor.isShutdown() || cancelled) return;
+        item.webPreviewInspecting = true;
+        webPreviewExecutor.execute(() -> {
+            boolean eligible = false;
+            boolean corrupt = false;
+            String warning = null;
+            try {
+                if (kind == SharedWebPreviewHelper.CandidateKind.HTML_FILE) {
+                    File readable = usableReadableFile(item);
+                    if (readable != null) {
+                        WebPreviewEligibilityChecker.EligibilityResult res =
+                                WebPreviewEligibilityChecker.evaluate(readable);
+                        eligible = res.eligible;
+                        if (res.incompleteProject && res.report != null) {
+                            warning = WebPreviewEligibilityChecker.buildWarningMessage(this, res.report);
+                        }
+                    } else {
+                        eligible = true;
+                    }
+                } else if (kind == SharedWebPreviewHelper.CandidateKind.FOLDER) {
+                    File dir = usableReadableDirectory(item);
+                    if (dir != null && !WebPreviewEligibilityChecker.isProtectedStorageRoot(dir)) {
+                        io.github.abdurazaaqmohammed.feature.webpreview.model.ProjectStructureReport report =
+                                io.github.abdurazaaqmohammed.feature.webpreview.detector.WebProjectDetector.detectSync(dir);
+                        eligible = report != null && report.isPreviewable();
+                        if (eligible && report.status == DetectionStatus.PARTIALLY_SUPPORTED) {
+                            warning = WebPreviewEligibilityChecker.buildWarningMessage(this, report);
+                        }
+                    }
+                } else if (kind == SharedWebPreviewHelper.CandidateKind.ZIP_ARCHIVE) {
+                    File readableZip = usableReadableFile(item);
+                    if (readableZip != null) {
+                        ArchiveProjectAnalyzer.ArchiveInspectionResult inspection =
+                                ArchiveProjectAnalyzer.inspect(readableZip);
+                        if (inspection.errorMessage != null && !inspection.overallReport.isPreviewable()) {
+                            corrupt = true;
+                            eligible = false;
+                        } else if (inspection.overallReport.isPreviewable()
+                                || (inspection.subProjects != null && !inspection.subProjects.isEmpty())) {
+                            eligible = true;
+                            if (inspection.overallReport.status == DetectionStatus.PARTIALLY_SUPPORTED) {
+                                warning = WebPreviewEligibilityChecker.buildWarningMessage(
+                                        this, inspection.overallReport);
+                            }
+                        }
+                    } else if (item.uri != null) {
+                        try (InputStream in = getContentResolver().openInputStream(item.uri)) {
+                            ArchiveProjectAnalyzer.StreamCheckResult streamRes =
+                                    SharedWebPreviewHelper.inspectZipStream(in);
+                            eligible = streamRes == ArchiveProjectAnalyzer.StreamCheckResult.VALID_WEB_PROJECT;
+                            corrupt = streamRes == ArchiveProjectAnalyzer.StreamCheckResult.CORRUPT_OR_UNREADABLE;
+                        } catch (Exception e) {
+                            corrupt = true;
+                            eligible = false;
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                corrupt = (kind == SharedWebPreviewHelper.CandidateKind.ZIP_ARCHIVE);
+            }
+
+            final boolean finalEligible = eligible;
+            final boolean finalCorrupt = corrupt;
+            final String finalWarning = warning;
+            AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
+                item.webPreviewInspecting = false;
+                item.webPreviewChecked = true;
+                item.webPreviewEligible = finalEligible;
+                item.webPreviewCorrupt = finalCorrupt;
+                item.webPreviewWarning = finalWarning;
+                if (!cancelled && item == current()) {
+                    updateWebPreviewCapability();
+                }
+            });
+        });
+    }
+
+    private void openWebPreview() {
+        ItemState item = current();
+        if (item == null) return;
+        File resolvedEntry = usableResolvedEntry(item);
+        SharedWebPreviewHelper.CandidateKind kind = SharedWebPreviewHelper.classifyCandidate(
+                item.name, effectiveMime(item), resolvedEntry);
+
+        if (kind == SharedWebPreviewHelper.CandidateKind.FOLDER) {
+            File dir = usableReadableDirectory(item);
+            if (dir != null) {
+                WebPreviewActionHandler.openWithWebPreview(
+                        this, dir, WebPreviewManager.ToolTarget.PROJECT_PREVIEW, null);
+            } else {
+                Extensions.showMessage(this, getString(R.string.shared_entry_web_preview_permission_error));
+            }
+            return;
+        }
+
+        if (kind == SharedWebPreviewHelper.CandidateKind.ZIP_ARCHIVE && item.webPreviewCorrupt) {
+            Extensions.showMessage(this, getString(R.string.wp_corrupt_archive));
+            return;
+        }
+
+        if (kind != SharedWebPreviewHelper.CandidateKind.HTML_FILE
+                && kind != SharedWebPreviewHelper.CandidateKind.ZIP_ARCHIVE) {
+            Extensions.showMessage(this, getString(R.string.wp_unsupported_project_error));
+            return;
+        }
+
+        File readableFile = usableReadableFile(item);
+        if (readableFile != null) {
+            WebPreviewActionHandler.openWithWebPreview(
+                    this, readableFile, WebPreviewManager.ToolTarget.PROJECT_PREVIEW, null);
+        } else {
+            String fallbackExt = kind == SharedWebPreviewHelper.CandidateKind.HTML_FILE ? ".html" : ".zip";
+            stageTempCopy(item, fallbackExt, staged -> {
+                if (cancelled || isFinishing() || isDestroyed()) return;
+                WebPreviewActionHandler.openWithWebPreview(
+                        this, staged, WebPreviewManager.ToolTarget.PROJECT_PREVIEW, null);
+            });
+        }
+    }
+
     /** The resolved path, when it is a plain file this process can read. */
     private File usableResolvedPath(ItemState item) {
         if (item.resolved == null || item.resolved.path == null || item.resolved.inaccessible) return null;
@@ -826,9 +1105,13 @@ public class SharedEntryActivity extends BaseActivity {
      * on the UI thread.
      */
     private void stageTempCopy(ItemState item, StageConsumer consumer) {
+        stageTempCopy(item, null, consumer);
+    }
+
+    private void stageTempCopy(ItemState item, String requiredExtIfMissing, StageConsumer consumer) {
         ProgressManager pm = new ProgressManager(this, true).show();
         Uri uri = item.uri;
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             File staged = null;
             try {
                 File base = getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir();
@@ -836,6 +1119,9 @@ public class SharedEntryActivity extends BaseActivity {
                 if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("mkdirs failed");
                 String name = (item.name != null && !item.name.isEmpty() ? item.name : "shared_file")
                         .replaceAll("[\\\\/:*?\"<>|]", "_");
+                if (requiredExtIfMissing != null && SharedWebPreviewHelper.extensionOf(name) == null) {
+                    name = name + requiredExtIfMissing;
+                }
                 staged = new File(dir, name);
                 try (InputStream in = getContentResolver().openInputStream(uri);
                      OutputStream os = new FileOutputStream(staged)) {
@@ -849,7 +1135,7 @@ public class SharedEntryActivity extends BaseActivity {
                 staged = null;
             }
             final File result = staged;
-            runOnUiThread(() -> {
+            AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
                 try {
                     pm.dismiss();
                 } catch (Exception ignored) {
@@ -861,7 +1147,7 @@ public class SharedEntryActivity extends BaseActivity {
                     Extensions.showMessage(this, getString(R.string.shared_entry_stage_failed));
                 }
             });
-        }).start();
+        });
     }
 
     private void pickSaveFolder() {
@@ -870,6 +1156,10 @@ public class SharedEntryActivity extends BaseActivity {
             FilePickerDialog.Properties props = new FilePickerDialog.Properties();
             props.selection_mode = FilePickerDialog.SINGLE_MODE;
             props.selection_type = FilePickerDialog.DIR_SELECT;
+            // Own last-path slot: reopen where the previous shared save went
+            // (e.g. Download for work-profile transfers), not wherever some
+            // unrelated picker in the app was last used.
+            props.preferenceKey = "shared_entry_save";
             FilePickerDialog picker = new FilePickerDialog(this, props);
             picker.setTitle(getString(R.string.save_to_folder));
             picker.setDialogSelectionListener(files -> {
@@ -886,7 +1176,7 @@ public class SharedEntryActivity extends BaseActivity {
         List<Uri> copy = new ArrayList<>(uris);
         String text = sharedText;
         ProgressManager pm = new ProgressManager(this, true).show();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             int done = 0;
             int total = copy.size() + ((text != null && !text.isEmpty() && copy.isEmpty()) ? 1 : 0);
             int n = 0;
@@ -923,12 +1213,12 @@ public class SharedEntryActivity extends BaseActivity {
             }
             int doneCount = done;
             int totalCount = Math.max(total, 1);
-            runOnUiThread(() -> {
+            AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
                 Extensions.showMessage(this,
                         getString(R.string.saved_i_of_i_to_x, doneCount, totalCount, dir.getName()));
                 finish();
             });
-        }).start();
+        });
     }
 
     private File uniqueDest(File dir, String name) {
@@ -1045,19 +1335,26 @@ public class SharedEntryActivity extends BaseActivity {
         return null;
     }
 
-    private int iconFor(String mime, String name) {
+    private FileIconSpec specFor(String mime, String name) {
         try {
-            String ext = extensionOf(name);
-            if (isImage(mime, ext)) return R.drawable.image_24px;
+            if (name != null && !name.isEmpty()) {
+                FileIconSpec byExt = FileIconSpec.forPath(name, false);
+                if (byExt != FileIconSpec.FILE) return byExt;
+            }
             if (mime != null) {
                 String m = mime.toLowerCase(Locale.US);
-                if (m.startsWith("video/")) return R.drawable.video_24px;
-                if (m.startsWith("audio/")) return R.drawable.music_24px;
-                if (m.equals("application/pdf")) return R.drawable.pdf_24px;
-                if (m.startsWith("text/")) return R.drawable.ic_edit_mt;
+                if (m.startsWith("image/")) return FileIconSpec.IMAGE;
+                if (m.startsWith("video/")) return FileIconSpec.VIDEO;
+                if (m.startsWith("audio/")) return FileIconSpec.AUDIO;
+                if ("application/pdf".equals(m)) return FileIconSpec.PDF;
+                if ("application/vnd.android.package-archive".equals(m)) return FileIconSpec.APK;
+                if (m.contains("zip") || m.contains("rar") || m.contains("7z") || m.contains("archive")) {
+                    return FileIconSpec.ARCHIVE;
+                }
+                if (m.startsWith("text/")) return FileIconSpec.TEXT;
             }
         } catch (Exception ignored) {
         }
-        return R.drawable.baseline_insert_drive_file_24;
+        return FileIconSpec.FILE;
     }
 }

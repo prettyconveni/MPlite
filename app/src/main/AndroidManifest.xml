@@ -96,11 +96,95 @@
             android:alwaysRetainTaskState="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|layoutDirection"
             android:exported="true">
+        </activity>
+        <!--
+            Launcher icon customization: the MAIN/LAUNCHER intent filter lives
+            on activity-aliases so the icon can be switched at runtime with
+            PackageManager#setComponentEnabledSetting (io.github.abdurazaaqmohammed.ui.main.LauncherIcons).
+            MainActivity itself is never enabled/disabled - explicit-component
+            launches (bookmark shortcuts, editor return-to-main, deep links)
+            keep working regardless of which alias is active. The default
+            alias is enabled in the manifest; the helper guarantees at least
+            one alias stays enabled at all times (enable target first, then
+            disable the rest, rolling back on failure). Alias names are
+            RELATIVE: they resolve against the manifest package attribute
+            (io.github.abdurazaaqmohammed.MPManager), which differs from the
+            runtime applicationId in the .editorregression debug build, so
+            LauncherIcons resolves the full alias class names from
+            PackageManager instead of guessing from the applicationId.
+        -->
+        <activity-alias
+            android:name=".LauncherDefault"
+            android:targetActivity="io.github.abdurazaaqmohammed.ui.main.MainActivity"
+            android:label="MP Manager"
+            android:icon="@mipmap/ic_launcher"
+            android:enabled="true"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherCrimson"
+            android:targetActivity="io.github.abdurazaaqmohammed.ui.main.MainActivity"
+            android:label="MP Manager"
+            android:icon="@mipmap/ic_launcher_crimson"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherEmerald"
+            android:targetActivity="io.github.abdurazaaqmohammed.ui.main.MainActivity"
+            android:label="MP Manager"
+            android:icon="@mipmap/ic_launcher_emerald"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherAmber"
+            android:targetActivity="io.github.abdurazaaqmohammed.ui.main.MainActivity"
+            android:label="MP Manager"
+            android:icon="@mipmap/ic_launcher_amber"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherViolet"
+            android:targetActivity="io.github.abdurazaaqmohammed.ui.main.MainActivity"
+            android:label="MP Manager"
+            android:icon="@mipmap/ic_launcher_violet"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherMono"
+            android:targetActivity="io.github.abdurazaaqmohammed.ui.main.MainActivity"
+            android:label="MP Manager"
+            android:icon="@mipmap/ic_launcher_mono"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
            <activity
                android:theme="@style/Theme.Material3.DayNight.NoActionBar"
                android:name="io.github.abdurazaaqmohammed.feature.apk.APKExtractorActivity"
@@ -175,6 +259,10 @@
         </activity>
         <activity
             android:theme="@style/Theme.Material3.DayNight.NoActionBar"
+            android:name="io.github.abdurazaaqmohammed.feature.files.network.SftpServerActivity"
+            android:exported="false" />
+        <activity
+            android:theme="@style/Theme.Material3.DayNight.NoActionBar"
             android:name="io.github.abdurazaaqmohammed.feature.system.LogcatActivity"
             android:label="@string/sidebar_logcat"
             android:taskAffinity="io.github.abdurazaaqmohammed.MPManager.logcat"
@@ -216,12 +304,11 @@
             android:label="@string/free_style"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|layoutDirection" />
-        <!-- Picker entry point: apps that ask the system for a file can choose
-             MP Manager and browse with the app's own FilePickerDialog. -->
+        <!-- Direct picker entry point for resolvers that offer activities. -->
         <activity
             android:name="io.github.abdurazaaqmohammed.ui.editor.PickFileActivity"
             android:theme="@style/Theme.Material3.DayNight.NoActionBar"
-            android:label="@string/app_name"
+            android:label="@string/pick_file_activity_label"
             android:exported="true"
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|layoutDirection">
@@ -230,16 +317,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.OPENABLE" />
                 <data android:mimeType="*/*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.OPEN_DOCUMENT" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.OPENABLE" />
-                <data android:mimeType="*/*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
-                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.PICK" />
@@ -325,6 +402,40 @@
             android:theme="@style/Theme.Material3.DayNight.NoActionBar"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|layoutDirection" />
         <activity
+            android:name="io.github.abdurazaaqmohammed.feature.webpreview.ui.WebPreviewStudioActivity"
+            android:exported="false"
+            android:label="@string/web_preview_studio_title"
+            android:theme="@style/Theme.Material3.DayNight.NoActionBar"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|layoutDirection" />
+        <activity
+            android:name="io.github.abdurazaaqmohammed.feature.webpreview.ui.LiveReloadActivity"
+            android:exported="false"
+            android:label="@string/tool_web_live_reload_title"
+            android:theme="@style/Theme.Material3.DayNight.NoActionBar"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|layoutDirection" />
+        <activity
+            android:name="io.github.abdurazaaqmohammed.feature.webpreview.ui.ResponsiveInspectorActivity"
+            android:exported="false"
+            android:label="@string/tool_web_responsive_title"
+            android:theme="@style/Theme.Material3.DayNight.NoActionBar"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|layoutDirection" />
+        <activity
+            android:name="io.github.abdurazaaqmohammed.feature.webpreview.ui.JavaScriptConsoleActivity"
+            android:exported="false"
+            android:label="@string/tool_web_console_title"
+            android:theme="@style/Theme.Material3.DayNight.NoActionBar"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|layoutDirection" />
+        <activity
+            android:name="io.github.abdurazaaqmohammed.feature.webpreview.ui.ProjectPreviewActivity"
+            android:exported="false"
+            android:label="@string/tool_web_project_preview_title"
+            android:theme="@style/Theme.Material3.DayNight.NoActionBar"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|layoutDirection" />
+        <activity
             android:name="io.github.abdurazaaqmohammed.feature.apk.ArscEditorPlusActivity"
             android:exported="false"
             android:theme="@style/Theme.Material3.DayNight.NoActionBar"
@@ -350,6 +461,18 @@
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity
             android:name="io.github.abdurazaaqmohammed.ui.editor.CompareDexActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Material3.DayNight.NoActionBar"
+            android:windowSoftInputMode="adjustResize|stateHidden"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name="io.github.abdurazaaqmohammed.feature.dex.DexBrowserActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Material3.DayNight.NoActionBar"
+            android:windowSoftInputMode="adjustResize|stateHidden"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name="io.github.abdurazaaqmohammed.feature.crypto.FileCryptoActivity"
             android:exported="false"
             android:theme="@style/Theme.Material3.DayNight.NoActionBar"
             android:windowSoftInputMode="adjustResize|stateHidden"
@@ -402,10 +525,7 @@
                    android:name="android.support.FILE_PROVIDER_PATHS"
                    android:resource="@xml/paths"/>
            </provider>
-           <!-- Storage Access Framework entry: the system Files app lists this
-                provider in its sidebar, and any app's document picker can use
-                it to choose a file from MP Manager. MANAGE_DOCUMENTS keeps it
-                bound to the system document UI only. -->
+           <!-- URI backend and privileged storage roots for DocumentsUI. -->
            <provider
                android:name="io.github.abdurazaaqmohammed.provider.StorageDocumentsProvider"
                android:authorities="${applicationId}.documents"
@@ -428,6 +548,14 @@
                 <property
                     android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                     android:value="MCP server" />
+            </service>
+            <service
+                android:name="io.github.abdurazaaqmohammed.feature.files.network.SftpServerService"
+                android:foregroundServiceType="specialUse"
+                android:exported="false">
+                <property
+                    android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                    android:value="User-started SFTP file server" />
             </service>
            <service
                android:name="io.github.codehasan.colorpicker.services.ColorPickerService"

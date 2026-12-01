@@ -3,7 +3,6 @@ package io.github.abdurazaaqmohammed.feature.dex;
 import android.app.Activity;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -24,6 +23,7 @@ import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import jadx.api.JadxArgs;
 import jadx.api.JadxDecompiler;
 import jadx.api.JavaClass;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 public final class JadxDecompileHelper {
 
@@ -70,7 +70,7 @@ public final class JadxDecompileHelper {
             pm.setText(activity.getString(R.string.decompiling));
         }
 
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             JadxArgs args = new JadxArgs();
             args.setInputFiles(dexFiles);
             args.setSkipResources(true);
@@ -82,7 +82,7 @@ public final class JadxDecompileHelper {
                 List<JavaClass> classes = decompiler.getClasses();
                 int total = classes.size();
                 if (total == 0) {
-                    activity.runOnUiThread(() -> {
+                    AppExecutors.runOnUiIfAlive(activity, () -> {
                         pm.dismiss();
                         Toast.makeText(activity, "No classes found", Toast.LENGTH_SHORT).show();
                     });
@@ -154,7 +154,7 @@ public final class JadxDecompileHelper {
                     }
                 }
 
-                activity.runOnUiThread(() -> {
+                AppExecutors.runOnUiIfAlive(activity, () -> {
                     if (pm != null) pm.dismiss();
                     Toast.makeText(activity, activity.getString(R.string.java_saved_to, target.getName()), Toast.LENGTH_LONG).show();
                     if (activity instanceof MainActivity) {
@@ -162,7 +162,7 @@ public final class JadxDecompileHelper {
                     }
                 });
             } catch (Exception e) {
-                activity.runOnUiThread(() -> {
+                AppExecutors.runOnUiIfAlive(activity, () -> {
                     if (pm != null) pm.dismiss();
                     new ErrorUtil(activity).showError(e);
                 });
@@ -171,6 +171,6 @@ public final class JadxDecompileHelper {
                     decompiler.close();
                 } catch (Exception ignored) {}
             }
-        }).start();
+        });
     }
 }

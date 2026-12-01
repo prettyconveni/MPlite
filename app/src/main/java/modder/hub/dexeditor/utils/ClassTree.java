@@ -39,8 +39,6 @@ import android.annotation.SuppressLint;
 
 import androidx.annotation.NonNull;
 
-import com.android.tools.smali.baksmali.Adaptors.ClassDefinition;
-import com.android.tools.smali.baksmali.formatter.BaksmaliWriter;
 import com.android.tools.smali.dexlib2.DebugItemType;
 import com.android.tools.smali.dexlib2.HiddenApiRestriction;
 import com.android.tools.smali.dexlib2.Opcodes;
@@ -81,7 +79,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FileWriter;
 import java.io.IOException;
-import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -93,7 +90,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
-import java.util.Objects;
 import java.util.Set;
 import java.util.Stack;
 import java.util.concurrent.ConcurrentHashMap;
@@ -872,11 +868,7 @@ public class ClassTree {
 
     // This returns the smali code without any informative headers
     public String getPureSmaliFromClassDef(ClassDef classDef) throws Exception {
-        StringWriter stringWriter = new StringWriter(16 * 1024);
-        BaksmaliWriter baksmaliWriter = new BaksmaliWriter(stringWriter);
-        new ClassDefinition(SharedSmaliUtils.OPTIONS, classDef).writeTo(baksmaliWriter);
-        baksmaliWriter.close();
-        return stringWriter.toString();
+        return SharedSmaliUtils.disassembleClass(classDef);
     }
 
     public String findDexFileNameForClass(ClassDef classDef) {
@@ -1847,9 +1839,25 @@ public class ClassTree {
         @Override @Nonnull public String getName() { return delegate.getName(); }
         @Override @Nonnull public List<? extends MethodParameter> getParameters() {
             if (options.removeDebugParam || options.removeAllDebug) {
-                List<MethodParameter> params = new ArrayList<>();
-                for (MethodParameter p : delegate.getParameters()) {
-                    params.add(new ImmutableMethodParameter(p.getType(), p.getAnnotations(), null));
+                List<? extends MethodParameter> orig = delegate.getParameters();
+                if (orig == null || orig.isEmpty()) return Collections.emptyList();
+                boolean hasName = false;
+                for (MethodParameter p : orig) {
+                    if (p.getName() != null) {
+                        hasName = true;
+                        break;
+                    }
+                }
+                // Nothing to strip: keep the originals so even exotic parameter
+                // implementations (and their annotations) survive untouched.
+                if (!hasName) return orig;
+                List<MethodParameter> params = new ArrayList<>(orig.size());
+                for (MethodParameter p : orig) {
+                    // IMPORTANT: keep p.getAnnotations(). .param blocks can contain
+                    // runtime annotations (e.g. Retrofit @Query) in addition to the
+                    // debug name; passing null here drops them and breaks reflection.
+                    params.add(p.getName() == null ? p
+                            : new ImmutableMethodParameter(p.getType(), p.getAnnotations(), null));
                 }
                 return params;
             }

@@ -24,6 +24,7 @@ import android.content.pm.ApplicationInfo;
 import android.os.ParcelFileDescriptor;
 import androidx.preference.PreferenceManager;
 import android.text.TextUtils;
+import android.util.LruCache;
 
 import java.io.BufferedReader;
 import java.io.DataOutputStream;
@@ -36,33 +37,36 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 public class RootManager {
 
     private static volatile RootManager instance;
     private final Context context;
-    private Boolean rootAvailable = null;
-    private Process suProcess;
-    private DataOutputStream suStdin;
-    private BufferedReader suStdout;
+    private volatile Boolean rootAvailable = null;
     private final Object lock = new Object();
+    private final PersistentRootShell queryShell;
 
     /** Shared with {@link ShizukuManager}, whose shell fallback parses the same output. */
     static final Pattern LS_LONG_LINE = Pattern.compile("^(\\S+)\\s+(?:\\d+\\s+)?\\S+\\s+\\S+\\s+(\\d+)\\s+((?:\\d{4}-\\d{2}-\\d{2}|\\d{2}-\\d{2}|[A-Z][a-z]{2}\\s+\\d{1,2})\\s+\\S+|\\d{2}-\\d{2}-\\d{4}|\\d{4}-\\d{2}-\\d{2})\\s+(.*)$");
 
     private RootManager(Context context) {
         this.context = context.getApplicationContext();
+        this.queryShell = new PersistentRootShell(globalNs -> {
+            String[] cmd = globalNs
+                    ? new String[]{suBinary(), "-c", "exec nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh"}
+                    : new String[]{suBinary()};
+            return Runtime.getRuntime().exec(cmd);
+        });
     }
 
     public static RootManager getInstance(Context context) {
@@ -86,6 +90,11 @@ public class RootManager {
 
     public void setWorkingMode(WorkingModePrefs.WorkingMode mode) {
         WorkingModePrefs.set(context, mode);
+        if (mode != WorkingModePrefs.WorkingMode.ROOT) {
+            NativeRootManager.resetServe();
+            rootAvailable = null;
+        }
+        notifyDocumentRootsChanged();
     }
 
     public boolean autoEnableRootIfAvailable() {
@@ -120,6 +129,11 @@ public class RootManager {
         return getWorkingMode() == WorkingModePrefs.WorkingMode.ROOT;
     }
 
+    /** True when configured for root and root access has been verified on this device. */
+    public boolean isRootUsable() {
+        return isRootMode() && isRootAvailable();
+    }
+
     public boolean isShizukuMode() {
         return getWorkingMode() == WorkingModePrefs.WorkingMode.SHIZUKU;
     }
@@ -138,13 +152,30 @@ public class RootManager {
     }
 
     public boolean isRootAvailable() {
-        if (rootAvailable != null) return rootAvailable;
-        rootAvailable = checkRoot();
-        return rootAvailable;
+        Boolean cached = rootAvailable;
+        if (cached != null) return cached;
+        boolean available = checkRoot();
+        rootAvailable = available;
+        notifyDocumentRootsChanged();
+        return available;
+    }
+
+    /** Availability already confirmed by the app; never starts su. */
+    public boolean isRootAvailableCached() {
+        return Boolean.TRUE.equals(rootAvailable);
+    }
+
+    private void notifyDocumentRootsChanged() {
+        context.getContentResolver().notifyChange(
+                android.provider.DocumentsContract.buildRootsUri(
+                        context.getPackageName() + ".documents"), null);
     }
 
     public void refreshRootCache() {
         rootAvailable = null;
+        queryShell.reset();
+        NativeRootManager.resetServe();
+        notifyDocumentRootsChanged();
     }
 
     public boolean isSilentInstallEnabled() {
@@ -214,7 +245,7 @@ public class RootManager {
     }
 
     public ShellResult execute(String command, int timeoutSeconds) {
-        if (!isRootMode()) {
+        if (!isRootUsable()) {
             return new ShellResult(-1, "", "Root mode is disabled");
         }
         return spawnSu(command, timeoutSeconds);
@@ -365,6 +396,10 @@ public class RootManager {
             global = getInstance(context).prefersGlobalNs();
         } catch (Exception ignored) {
         }
+        return suCommandForNs(context, shellCommand, global);
+    }
+
+    static String[] suCommandForNs(Context context, String shellCommand, boolean global) {
         String su = getInstance(context).suBinary();
         if (global) {
             return new String[]{su, "-c",
@@ -390,8 +425,11 @@ public class RootManager {
      */
     public ShellResult executeGlobalNs(String command, int timeoutSeconds, ShellProgress.Listener progress,
                                         TransferControl control) {
-        if (!isRootMode()) {
+        if (!isRootUsable()) {
             return new ShellResult(-1, "", "Root mode is disabled");
+        }
+        if (progress == null && control == null) {
+            return queryShell.exec(command, timeoutSeconds, true);
         }
         String wrapped = "nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c " + ShellQuote.quoteForSh(command);
         return spawnSu(wrapped, timeoutSeconds, progress, control);
@@ -409,7 +447,7 @@ public class RootManager {
             }
         }
         if (!start) return;
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             boolean global = false;
             try {
                 global = probeNamespaces();
@@ -419,7 +457,7 @@ public class RootManager {
                 nsWinner = global ? 2 : 1;
                 nsProbing = false;
             }
-        }).start();
+        });
     }
 
     public boolean prefersGlobalNs() {
@@ -461,7 +499,7 @@ public class RootManager {
      */
     public ShellResult executeFs(String command, int timeoutSeconds, ShellProgress.Listener progress,
                                  TransferControl control) {
-        if (!isRootMode()) {
+        if (!isRootUsable()) {
             return new ShellResult(-1, "", "Root mode is disabled");
         }
         boolean global = false;
@@ -469,12 +507,15 @@ public class RootManager {
             global = prefersGlobalNs();
         } catch (Exception ignored) {
         }
+        if (progress == null && control == null) {
+            return queryShell.exec(command, timeoutSeconds, global);
+        }
         if (global) return executeGlobalNs(command, timeoutSeconds, progress, control);
         return spawnSu(command, timeoutSeconds, progress, control);
     }
 
     public ShellResult executeWithInput(String command, String input) {
-        if (!isRootMode()) {
+        if (!isRootUsable()) {
             return new ShellResult(-1, "", "Root mode is disabled");
         }
         synchronized (lock) {
@@ -560,6 +601,8 @@ public class RootManager {
     }
 
     public boolean exists(String path) {
+        RootEntry nativeStat = NativeRootManager.stat(context, path);
+        if (nativeStat != null) return nativeStat.exists();
         ShellResult result = executeFs("test -e " + ShellQuote.escapeShellArg(emulatedAlias(path)) + " && echo yes || echo no", 30);
         return result.isSuccess() && result.output().trim().equals("yes");
     }
@@ -571,16 +614,22 @@ public class RootManager {
             if (f.exists() && f.isDirectory()) return true;
         } catch (Exception ignored) {}
         if (!isRootAvailable()) return false;
+        RootEntry nativeStat = NativeRootManager.stat(context, path);
+        if (nativeStat != null) return nativeStat.isDirectory();
         ShellResult result = executeFs("( [ -d " + ShellQuote.escapeShellArg(path) + " ] || [ -d " + ShellQuote.escapeShellArg(path) + "/ ] ) && echo yes || echo no", 15);
         return result.isSuccess() && result.output() != null && result.output().trim().equals("yes");
     }
 
     public boolean isFile(String path) {
+        RootEntry nativeStat = NativeRootManager.stat(context, path);
+        if (nativeStat != null) return nativeStat.isFile();
         ShellResult result = executeFs("test -f " + ShellQuote.escapeShellArg(emulatedAlias(path)) + " && echo yes || echo no", 30);
         return result.isSuccess() && result.output().trim().equals("yes");
     }
 
     public long getFileSize(String path) {
+        RootEntry nativeStat = NativeRootManager.stat(context, path);
+        if (nativeStat != null) return nativeStat.exists() ? nativeStat.length() : -1L;
         ShellResult result = executeFs("stat -c %s " + ShellQuote.escapeShellArg(emulatedAlias(path)), 30);
         if (result.isSuccess()) {
             try {
@@ -602,6 +651,8 @@ public class RootManager {
     }
 
     public String getPermissions(String path) {
+        RootEntry nativeStat = NativeRootManager.stat(context, path);
+        if (nativeStat != null) return nativeStat.exists() ? nativeStat.mode() : null;
         ShellResult result = executeFs("stat -c %a " + ShellQuote.escapeShellArg(emulatedAlias(path)), 30);
         if (!result.isSuccess() && !path.equals(emulatedAlias(path))) {
             result = executeFs("stat -c %a " + ShellQuote.escapeShellArg(path), 30);
@@ -1286,7 +1337,7 @@ public class RootManager {
     }
 
     public void writeFile(String path, String content) throws IOException {
-        if (!isRootMode()) {
+        if (!isRootUsable()) {
             throw new IOException("Root mode is disabled");
         }
         synchronized (lock) {
@@ -1328,7 +1379,7 @@ public class RootManager {
     }
 
     public void appendFile(String path, String content) throws IOException {
-        if (!isRootMode()) {
+        if (!isRootUsable()) {
             throw new IOException("Root mode is disabled");
         }
         synchronized (lock) {
@@ -1434,12 +1485,21 @@ public class RootManager {
             }
 
             ShellResult commitResult = execute("pm install-commit " + sessionId);
-            if (!commitResult.isSuccess() || (!commitResult.output().contains("Success") && !commitResult.output().contains("Session"))) {
-                throw new IOException("Install failed: " + commitResult.error() + " " + commitResult.output());
+            String out = commitResult.output() != null ? commitResult.output() : "";
+            boolean warnedSuccess = out.contains("Completed with warning") && !out.contains("Failure");
+            if (!warnedSuccess && (!commitResult.isSuccess() || (!out.contains("Success") && !out.contains("Session")))) {
+                throw new IOException("Install failed: " + commitResult.error() + " " + out);
             }
+            lastInstallWarning = (warnedSuccess || out.contains("Warning:")) ? out.trim() : "";
         } finally {
             cleanupInstallTag(tag, apkPaths.size());
         }
+    }
+
+    private volatile String lastInstallWarning = "";
+
+    public String getLastInstallWarning() {
+        return lastInstallWarning;
     }
 
     private void cleanupInstallTag(String tag, int count) {
@@ -1724,9 +1784,11 @@ public class RootManager {
     }
 
     public RootEntry statEntry(String path) {
-        if (path == null || path.isEmpty() || !isRootMode()) {
+        if (path == null || path.isEmpty() || !isRootUsable()) {
             return new RootEntry(path, false, false, false, 0L, 0L, null);
         }
+        RootEntry nativeStat = NativeRootManager.stat(context, path);
+        if (nativeStat != null) return nativeStat;
         try {
             ShellResult r = executeFs("stat -L -c '%n\037%F\037%s\037%Y\037%a' "
                     + ShellQuote.escapeShellArg(emulatedAlias(path)) + " 2>/dev/null", 30);
@@ -1781,8 +1843,8 @@ public class RootManager {
     private record ListCacheEntry(File[] files, long at) {
     }
 
-    private final Map<String, ListCacheEntry> listCache = new HashMap<>();
-    private static final long LIST_CACHE_TTL = 8000L;
+    private final LruCache<String, ListCacheEntry> listCache = new LruCache<>(160);
+    private static final long LIST_CACHE_TTL = 30000L;
     private static final long STATIC_DIR_CACHE_TTL = 15L * 60 * 1000L; // 15 minutes for static system dirs
 
     private static boolean isStaticSystemDir(String dir) {
@@ -1813,39 +1875,50 @@ public class RootManager {
                 listCache.remove(dirPath);
                 return;
             }
-            if (listCache.size() > 60) listCache.clear();
             listCache.put(dirPath, new ListCacheEntry(files.clone(), System.currentTimeMillis()));
+        } catch (Exception ignored) {
+        }
+    }
+
+    public synchronized void invalidatePath(String dirPath) {
+        if (dirPath == null) return;
+        try {
+            listCache.remove(dirPath);
         } catch (Exception ignored) {
         }
     }
 
     public synchronized void invalidateListCache() {
         try {
-            listCache.clear();
+            listCache.evictAll();
         } catch (Exception ignored) {
         }
     }
 
     private File[] listRootFilesFresh(String dirPath) {
+        if (dirPath == null || dirPath.isEmpty() || !isRootUsable()) return null;
         String actual = emulatedAlias(dirPath);
-        File[] primary = listRootFilesLsLong(actual);
+        File[] nativeFiles = NativeRootManager.listDir(context, dirPath);
         if (!isAppDataDir(actual)) {
-            if (primary != null && primary.length > 0) return remapParent(primary, dirPath);
-            // One shell call that reports name/type/size/mtime per entry. Preferred
-            // over the name-only fallback, which left every row with a 0 date and
-            // so queued one extra stat per visible row just to draw it.
+            if (nativeFiles != null) return nativeFiles;
+            File[] primary = listRootFilesLsLong(actual);
+            if (primary != null) return remapParent(primary, dirPath);
+            // Only fall back when listing actually failed (null), never for valid empty folders.
             File[] detailed = listRootFilesDetailed(actual);
-            if (detailed != null && detailed.length > 0) return remapParent(detailed, dirPath);
+            if (detailed != null) return remapParent(detailed, dirPath);
             File[] portable = listRootFilesPortable(actual);
-            if (portable != null && portable.length > 0) return remapParent(portable, dirPath);
-            return primary != null ? remapParent(primary, dirPath) : portable;
+            return portable != null ? remapParent(portable, dirPath) : null;
         }
-        if (primary != null && primary.length >= 30) return remapParent(primary, dirPath);
+        // The real directory listing is authoritative no matter how small it is.
+        File[] primary = nativeFiles != null ? nativeFiles : listRootFilesLsLong(actual);
+        if (primary != null && primary.length > 0) {
+            return nativeFiles != null ? primary : remapParent(primary, dirPath);
+        }
         File[] explicit = listAppDataDirsExplicit(actual);
         File[] merged = unionRootFiles(primary, explicit);
         if (merged != null && merged.length > 0) return remapParent(merged, dirPath);
         File[] detailed = listRootFilesDetailed(actual);
-        if (detailed != null && detailed.length > 0) return remapParent(detailed, dirPath);
+        if (detailed != null) return remapParent(detailed, dirPath);
         File[] portable = listRootFilesPortable(actual);
         return remapParent(unionRootFiles(merged, portable), dirPath);
     }
@@ -1868,75 +1941,12 @@ public class RootManager {
     }
 
     private File[] listRootFilesLsLong(String dirPath) {
-        if (dirPath == null || dirPath.isEmpty() || !isRootMode()) return null;
+        if (dirPath == null || dirPath.isEmpty() || !isRootUsable()) return null;
         String cleanPath = (dirPath.endsWith("/") && dirPath.length() > 1)
                 ? dirPath.substring(0, dirPath.length() - 1) : dirPath;
-        String listTarget = cleanPath.endsWith("/") ? cleanPath : cleanPath + "/";
-        ShellResult result = executeFs("LC_ALL=C ls -la -- " + ShellQuote.escapeShellArg(listTarget) + " 2>/dev/null", 15);
+        ShellResult result = executeFs(LsListingSupport.buildSingleCallLsCommand(cleanPath), 15);
         if (!result.isSuccess() || result.output() == null) return null;
-        List<File> files = new ArrayList<>();
-        List<Integer> linkIdx = new ArrayList<>();
-        List<String> linkNames = new ArrayList<>();
-        for (String line : result.output().split("\\r?\\n")) {
-            String trimmed = line.trim();
-            if (trimmed.isEmpty() || trimmed.startsWith("total ")) continue;
-            Matcher matcher = LS_LONG_LINE.matcher(line);
-            if (!matcher.matches()) continue;
-            char type = matcher.group(1).charAt(0);
-            if (type != '-' && type != 'd' && type != 'l') continue;
-            String name = matcher.group(4);
-            int arrow = name.indexOf(" -> ");
-            if (arrow > 0) name = name.substring(0, arrow);
-            if (name.isEmpty() || name.equals(".") || name.equals("..")) continue;
-            long size;
-            try {
-                size = Long.parseLong(matcher.group(2));
-            } catch (NumberFormatException ignored) {
-                size = 0L;
-            }
-            long mtime = parseLsDateTimeFlexible(matcher.group(3));
-            String mode = matcher.group(1).length() > 1 ? matcher.group(1).substring(1) : null;
-            if (type == 'l') {
-                linkIdx.add(files.size());
-                linkNames.add(name);
-            }
-            files.add(new RootFile(cleanPath, name, true, type == 'd', type == '-',
-                    type == 'd' ? 0L : Math.max(0L, size), mtime, mode, type == 'l'));
-        }
-        if (!linkNames.isEmpty()) {
-            StringBuilder cmd = new StringBuilder();
-            for (int i = 0; i < linkNames.size(); i++) {
-                if (i > 0) cmd.append(' ');
-                String p = ShellQuote.escapeShellArg(cleanPath.equals("/") ? "/" + linkNames.get(i) : cleanPath + "/" + linkNames.get(i));
-                cmd.append("if [ -d ").append(p).append(" ] || [ -d ").append(p).append("/ ]; then echo LINK_DIR_").append(i).append("; elif [ -e ").append(p).append(" ] || [ -L ").append(p).append(" ]; then echo LINK_FILE_").append(i).append("; fi;");
-            }
-            try {
-                ShellResult r = executeFs(cmd.toString(), 15);
-                if (r.isSuccess() && r.output() != null) {
-                    List<Boolean> linkIsDir = new ArrayList<>();
-                    List<Boolean> linkIsFile = new ArrayList<>();
-                    for (int i = 0; i < linkNames.size(); i++) {
-                        linkIsDir.add(Boolean.FALSE);
-                        linkIsFile.add(Boolean.FALSE);
-                    }
-                    for (String l : r.output().split("\\r?\\n")) {
-                        String t = l.trim();
-                        if (t.startsWith("LINK_DIR_")) {
-                            linkIsDir.set(Integer.parseInt(t.substring("LINK_DIR_".length())), Boolean.TRUE);
-                        } else if (t.startsWith("LINK_FILE_")) {
-                            linkIsFile.set(Integer.parseInt(t.substring("LINK_FILE_".length())), Boolean.TRUE);
-                        }
-                    }
-                    for (int i = 0; i < linkNames.size(); i++) {
-                        File old = files.get(linkIdx.get(i));
-                        boolean isDir = linkIsDir.get(i);
-                        files.set(linkIdx.get(i), new RootFile(old.getParent(), old.getName(), true, isDir, linkIsFile.get(i), 0L, old.lastModified(), null, true));
-                    }
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        return files.toArray(new File[0]);
+        return LsListingSupport.parseLsWithLinksOutput(cleanPath, result.output(), false);
     }
 
     private static long parseLsTime(String month, String day, String time) {
@@ -2054,20 +2064,42 @@ public class RootManager {
     }
 
     public File[] listAppDataDirsExplicit(String dirPath) {
-        if (dirPath == null || dirPath.isEmpty() || !isRootMode()) return null;
+        if (dirPath == null || dirPath.isEmpty() || !isRootUsable()) return null;
         String base = dirPath.endsWith("/") && dirPath.length() > 1
                 ? dirPath.substring(0, dirPath.length() - 1) : dirPath;
         List<String> pkgs = new ArrayList<>();
+        // Enumerate the filesystem, not PackageManager. getInstalledApplications()
+        // only sees packages visible to this app and for the current user, so on
+        // devices with restricted package visibility /data/data ended up showing
+        // just a few directories even though root could see every app dir. Names
+        // found here are also passed to stat, so stale app dirs survive.
         try {
-            List<ApplicationInfo> apps =
-                    context.getPackageManager().getInstalledApplications(0);
-            if (apps != null) {
-                for (ApplicationInfo app : apps) {
-                    if (app != null && PackageGuards.isPackageNameValid(app.packageName)) pkgs.add(app.packageName);
+            ShellResult found = executeFs("find " + ShellQuote.escapeShellArg(base)
+                    + " -mindepth 1 -maxdepth 1 -print", 30);
+            if (found != null && found.isSuccess() && found.output() != null) {
+                for (String line : found.output().split("\\r?\\n")) {
+                    String full = line.trim();
+                    if (full.isEmpty()) continue;
+                    String name = full.substring(full.lastIndexOf('/') + 1);
+                    if (name.isEmpty() || name.equals(".") || name.equals("..")) continue;
+                    pkgs.add(name);
                 }
             }
-        } catch (Exception e) {
-            return null;
+        } catch (Exception ignored) {
+        }
+        // Only if the shell cannot enumerate the directory at all, fall back to
+        // the installed package list (it is still better than nothing).
+        if (pkgs.isEmpty()) {
+            try {
+                List<ApplicationInfo> apps =
+                        context.getPackageManager().getInstalledApplications(0);
+                if (apps != null) {
+                    for (ApplicationInfo app : apps) {
+                        if (app != null && PackageGuards.isPackageNameValid(app.packageName)) pkgs.add(app.packageName);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
         }
         if (pkgs.isEmpty()) return null;
         List<File> out = new ArrayList<>();
@@ -2127,7 +2159,7 @@ public class RootManager {
     }
 
     public File[] listRootFilesPortable(String dirPath) {
-        if (dirPath == null || dirPath.isEmpty() || !isRootMode()) return null;
+        if (dirPath == null || dirPath.isEmpty() || !isRootUsable()) return null;
         String cleanPath = (dirPath.endsWith("/") && dirPath.length() > 1)
                 ? dirPath.substring(0, dirPath.length() - 1) : dirPath;
         String listTarget = cleanPath.endsWith("/") ? cleanPath : cleanPath + "/";
@@ -2178,7 +2210,7 @@ public class RootManager {
      * so a multi-gigabyte path behaves exactly like a small one.
      */
     public ParcelFileDescriptor openReadPipe(String srcPath) throws IOException {
-        if (!isRootMode()) throw new IOException("Root mode is disabled");
+        if (!isRootUsable()) throw new IOException("Root mode is disabled");
         if (srcPath == null || !srcPath.startsWith("/")) {
             throw new IOException("Refusing to read non-absolute path");
         }
@@ -2222,7 +2254,7 @@ public class RootManager {
     }
 
     public long streamFromRoot(String srcPath, OutputStream out, long maxBytes) throws IOException {
-        if (!isRootMode()) throw new IOException("Root mode is disabled");
+        if (!isRootUsable()) throw new IOException("Root mode is disabled");
         if (srcPath == null || !srcPath.startsWith("/")) {
             throw new IOException("Refusing to read non-absolute path");
         }
@@ -2283,7 +2315,7 @@ public class RootManager {
      * {@code cp} (which could orphan perms). Refuses blocked/critical paths.
      */
     public void streamToRoot(File localSrc, String dstPath) throws IOException {
-        if (!isRootMode()) throw new IOException("Root mode is disabled");
+        if (!isRootUsable()) throw new IOException("Root mode is disabled");
         if (dstPath == null || !dstPath.startsWith("/")) {
             throw new IOException("Refusing to write non-absolute path");
         }

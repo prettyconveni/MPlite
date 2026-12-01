@@ -1,6 +1,9 @@
 package io.github.abdurazaaqmohammed.feature.sqlite;
 
+import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.codehasan.colorpicker.extensions.Extensions;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 
 
@@ -18,6 +21,8 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -45,6 +50,8 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 
@@ -55,7 +62,7 @@ import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
  * - Row and Cell click to inspect & edit values via SQL UPDATE
  * - Row deletion via SQL DELETE
  * - Custom SQL query console (SELECT / UPDATE / INSERT / DELETE)
- * - Safe root file staging and automatic writeback on edit
+ * - Safe root file staging and automatic writeback when the editor closes
  */
 public class SqliteViewerActivity extends BaseActivity {
 
@@ -81,6 +88,9 @@ public class SqliteViewerActivity extends BaseActivity {
     private int currentPage = 0;
     private static final int PAGE_SIZE = 100;
     private int totalRows = 0;
+
+    /** One write-back at a time; editing a large DB must not block the UI thread. */
+    private static final ExecutorService WRITE_BACK_EXECUTOR = Executors.newSingleThreadExecutor();
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -208,7 +218,7 @@ public class SqliteViewerActivity extends BaseActivity {
     }
 
     private void loadDatabase() {
-        new Thread(() -> {
+        io.github.abdurazaaqmohammed.util.misc.AppExecutors.io().execute(() -> {
             try {
                 // Open database in read-write mode so edits work
                 db = SQLiteDatabase.openDatabase(dbPath, null, SQLiteDatabase.OPEN_READWRITE);
@@ -221,7 +231,7 @@ public class SqliteViewerActivity extends BaseActivity {
                     }
                 }
 
-                runOnUiThread(() -> {
+                io.github.abdurazaaqmohammed.util.misc.AppExecutors.runOnUiIfAlive(this, () -> {
                     if (tableList.isEmpty()) {
                         infoTextView.setText("No user tables found in database");
                         return;
@@ -243,7 +253,7 @@ public class SqliteViewerActivity extends BaseActivity {
                     });
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> {
+                io.github.abdurazaaqmohammed.util.misc.AppExecutors.runOnUiIfAlive(this, () -> {
                     new MaterialAlertDialogBuilder(SqliteViewerActivity.this)
                             .setTitle("Database Error")
                             .setMessage("Failed to open SQLite database:\n" + e.getMessage())
@@ -251,7 +261,7 @@ public class SqliteViewerActivity extends BaseActivity {
                             .show();
                 });
             }
-        }).start();
+        });
     }
 
     private void loadTableData() {
@@ -260,7 +270,7 @@ public class SqliteViewerActivity extends BaseActivity {
         progressBar.setVisibility(View.VISIBLE);
         tableLayout.removeAllViews();
 
-        new Thread(() -> {
+        io.github.abdurazaaqmohammed.util.misc.AppExecutors.io().execute(() -> {
             try {
                 // Get total rows count
                 try (Cursor countCursor = db.rawQuery("SELECT count(*) FROM " + escapeName(currentTable), null)) {
@@ -308,14 +318,15 @@ public class SqliteViewerActivity extends BaseActivity {
                     }
                 }
 
-                runOnUiThread(() -> renderTableUi(columnNames, rows, rowIds, offset));
+                io.github.abdurazaaqmohammed.util.misc.AppExecutors.runOnUiIfAlive(
+                        this, () -> renderTableUi(columnNames, rows, rowIds, offset));
             } catch (Exception e) {
-                runOnUiThread(() -> {
+                io.github.abdurazaaqmohammed.util.misc.AppExecutors.runOnUiIfAlive(this, () -> {
                     progressBar.setVisibility(View.GONE);
-                    Toast.makeText(SqliteViewerActivity.this, "Query error: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                    Extensions.showMessage(SqliteViewerActivity.this, "Query error: " + e.getMessage());
                 });
             }
-        }).start();
+        });
     }
 
     private void renderTableUi(List<String> columns, List<String[]> rows, List<Long> rowIds, int offset) {
@@ -430,7 +441,7 @@ public class SqliteViewerActivity extends BaseActivity {
     }
 
     private void updateCell(long rowId, String columnName, String newValue) {
-        new Thread(() -> {
+        io.github.abdurazaaqmohammed.util.misc.AppExecutors.io().execute(() -> {
             try {
                 ContentValues cv = new ContentValues();
                 if (newValue == null) {
@@ -442,15 +453,16 @@ public class SqliteViewerActivity extends BaseActivity {
                 int affected = db.update(currentTable, cv, "rowid = ?", new String[]{String.valueOf(rowId)});
                 if (affected > 0) {
                     markModifiedAndSync();
-                    runOnUiThread(() -> {
-                        Toast.makeText(this, "Updated successfully", Toast.LENGTH_SHORT).show();
+                    io.github.abdurazaaqmohammed.util.misc.AppExecutors.runOnUiIfAlive(this, () -> {
+                        Extensions.showMessage(this, "Updated successfully");
                         loadTableData();
                     });
                 }
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "Update failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                io.github.abdurazaaqmohammed.util.misc.AppExecutors.runOnUiIfAlive(
+                        this, () -> Extensions.showMessage(this, "Update failed: " + e.getMessage()));
             }
-        }).start();
+        });
     }
 
     private void showRowActionDialog(long rowId, List<String> columns, String[] rowData) {
@@ -474,20 +486,21 @@ public class SqliteViewerActivity extends BaseActivity {
                 .setTitle("Delete Row")
                 .setMessage("Are you sure you want to delete row with ID: " + rowId + "?")
                 .setPositiveButton("Delete", (d, w) -> {
-                    new Thread(() -> {
+                    io.github.abdurazaaqmohammed.util.misc.AppExecutors.io().execute(() -> {
                         try {
                             int deleted = db.delete(currentTable, "rowid = ?", new String[]{String.valueOf(rowId)});
                             if (deleted > 0) {
                                 markModifiedAndSync();
-                                runOnUiThread(() -> {
-                                    Toast.makeText(this, "Row deleted", Toast.LENGTH_SHORT).show();
+                                io.github.abdurazaaqmohammed.util.misc.AppExecutors.runOnUiIfAlive(this, () -> {
+                                    Extensions.showMessage(this, "Row deleted");
                                     loadTableData();
                                 });
                             }
                         } catch (Exception e) {
-                            runOnUiThread(() -> Toast.makeText(this, "Delete failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                            io.github.abdurazaaqmohammed.util.misc.AppExecutors.runOnUiIfAlive(
+                                    this, () -> Extensions.showMessage(this, "Delete failed: " + e.getMessage()));
                         }
-                    }).start();
+                    });
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
@@ -549,49 +562,73 @@ public class SqliteViewerActivity extends BaseActivity {
     }
 
     private void executeCustomSql(String query) {
-        new Thread(() -> {
+        io.github.abdurazaaqmohammed.util.misc.AppExecutors.io().execute(() -> {
             try {
                 if (query.toUpperCase().startsWith("SELECT") || query.toUpperCase().startsWith("PRAGMA")) {
-                    runOnUiThread(() -> {
+                    io.github.abdurazaaqmohammed.util.misc.AppExecutors.runOnUiIfAlive(this, () -> {
                         // Display results or reload
                         loadTableData();
-                        Toast.makeText(this, "Query executed", Toast.LENGTH_SHORT).show();
+                        Extensions.showMessage(this, "Query executed");
                     });
                 } else {
                     db.execSQL(query);
                     markModifiedAndSync();
-                    runOnUiThread(() -> {
-                        Toast.makeText(this, "SQL executed successfully", Toast.LENGTH_SHORT).show();
+                    io.github.abdurazaaqmohammed.util.misc.AppExecutors.runOnUiIfAlive(this, () -> {
+                        Extensions.showMessage(this, "SQL executed successfully");
                         loadTableData();
                     });
                 }
             } catch (Exception e) {
-                runOnUiThread(() -> new MaterialAlertDialogBuilder(this)
-                        .setTitle("SQL Error")
-                        .setMessage(e.getMessage())
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show());
+                io.github.abdurazaaqmohammed.util.misc.AppExecutors.runOnUiIfAlive(
+                        this, () -> new MaterialAlertDialogBuilder(this)
+                                .setTitle("SQL Error")
+                                .setMessage(e.getMessage())
+                                .setPositiveButton(android.R.string.ok, null)
+                                .show());
             }
-        }).start();
+        });
     }
 
     private void markModifiedAndSync() {
+        // Write-back is deferred until onDestroy, after db.close(). Copying a
+        // staged database while SQLite still holds it open misses WAL-journal
+        // changes, and doing it after every cell edit raced with the writer.
         isModified = true;
-        // If staged from root / protected path, sync back to original location
-        if (!TextUtils.isEmpty(originalPath) && !originalPath.equals(dbPath)) {
+    }
+
+    /** Copies the edited staged file back to its privileged original path. */
+    private void writeBackOnClose() {
+        if (!isModified || TextUtils.isEmpty(originalPath) || originalPath.equals(dbPath)) return;
+        final String staged = dbPath;
+        final String target = originalPath;
+        WRITE_BACK_EXECUTOR.execute(() -> {
+            boolean ok = false;
+            String error = null;
             try {
-                PrivilegeManager.Files.uploadFile(this, new File(dbPath), originalPath);
+                // Staging.writeBack handles SAF documents and the Shizuku shell
+                // fallback; Files.uploadFile did neither and failed silently.
+                PrivilegeManager.Staging.writeBack(getApplicationContext(), new File(staged), target);
+                ok = true;
             } catch (Exception e) {
-                // Staged fallback
+                error = e.getMessage();
             }
-        }
+            final boolean saved = ok;
+            final String failure = error;
+            AppExecutors.runOnUiIfAlive(this, () -> {
+                if (saved) {
+                    Extensions.showMessage(this, R.string.sqlite_saved_to_original);
+                } else {
+                    Extensions.showMessage(this, getString(R.string.sqlite_save_failed, failure));
+                }
+            });
+        });
     }
 
     private void copyToClipboard(String text, String msg) {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
             cm.setPrimaryClip(ClipData.newPlainText("SQL Data", text));
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+            Extensions.showMessage(this, msg);
         }
     }
 
@@ -612,9 +649,10 @@ public class SqliteViewerActivity extends BaseActivity {
 
     @Override
     protected void onDestroy() {
-        super.onDestroy();
         if (db != null && db.isOpen()) {
             db.close();
         }
+        writeBackOnClose();
+        super.onDestroy();
     }
 }

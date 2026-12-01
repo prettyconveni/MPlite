@@ -7,6 +7,7 @@ import io.github.abdurazaaqmohammed.feature.system.SystemImageMountManager;
 import io.github.abdurazaaqmohammed.feature.system.ToolLauncher;
 import io.github.abdurazaaqmohammed.privilege.internal.RootFile;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.Haptics;
 import io.github.abdurazaaqmohammed.ui.common.util.KeyboardUtil;
@@ -29,7 +30,6 @@ import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.content.res.Resources;
-import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.media.projection.MediaProjectionManager;
@@ -53,7 +53,9 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -85,6 +87,7 @@ import io.github.abdurazaaqmohammed.feature.files.BookmarksController;
 import io.github.abdurazaaqmohammed.feature.files.FileSearchController;
 import io.github.abdurazaaqmohammed.feature.files.FtpController;
 import io.github.abdurazaaqmohammed.feature.files.network.NetworkController;
+import io.github.abdurazaaqmohammed.feature.files.network.SmbClient;
 import io.github.abdurazaaqmohammed.feature.files.network.RemoteFile;
 import io.github.abdurazaaqmohammed.feature.files.network.RemoteEntry;
 import io.github.abdurazaaqmohammed.ui.main.RemoteFilesArrayAdapter;
@@ -98,6 +101,7 @@ import io.github.abdurazaaqmohammed.feature.files.RightMenuController;
 import io.github.abdurazaaqmohammed.feature.files.SidebarController;
 import io.github.abdurazaaqmohammed.mcp.McpServerService;
 import io.github.abdurazaaqmohammed.feature.ftp.FtpForegroundService;
+import io.github.abdurazaaqmohammed.feature.files.network.SftpServerService;
 import io.github.abdurazaaqmohammed.ui.viewer.MusicService;
 import io.github.abdurazaaqmohammed.feature.system.CacheCleaner;
 import io.github.abdurazaaqmohammed.feature.system.LogcatService;
@@ -116,7 +120,6 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
-import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
@@ -1042,40 +1045,45 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         // System locale automatically picks values / values-es / values-ru / values-zh-rCN.
         rss = getResources();
 
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             Security.addProvider(new BouncyCastleProvider());
             Security.addProvider(new JavaKeyStoreProvider());
-        }).start();
+        });
 
         requestPermissionLauncher = registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> { });
 
         // Frameworks are only needed by the APK tools, and the first copy is tens of
         // megabytes of raw-resource I/O. It starts after the first frame is up, on a
         // background-priority thread, so it never competes with the startup listing.
-        runWhenIdle(() -> new Thread(() -> {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
-            File frameworks = UiPrefs.frameworkDir(this);
-            if (frameworks.exists() || frameworks.mkdirs()) {
-                int[] resourceIds = {
-                        R.raw.android_23, R.raw.android_24, R.raw.android_25,
-                        R.raw.android_26, R.raw.android_27, R.raw.android_28,
-                        R.raw.android_29, R.raw.android_30, R.raw.android_31,
-                        R.raw.android_32, R.raw.android_33, R.raw.android_34,
-                        R.raw.android_35, R.raw.android_36
-                };
+        runWhenIdle(() -> AppExecutors.io().execute(() -> {
+            int prevPrio = Process.getThreadPriority(Process.myTid());
+            try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+                File frameworks = UiPrefs.frameworkDir(this);
+                if (frameworks.exists() || frameworks.mkdirs()) {
+                    int[] resourceIds = {
+                            R.raw.android_23, R.raw.android_24, R.raw.android_25,
+                            R.raw.android_26, R.raw.android_27, R.raw.android_28,
+                            R.raw.android_29, R.raw.android_30, R.raw.android_31,
+                            R.raw.android_32, R.raw.android_33, R.raw.android_34,
+                            R.raw.android_35, R.raw.android_36
+                    };
 
-                for (int i = 23; i < 37; i++) {
-                    File out = new File(frameworks, "android_" + i + ".apk");
+                    for (int i = 23; i < 37; i++) {
+                        File out = new File(frameworks, "android_" + i + ".apk");
 
-                    if(!out.exists()) try (InputStream in = rss.openRawResource(resourceIds[i-23])) {
-                        FileUtils.copyFile(in, out);
-                    } catch (Exception ignored) { }
+                        if (!out.exists()) try (InputStream in = rss.openRawResource(resourceIds[i - 23])) {
+                            FileUtils.copyFile(in, out);
+                        } catch (Exception ignored) { }
+                    }
+
                 }
-
+            } finally {
+                Process.setThreadPriority(prevPrio);
             }
             // NOTE: setupPullToRefresh() must run on the main thread; it is
             // called from onCreate below (moved: was a WrongThread call here).
-        }, "framework-copy").start());
+        }));
 
         handler = new Handler(Looper.getMainLooper());
         drawerLayout = findViewById(R.id.drawer_layout);
@@ -1164,6 +1172,8 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         // after startup, off the cold-start path, so the first open is instant (the left
         // sidebar follows the same deferred pattern via ensureSidebarReady()).
         handler.postDelayed(this::refreshRightMenuDrawer, 600);
+        final int bottomBarTouchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        final float[] bottomBarDownPos = new float[2];
         bottomBarGestureDetector = new GestureDetectorCompat(this,
                 new GestureDetector.SimpleOnGestureListener() {
                     @Override
@@ -1174,8 +1184,19 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     @Override
                     public boolean onFling(MotionEvent e1, @NonNull MotionEvent e2,
                                            float velocityX, float velocityY) {
-                        // upward movement (px)
-                        if (e1 != null && e1.getY() - e2.getY() > 50 && velocityY < -200) { // negative = upward velocity
+                        if (e1 == null) return false;
+                        float dx = e2.getX() - e1.getX();
+                        float dy = e1.getY() - e2.getY();
+                        if (Math.abs(dx) > Math.abs(dy)) {
+                            if (Math.abs(dx) > 50 && Math.abs(velocityX) > 200) {
+                                if (dx < 0 && velocityX < 0) {
+                                    openRightMenuDrawer();
+                                } else if (dx > 0 && velocityX > 0) {
+                                    openSidebarDrawer();
+                                }
+                                return true;
+                            }
+                        } else if (dy > 50 && velocityY < -200) { // negative = upward velocity
                             openBookmarksDrawer();
                             return true;
                         }
@@ -1184,7 +1205,24 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 });
 
         bottomBarTouchListener = (v, event) -> {
-            bottomBarGestureDetector.onTouchEvent(event);
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                bottomBarDownPos[0] = event.getRawX();
+                bottomBarDownPos[1] = event.getRawY();
+            } else if (action == MotionEvent.ACTION_MOVE && v.getId() != R.id.bottomBar) {
+                float dx = event.getRawX() - bottomBarDownPos[0];
+                float dy = event.getRawY() - bottomBarDownPos[1];
+                if (dx * dx + dy * dy > bottomBarTouchSlop * bottomBarTouchSlop) {
+                    v.cancelLongPress();
+                    v.setPressed(false);
+                }
+            }
+            boolean handled = bottomBarGestureDetector.onTouchEvent(event);
+            if (handled && action == MotionEvent.ACTION_UP && v.getId() != R.id.bottomBar) {
+                v.cancelLongPress();
+                v.setPressed(false);
+                return true;
+            }
             return v.getId() == R.id.bottomBar;
         };
 
@@ -1263,12 +1301,40 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     Extensions.showMessage(this, R.string.network_browse_hint);
                     return;
                 }
-                View textInputLayout = LayoutInflater.from(this).inflate(R.layout.material_edittext, null);//new TextInputLayout(this, null, com.google.android.material.R.style.Widget_MaterialComponents_TextInputLayout_OutlinedBox);
+                View textInputLayout = LayoutInflater.from(this).inflate(R.layout.material_edittext, null);
                 EditText input = textInputLayout.findViewById(R.id.m_et_edittext);
-                input.setText(((TextView) v).getText());
+                String currentPathText = ((TextView) v).getText().toString();
+                input.setText(currentPathText);
+                LinearLayout container = new LinearLayout(this);
+                container.setOrientation(LinearLayout.VERTICAL);
+                container.addView(textInputLayout);
+                AlertDialog[] dialogRef = new AlertDialog[1];
+                boolean inZip = getCurrentPane() != null
+                        && getCurrentPane().getAdapter() instanceof MainFilesArrayAdapter a && a.isInZip;
+                if (!inZip && currentPathText.startsWith("/")) {
+                    android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
+                    hsv.setHorizontalScrollBarEnabled(false);
+                    int padH = io.github.codehasan.colorpicker.extensions.Extensions.dp2px(this, 16);
+                    int padTop = io.github.codehasan.colorpicker.extensions.Extensions.dp2px(this, 8);
+                    hsv.setPadding(padH, padTop, padH, 0);
+                    com.google.android.material.chip.ChipGroup chips = new com.google.android.material.chip.ChipGroup(this);
+                    chips.setSingleLine(true);
+                    chips.setChipSpacingHorizontal(io.github.codehasan.colorpicker.extensions.Extensions.dp2px(this, 6));
+                    String[] parts = currentPathText.split("/");
+                    StringBuilder acc = new StringBuilder();
+                    addBreadcrumbChip(chips, "/", "/", input, dialogRef);
+                    for (String part : parts) {
+                        if (part.isEmpty()) continue;
+                        acc.append('/').append(part);
+                        addBreadcrumbChip(chips, part, acc.toString(), input, dialogRef);
+                    }
+                    hsv.addView(chips);
+                    hsv.post(() -> hsv.fullScroll(View.FOCUS_RIGHT));
+                    container.addView(hsv, 0);
+                }
                 AlertDialog ad = dialogUtil.getDialogBuilder()
                         .setTitle(R.string.path)
-                        .setView(textInputLayout)
+                        .setView(container)
                         .setNegativeButton(android.R.string.cancel, null)
                         .setNeutralButton(android.R.string.paste, null) // Note: Need to set it after otherwise the dialog auto close
                         .setPositiveButton(android.R.string.ok, (dialog, which) -> {
@@ -1294,18 +1360,23 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                                 Extensions.showMessage(MainActivity.this, getString(R.string.navigate_create_failed, inputPath));
                             }
                         }).create();
+                dialogRef[0] = ad;
                 KeyboardUtil.focusOnShow(ad, input, true);
                 dialogUtil.styleAlertDialog(ad);
-                ad.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v2 -> {
-                    int selectionStart = input.getSelectionStart();
-                    int selectionEnd = input.getSelectionEnd();
-                    if (selectionStart != selectionEnd) {
-                        input.getText().delete(selectionStart, selectionEnd);
-                    }
-                    CharSequence text = ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).getText();
-                    if (TextUtils.isEmpty(text)) Extensions.showMessage(this, rss.getString(R.string.nothing_found_to_paste));
-                    else input.getText().insert(selectionStart, text);
-                });
+                Button pasteBtn = ad.getButton(DialogInterface.BUTTON_NEUTRAL);
+                if (pasteBtn != null) {
+                    pasteBtn.setOnClickListener(v2 -> {
+                        int selectionStart = input.getSelectionStart();
+                        int selectionEnd = input.getSelectionEnd();
+                        if (selectionStart != selectionEnd) {
+                            input.getText().delete(selectionStart, selectionEnd);
+                        }
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        CharSequence text = cm == null ? null : cm.getText();
+                        if (TextUtils.isEmpty(text)) Extensions.showMessage(this, rss.getString(R.string.nothing_found_to_paste));
+                        else input.getText().insert(selectionStart, text);
+                    });
+                }
             });
             View addButton = findViewById(R.id.addButton);
             addButton.setOnLongClickListener(this::showMsgOnLongPress);
@@ -1387,20 +1458,24 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                         }).create();
                 KeyboardUtil.focusOnShow(ad, input, false);
                 dialogUtil.styleAlertDialog(ad);
-                ad.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v2 -> {
-                    CharSequence text = ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).getText();
-                    if (TextUtils.isEmpty(text)) {
-                        Extensions.showMessage(MainActivity.this, rss.getString(R.string.nothing_found_to_paste)); return;
-                    }
-                    int selectionStart = input.getSelectionStart();
-                    int selectionEnd = input.getSelectionEnd();
-                    if (selectionStart != selectionEnd) {
-                        input.getText().delete(selectionStart, selectionEnd);
-                        input.getText().insert(selectionStart, text);
-                    } else if(selectionEnd == -1) { // Empty
-                        input.setText(text);
-                    }
-                });
+                Button pasteBtn = ad.getButton(AlertDialog.BUTTON_NEUTRAL);
+                if (pasteBtn != null) {
+                    pasteBtn.setOnClickListener(v2 -> {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        CharSequence text = cm == null ? null : cm.getText();
+                        if (TextUtils.isEmpty(text)) {
+                            Extensions.showMessage(MainActivity.this, rss.getString(R.string.nothing_found_to_paste)); return;
+                        }
+                        int selectionStart = input.getSelectionStart();
+                        int selectionEnd = input.getSelectionEnd();
+                        if (selectionStart != selectionEnd) {
+                            input.getText().delete(selectionStart, selectionEnd);
+                            input.getText().insert(selectionStart, text);
+                        } else if(selectionEnd == -1) { // Empty
+                            input.setText(text);
+                        }
+                    });
+                }
             });
 
             View syncPaneButton = findViewById(R.id.syncPaneButton);
@@ -1544,34 +1619,34 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             // Deferred until first paint: backend warm-ups, root probe and the
             // update check must never block the cold-start critical path.
             runWhenIdle(() -> {
-                new Thread(() -> {
+                AppExecutors.io().execute(() -> {
                     try {
                         PrivilegeManager.Startup.warmShell(MainActivity.this);
                     } catch (Exception ignored) {
                     }
-                }, "shizuku-warmup").start();
-                new Thread(() -> {
+                });
+                AppExecutors.io().execute(() -> {
                     try {
                         PrivilegeManager.Files.warmUp(MainActivity.this);
                     } catch (Exception ignored) {
                     }
-                }, "access-warmup").start();
-                new Thread(() -> {
+                });
+                AppExecutors.io().execute(() -> {
                     try {
                         PrivilegeManager.Startup.apply(MainActivity.this, handler,
                                 () -> refreshSidebarAsync(getSidebarSectionOrder()));
                     } catch (Exception ignored) {
                     }
-                }, "privilege-startup").start();
-                new Thread(() -> {
+                });
+                AppExecutors.io().execute(() -> {
                     try {
                         int purged = RecycleBin.purgeExpired(MainActivity.this);
-                        if (purged > 0) handler.post(() ->
+                        if (purged > 0) AppExecutors.runOnUiIfAlive(MainActivity.this, () ->
                                 Extensions.showMessage(MainActivity.this,
                                         rss.getString(R.string.recycle_bin_purged_x, purged)));
                     } catch (Exception ignored) {
                     }
-                }, "bin-purge").start();
+                });
             });
             if ((checkForUpdates = settings.getBoolean("checkForUpdates", true))) {
                 runWhenIdle(() -> {
@@ -1689,6 +1764,15 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         }
     }
 
+    private void openRightMenuDrawer() {
+        if (drawerLayout == null) return;
+        // Open first, build after: drawer animation must not wait on view building.
+        drawerLayout.openDrawer(GravityCompat.END);
+        isRightDrawerOpen = true;
+        startBatteryMonitor();
+        refreshRightMenuDrawer();
+    }
+
     private void toggleRightMenuDrawer() {
         if (drawerLayout == null) return;
         if (drawerLayout.isDrawerOpen(GravityCompat.END)) {
@@ -1696,11 +1780,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             isRightDrawerOpen = false;
             stopBatteryMonitor();
         } else {
-            // Open first, build after: drawer animation must not wait on view building.
-            drawerLayout.openDrawer(GravityCompat.END);
-            isRightDrawerOpen = true;
-            startBatteryMonitor();
-            refreshRightMenuDrawer();
+            openRightMenuDrawer();
         }
     }
 
@@ -1866,6 +1946,13 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             loadZipFolderInPane(folder, "", pane1, addToHistory);
             return;
         }
+        String folderPath = folder.getAbsolutePath();
+        if ("/".equals(folderPath) || PathGuards.isRootOnlyPath(folderPath)
+                || !folder.canRead() || PrivilegeManager.Shizuku.isAndroidDataPath(folder)
+                || !isDirectLocalPath(folder, folderPath)) {
+            loadFolderInPaneAsync(folder, pane1, addToHistory);
+            return;
+        }
         saveCurrentPaneScroll(pane1);
         String targetKey = folder == null ? null : "file:" + folder.getAbsolutePath();
         int[] saved = samePlainFolderShown(folder, pane1) ? capturePaneScroll(pane1) : getSavedScrollForLocation(pane1, targetKey);
@@ -1875,10 +1962,34 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         }
         File[] files = listPlainFolder(folder, pane1, pane1 ? paneLoadGen1 : paneLoadGen2);
         if (files == null) return;
-        Arrays.sort(files);
         sortFiles(files, folder.getPath());
         bindListedFolder(folder, files, pane1, addToHistory);
         if (saved != null) restorePaneScroll(pane1, saved);
+    }
+
+    private boolean isDirectLocalPath(File folder, String path) {
+        if (path == null || path.isEmpty()) return false;
+        if (PrivilegeManager.Shizuku.isAndroidDataPath(path)) return false;
+        if (path.equals("/sdcard") || path.startsWith("/storage/emulated/") || path.startsWith("/sdcard/")) {
+            return !path.matches("^(?:/storage/emulated/\\d+|/sdcard)/Android/(?:data|obb)(?:/.*)?$");
+        }
+        if (path.startsWith("/storage/")
+                && !path.equals("/storage")
+                && !path.startsWith("/storage/emulated")
+                && !path.startsWith("/storage/self")
+                && folder != null && folder.canRead()) {
+            return true;
+        }
+        try {
+            String filesRoot = getFilesDir().getAbsolutePath();
+            String cacheRoot = getCacheDir().getAbsolutePath();
+            if (path.equals(filesRoot) || path.startsWith(filesRoot + "/")
+                    || path.equals(cacheRoot) || path.startsWith(cacheRoot + "/")) {
+                return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
     }
 
     /**
@@ -1967,6 +2078,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         // Without a parent the ".." row points at the folder itself, which
         // goUp recognizes as a no-op.
         pane.setAdapter(new MainFilesArrayAdapter(this, files, parent != null ? parent : folder, pane1, false, null));
+        updatePaneEmptyState(pane1, files.length == 0);
         UiPrefs.playFolderTransition(pane);
         if ((pane1 ? lastPaneSelected == 1 : lastPaneSelected == 2)) setMultiSelectModeUI(false);
         updateNavigationButtons();
@@ -1979,18 +2091,29 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         final int[] saved = getSavedScrollForLocation(pane1, "file:" + folder.getAbsolutePath());
         listingExecutor.execute(() -> {
             try {
-                List<RemoteEntry> entries = folder.connection.client.list(folder.entry.path);
-                RemoteFile[] files = entries.stream().map(e -> new RemoteFile(folder.connection, e))
+                RemoteFile listedFolder = folder;
+                List<RemoteEntry> entries;
+                try {
+                    entries = listedFolder.connection.client.list(listedFolder.entry.path);
+                } catch (Exception firstFailure) {
+                    if (!(listedFolder.connection.client instanceof SmbClient)
+                            || !NetworkController.isClosedSmbShareFailure(firstFailure)) throw firstFailure;
+                    listedFolder = network.reconnectClosedSmbShare(listedFolder);
+                    entries = listedFolder.connection.client.list(listedFolder.entry.path);
+                }
+                final RemoteFile connectedFolder = listedFolder;
+                RemoteFile[] files = entries.stream().map(e -> new RemoteFile(connectedFolder.connection, e))
                         .filter(this::isNotHidden).toArray(RemoteFile[]::new);
-                sortFiles(files, folder.displayPath());
+                sortFiles(files, connectedFolder.displayPath());
                 handler.post(() -> {
                     if (isFinishing() || isDestroyed() || gen != (pane1 ? paneLoadGen1 : paneLoadGen2)) return;
-                    if (pane1) { pane1Folder = folder; currentPane1Files = files; }
-                    else { pane2Folder = folder; currentPane2Files = files; }
-                    if (addToHistory) pushNavigationHistory(pane1, new NavigationHistoryEntry(folder, false, null));
+                    if (pane1) { pane1Folder = connectedFolder; currentPane1Files = files; }
+                    else { pane2Folder = connectedFolder; currentPane2Files = files; }
+                    if (addToHistory) pushNavigationHistory(pane1, new NavigationHistoryEntry(connectedFolder, false, null));
                     RecyclerView pane = findViewById(pane1 ? R.id.listViewPane1 : R.id.listViewPane2);
-                    pane.setAdapter(new RemoteFilesArrayAdapter(this, folder, files, pane1));
-                    network.refreshSpace(folder.connection);
+                    pane.setAdapter(new RemoteFilesArrayAdapter(this, connectedFolder, files, pane1));
+                    updatePaneEmptyState(pane1, files.length == 0);
+                    network.refreshSpace(connectedFolder.connection);
                     UiPrefs.playFolderTransition(pane);
                     if (pane1 == (lastPaneSelected == 1)) {
                         setMultiSelectModeUI(false);
@@ -2027,6 +2150,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         System.arraycopy(files, 0, rows, 1, files.length);
         RecyclerView pane = findViewById(pane1 ? R.id.listViewPane1 : R.id.listViewPane2);
         pane.setAdapter(new FtpFilesArrayAdapter(this, rows, pane1, folder.client));
+        updatePaneEmptyState(pane1, files.length == 0);
         UiPrefs.playFolderTransition(pane);
         if (pane1 == (lastPaneSelected == 1)) { setMultiSelectModeUI(false); setCurrentFolder(folder, files); }
         updateNavigationButtons();
@@ -2053,83 +2177,73 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
      * @return the unsorted listing, or null when the folder cannot be listed
      *         (the user has already been notified in that case).
      */
+    private File[] filterNotHidden(File[] raw) {
+        if (raw == null) return null;
+        return Arrays.stream(raw).filter(this::isNotHidden).toArray(File[]::new);
+    }
+
     private File[] listPlainFolder(File folder, boolean pane1, long generation) {
-        boolean shizukuDir = PrivilegeManager.Shizuku.isAndroidDataPath(folder);
-        File[] files = null;
+        if (folder == null) return null;
         String folderPath = folder.getAbsolutePath();
-        boolean rootListingPath = "/".equals(folderPath) || PathGuards.isRootOnlyPath(folderPath);
-        if (rootListingPath && PrivilegeManager.Files.active(this) == PrivilegeManager.Backend.ROOT && PrivilegeManager.Files.fileOpsOn(this)) {
-            files = PrivilegeManager.Files.listWithStat(this, folder.getAbsolutePath());
-            if (files != null) files = Arrays.stream(files).filter(this::isNotHidden).toArray(File[]::new);
+        boolean restrictedAppData = PrivilegeManager.Shizuku.isAndroidDataPath(folderPath);
+        boolean nonLocalPath = !isDirectLocalPath(folder, folderPath);
+        boolean rootListingPath = "/".equals(folderPath)
+                || PathGuards.isRootOnlyPath(folderPath)
+                || restrictedAppData
+                || nonLocalPath;
+        PrivilegeManager.Backend activeBackend = PrivilegeManager.Files.active(this);
+        boolean rootAvailable = false;
+        if (activeBackend == PrivilegeManager.Backend.ROOT && (rootListingPath || !folder.canRead())) {
+            try {
+                rootAvailable = PrivilegeManager.Root.isRootAvailable(this);
+            } catch (Exception ignored) {
+            }
         }
-        if (files == null && shizukuDir && PrivilegeManager.Files.active(this) == PrivilegeManager.Backend.SHIZUKU) {
-            // Scoped storage can return a nonempty but incomplete listing (for
-            // example only this app's own directory), so do not wait for the
-            // normal listing to be empty before asking the selected backend.
-            File[] listed = PrivilegeManager.Shizuku.tryList(this, folder);
-            if (listed != null) files = Arrays.stream(listed).filter(this::isNotHidden).toArray(File[]::new);
+
+        // 1. Root (mpio serve) is used only when active backend is ROOT and root is available.
+        File[] files = null;
+        if (rootAvailable && (rootListingPath || !folder.canRead())) {
+            files = filterNotHidden(PrivilegeManager.Root.listRootFilesWithStat(this, folderPath));
+            if (files != null) return files;
         }
-        if (files == null && folder instanceof io.github.abdurazaaqmohammed.privilege.internal.ShizukuFile) {
-            // File.listFiles(FileFilter) recreates plain Files and discards the
-            // Shizuku listing's cached directory/type metadata.
-            File[] listed = folder.listFiles();
-            if (listed != null) files = Arrays.stream(listed).filter(this::isNotHidden).toArray(File[]::new);
+
+        // 2. Use Shizuku only when active backend is SHIZUKU.
+        boolean shizukuTried = false;
+        boolean shizukuEligible = activeBackend == PrivilegeManager.Backend.SHIZUKU
+                && (restrictedAppData || nonLocalPath || !folder.canRead());
+        if (shizukuEligible) {
+            shizukuTried = true;
+            File[] viaShizuku = (folder instanceof io.github.abdurazaaqmohammed.privilege.internal.ShizukuFile)
+                    ? folder.listFiles()
+                    : PrivilegeManager.Shizuku.tryList(this, folder);
+            if (viaShizuku != null) return filterNotHidden(viaShizuku);
         }
-        if (files == null) files = folder.listFiles(this::isNotHidden);
-        // A folder the app cannot read may still be listable (read-only) through the shell:
-        // Android/data on API 30+, plus browsable system paths like /storage/emulated and
-        // /system. Retry via Shizuku, then root, when the app got nothing or an empty
-        // listing from a folder it cannot write to (an empty listing there means the OS hid
-        // the contents rather than the folder really being empty).
+
+        // 3. Direct app-uid filesystem listing (normal user storage, app-private, readable mounts).
+        if (!restrictedAppData && !(folder instanceof io.github.abdurazaaqmohammed.privilege.internal.ShizukuFile)) {
+            files = folder.listFiles(this::isNotHidden);
+        }
+
+        // 4. Fallback to Shizuku if app-uid listing returned empty/null on an unreadable path and active backend is SHIZUKU.
         boolean appListingIncomplete = files == null || (files.length == 0 && !canWriteNormally(folder));
-        if (appListingIncomplete) {
-            File[] viaShizuku = PrivilegeManager.Shizuku.tryList(this, folder);
+        if (activeBackend == PrivilegeManager.Backend.SHIZUKU && !shizukuTried && appListingIncomplete) {
+            File[] viaShizuku = (folder instanceof io.github.abdurazaaqmohammed.privilege.internal.ShizukuFile)
+                    ? folder.listFiles()
+                    : PrivilegeManager.Shizuku.tryList(this, folder);
             if (viaShizuku != null && (viaShizuku.length > 0 || files == null)) {
-                files = Arrays.stream(viaShizuku).filter(this::isNotHidden).toArray(File[]::new);
+                files = filterNotHidden(viaShizuku);
             }
         }
-        if (files == null || (files.length == 0 && appListingIncomplete)) {
-            boolean elevated = PrivilegeManager.Files.fileOpsOn(this);
-            if (!elevated) {
-                try {
-                    elevated = PrivilegeManager.Permissions.hasElevatedShell(this);
-                } catch (Exception ignored) {
-                }
-            }
-            if (elevated) {
-                File[] viaRoot = PrivilegeManager.Files.listWithStat(this, folderPath);
-                if (viaRoot != null) {
-                    viaRoot = Arrays.stream(viaRoot)
-                            .filter(this::isNotHidden)
-                            .toArray(File[]::new);
-                    if (viaRoot.length > 0 || files == null) files = viaRoot;
-                }
-                if ((files == null || files.length == 0) && (shizukuDir || rootListingPath || !folder.canRead())) {
-                    try {
-                        if (PrivilegeManager.Root.isRootAvailable(this)) {
-                            File[] directRoot = PrivilegeManager.Root.listRootFilesWithStat(this, folderPath);
-                            if (directRoot != null) {
-                                directRoot = Arrays.stream(directRoot).filter(this::isNotHidden).toArray(File[]::new);
-                                if (directRoot.length > 0 || files == null) files = directRoot;
-                            }
-                        }
-                    } catch (Exception ignored) {}
-                }
-            } else {
-                try {
-                    if (PrivilegeManager.Root.isRootAvailable(this)) {
-                        File[] directRoot = PrivilegeManager.Root.listRootFilesWithStat(this, folderPath);
-                        if (directRoot != null) {
-                            directRoot = Arrays.stream(directRoot).filter(this::isNotHidden).toArray(File[]::new);
-                            if (directRoot.length > 0 || files == null) files = directRoot;
-                        }
-                    }
-                } catch (Exception ignored) {}
-            }
-            if (files == null && shizukuDir && PrivilegeManager.Files.active(this) != PrivilegeManager.Backend.ROOT) {
-                boolean rootAvailable = false;
-                try { rootAvailable = PrivilegeManager.Root.isRootAvailable(this); } catch (Exception ignored) {}
-                if (!rootAvailable) runOnUiThread(() -> {
+
+        // Last-resort app listing on restricted path when neither Root nor Shizuku succeeded
+        // (e.g. own app package directory inside Android/data without elevated privileges).
+        if (files == null && restrictedAppData) {
+            files = folder.listFiles(this::isNotHidden);
+        }
+
+        if (files == null || (files.length == 0 && !canWriteNormally(folder))) {
+            if (activeBackend == PrivilegeManager.Backend.SHIZUKU && restrictedAppData && !PrivilegeManager.Shizuku.ready()) {
+                AppExecutors.runOnUiIfAlive(MainActivity.this, () -> {
                     try {
                         if (isNetworkPaneLoadCurrent(pane1, generation)) showShizukuGuideOnce(folder, pane1);
                     } catch (Exception ignored) {
@@ -2137,8 +2251,8 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 });
             }
             if (files == null) {
-                boolean folderExists = folder != null && (folder.exists() || PrivilegeManager.Files.exists(this, folder.getAbsolutePath()));
-                if (folder != null && !folderExists) {
+                boolean folderExists = folder.exists() || PrivilegeManager.Files.exists(this, folderPath);
+                if (!folderExists) {
                     File fallback = folder.getParentFile();
                     while (fallback != null && !(fallback.exists() || PrivilegeManager.Files.exists(this, fallback.getAbsolutePath()))) {
                         fallback = fallback.getParentFile();
@@ -2148,16 +2262,21 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     }
                     if (fallback != null && (fallback.exists() || PrivilegeManager.Files.exists(this, fallback.getAbsolutePath())) && !fallback.equals(folder)) {
                         final File validFallback = fallback;
-                        runOnUiThread(() -> {
+                        AppExecutors.runOnUiIfAlive(MainActivity.this, () -> {
                             if (isNetworkPaneLoadCurrent(pane1, generation)) loadFolderInPaneAsync(validFallback, pane1, false);
                         });
                         return null;
                     }
                 }
-                runOnUiThread(() -> {
+                final boolean shizukuOnlyRootPath = rootListingPath
+                        && PrivilegeManager.Files.active(this) == PrivilegeManager.Backend.SHIZUKU;
+                AppExecutors.runOnUiIfAlive(MainActivity.this, () -> {
                     try {
-                        if (isNetworkPaneLoadCurrent(pane1, generation))
-                            Extensions.showMessage(this, getString(R.string.open_folder_failed, folder.getName()));
+                        if (isNetworkPaneLoadCurrent(pane1, generation)) {
+                            Extensions.showMessage(this, shizukuOnlyRootPath
+                                    ? getString(R.string.shizuku_root_data_unavailable)
+                                    : getString(R.string.open_folder_failed, folder.getName()));
+                        }
                     } catch (Exception ignored) {
                     }
                 });
@@ -2244,7 +2363,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                                 bo.resDirName = resDir.isEmpty() ? null : resDir;
                                 bo.inputFile = folder;
                                 bo.outputFile = new File(folder, folder.getName() + ".apk");
-                                new Thread(() -> {
+                                AppExecutors.io().execute(() -> {
                                     try {
                                         APKLogger logger = pm.getLogger();
                                         new Builder(bo, logger).runCommand();
@@ -2255,7 +2374,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                                         pm.dismiss();
                                         new ErrorUtil(MainActivity.this).showError(e);
                                     }
-                                }).start();
+                                });
                             };
                             if(sign[0]) SignWrapper.requireAuth(this, sw -> {
                                 wrapper[0] = sw;
@@ -2278,6 +2397,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         if (parent == null) parent = folder;
         MainFilesArrayAdapter adapter = new MainFilesArrayAdapter(this, files, parent, pane1, false, null);
         pane.setAdapter(adapter);
+        updatePaneEmptyState(pane1, files.length == 0);
 
         if (pane1) {
             currentPane1Files = files;
@@ -2550,10 +2670,25 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         if (pane != null) {
             boolean isCurrentPane = pane1 ? lastPaneSelected == 1 : lastPaneSelected == 2;
             pane.setAdapter(new MainFilesArrayAdapter(this, entries.toArray(new ZipEntryInfo[0]), parent, pane1, true, path));
+            boolean hasRealEntry = false;
+            for (ZipEntryInfo z : entries) {
+                if (z != null && z.getFullPath() != null) {
+                    hasRealEntry = true;
+                    break;
+                }
+            }
+            updatePaneEmptyState(pane1, !hasRealEntry);
             UiPrefs.playFolderTransition(pane);
             // Fresh listing = no selection in this pane; sync the bottom bar if it's current.
             if (isCurrentPane) setMultiSelectModeUI(false);
             updateNavigationButtons();
+        }
+    }
+
+    private void updatePaneEmptyState(boolean pane1, boolean empty) {
+        View emptyView = findViewById(pane1 ? R.id.emptyPane1 : R.id.emptyPane2);
+        if (emptyView != null) {
+            emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
         }
     }
 
@@ -2621,7 +2756,6 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             }
             if (files == null) return;
             try {
-                Arrays.sort(files);
                 sortFiles(files, folderPath);
             } catch (Exception ignored) {
             }
@@ -2746,7 +2880,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             onPositive = () -> PrivilegeManager.shizuku().requestPermission();
         }
         // Once the binder arrives (user started Shizuku / granted), reload this folder automatically.
-        PrivilegeManager.shizuku().onBinderReceived(() -> runOnUiThread(() -> {
+        PrivilegeManager.shizuku().onBinderReceived(() -> AppExecutors.runOnUiIfAlive(MainActivity.this, () -> {
             if (PrivilegeManager.shizuku().isGranted()) loadFolderInPane(folder, pane1, false);
         }));
         new MaterialAlertDialogBuilder(this)
@@ -2814,7 +2948,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
      * installs/uninstalls are picked up when the host is shown again.
      */
     public void refreshPluginToolbarButton() {
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             final boolean hasEntries;
             try {
                 hasEntries = !HookRegistry.visibleEntries(this,
@@ -2822,9 +2956,8 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             } catch (Exception e) {
                 return;
             }
-            handler.post(() -> {
+            AppExecutors.runOnUiIfAlive(this, () -> {
                 try {
-                    if (isFinishing() || isDestroyed()) return;
                     if (pluginToolbarButton == null) setupPluginToolbarButton();
                     if (pluginToolbarButton != null) {
                         pluginToolbarButton.setVisibility(
@@ -2833,7 +2966,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 } catch (Exception ignored) {
                 }
             });
-        }, "plugin-toolbar-lookup").start();
+        });
     }
 
     /**
@@ -3183,7 +3316,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         pm.setText(getString(R.string.comparing_folders));
         pm.show();
 
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             try {
                 FolderDiffEngine.DiffResult res =
                         FolderDiffEngine.compare(baseDir, targetDir);
@@ -3197,19 +3330,19 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     }
                 }
 
-                runOnUiThread(() -> {
+                AppExecutors.runOnUiIfAlive(this, () -> {
                     pm.dismiss();
                     setDiffColorsPane2(colorMap);
                     String summary = getString(R.string.compare_folders_result, res.countAdded, res.countModified, res.countIdentical);
                     Extensions.showMessage(MainActivity.this, summary);
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> {
+                AppExecutors.runOnUiIfAlive(this, () -> {
                     pm.dismiss();
                     new ErrorUtil(MainActivity.this).showError(e);
                 });
             }
-        }).start();
+        });
     }
 
     public void markGreen(boolean pane1, String name) {
@@ -3470,6 +3603,38 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         });
     }
 
+    private void addBreadcrumbChip(com.google.android.material.chip.ChipGroup chips,
+                                   String label,
+                                   String fullPath,
+                                   EditText input,
+                                   AlertDialog[] dialogRef) {
+        com.google.android.material.chip.Chip chip = new com.google.android.material.chip.Chip(this);
+        chip.setText(label);
+        chip.setEnsureMinTouchTargetSize(false);
+        chip.setOnClickListener(v -> {
+            File target = new File(fullPath);
+            boolean accessible = target.exists() && target.isDirectory();
+            if (!accessible) {
+                try {
+                    accessible = PrivilegeManager.Files.exists(this, fullPath)
+                            && PrivilegeManager.Files.isDirectory(this, fullPath);
+                } catch (Exception ignored) {
+                }
+            }
+            if (!accessible) {
+                input.setText(fullPath);
+                input.setSelection(fullPath.length());
+                return;
+            }
+            boolean isPane1 = lastPaneSelected == 1;
+            if (isPane1) pane1Folder = target;
+            else pane2Folder = target;
+            if (dialogRef[0] != null) dialogRef[0].dismiss();
+            loadFolderInPane(target, isPane1);
+        });
+        chips.addView(chip);
+    }
+
     public void setCurrentPane(int pane) {
         lastPaneSelected = pane;
         paneHighlight.onPaneSelected(pane, true);
@@ -3490,7 +3655,11 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 File curr = pane == 1 ? pane1Folder : pane2Folder;
                 // ShizukuFile.listFiles() can't list; reuse the entries the adapter already shows.
                 File[] shown = adapter.getShownFiles();
-                setCurrentFolder(curr, shown != null ? shown : curr.listFiles());
+                if (shown == null) shown = paneFiles(pane == 1);
+                // Never list here: this runs on the UI thread on every tap and
+                // ShizukuFile.listFiles() spawns a shell process. The cached
+                // pane array is the same data the adapter is already showing.
+                setCurrentFolder(curr, shown);
             }
         } else if (a instanceof RemoteFilesArrayAdapter remote) {
             setCurrentFolder(remote.folder, remote.files);
@@ -3509,7 +3678,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
 
     public void setCurrentFolder(String path, List<?> files) {
         final long headerGeneration = folderHeaderGeneration.incrementAndGet();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
 
             //CollectionsUtils.removeIf(files, (Predicate<Object>) o -> o instanceof ZipEntryInfo && ((ZipEntryInfo) o).isDirectory());
             int foldersCount = 0;
@@ -3532,7 +3701,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                         new StringBuilder("Folders: ").append(finalFoldersCount).append(" Files: ")
                                 .append(files.size() - finalFoldersCount));
             });
-        }).start();
+        });
     }
 
     public void setCurrentFolderFromSelected(File curr, Set<File> files) {
@@ -3596,6 +3765,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         if (drawerLayout != null && drawerLayout.isDrawerOpen(GravityCompat.END)) {
             isRightDrawerOpen = true;
             startBatteryMonitor();
+            refreshRightMenuDrawer();
         } else {
             isRightDrawerOpen = false;
             stopBatteryMonitor();
@@ -3722,7 +3892,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         boolean directory = intent.getBooleanExtra(BookmarkShortcuts.EXTRA_DIRECTORY, true);
         intent.removeExtra(BookmarkShortcuts.EXTRA_PATH);
         intent.removeExtra("locatePath");
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             File target;
             try {
                 SafFs.init(this);
@@ -3756,7 +3926,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     });
                 }
             });
-        }, "bookmark-shortcut-open").start();
+        });
     }
 
 
@@ -3839,6 +4009,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         // lives in FtpController, so both must be torn down.
         try {
             stopService(new Intent(this, FtpForegroundService.class));
+            stopService(new Intent(this, SftpServerService.class));
         } catch (Exception ignored) {
         }
         try {
@@ -3919,7 +4090,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
 
     /** Recycle bin browser: restore / permanently delete binned items. */
     private void showRecycleBinDialog() {
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             RecycleBin.purgeExpired(this);
             List<RecycleBin.Entry> entries =
                     RecycleBin.entries(this);
@@ -3959,7 +4130,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                         .setNegativeButton(android.R.string.cancel, null)
                         .create());
             });
-        }).start();
+        });
     }
 
     private void showRecycleBinItemDialog(RecycleBin.Entry entry) {
@@ -3968,9 +4139,9 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 .setTitle(entry.displayName())
                 .setItems(actions, (dialog, which) -> {
                     if (which == 0) {
-                        new Thread(() -> {
+                        AppExecutors.io().execute(() -> {
                             RecycleBin.RestoreResult res = RecycleBin.restoreEntry(MainActivity.this, entry);
-                            handler.post(() -> {
+                            AppExecutors.runOnUiIfAlive(MainActivity.this, () -> {
                                 if (res != null && res.restoredFile != null) {
                                     File restored = res.restoredFile;
                                     Extensions.showMessage(MainActivity.this, rss.getString(R.string.restore_to_x, restored.getAbsolutePath()));
@@ -3983,13 +4154,13 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                                     Extensions.showMessage(MainActivity.this, R.string.restore_failed);
                                 }
                             });
-                        }).start();
+                        });
                     } else {
-                        new Thread(() -> {
+                        AppExecutors.io().execute(() -> {
                             boolean ok = RecycleBin.deleteEntry(MainActivity.this, entry);
-                            if (!ok) handler.post(() ->
+                            if (!ok) AppExecutors.runOnUiIfAlive(MainActivity.this, () ->
                                     Extensions.showMessage(MainActivity.this, R.string.delete_forever_failed));
-                        }).start();
+                        });
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)

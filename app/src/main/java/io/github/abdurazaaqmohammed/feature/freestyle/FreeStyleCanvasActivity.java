@@ -13,13 +13,12 @@ import android.os.Looper;
 import android.provider.MediaStore;
 import android.view.View;
 import android.widget.LinearLayout;
-import android.widget.Toast;
 
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.button.MaterialButton;
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -32,7 +31,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class FreeStyleCanvasActivity extends AppCompatActivity {
+public class FreeStyleCanvasActivity extends BaseActivity {
 
     private FreeStyleCanvasView canvasView;
     private MaterialButton btnSave;
@@ -78,7 +77,7 @@ public class FreeStyleCanvasActivity extends AppCompatActivity {
             // Toggles auto-crop to content bounds or trims canvas
             RectF bounds = canvasView.getLayersBoundingBox();
             if (bounds == null) {
-                Toast.makeText(this, "No images on canvas", Toast.LENGTH_SHORT).show();
+                io.github.codehasan.colorpicker.extensions.Extensions.showMessage(this, "No images on canvas");
                 return;
             }
             saveCanvasCollage(true);
@@ -149,7 +148,7 @@ public class FreeStyleCanvasActivity extends AppCompatActivity {
     private void saveCanvasCollage(boolean autoCropToBounds) {
         Bitmap output = canvasView.renderToBitmap(autoCropToBounds);
         if (output == null) {
-            Toast.makeText(this, "Failed to capture canvas", Toast.LENGTH_SHORT).show();
+            io.github.codehasan.colorpicker.extensions.Extensions.showMessage(this, "Failed to capture canvas");
             return;
         }
 
@@ -193,9 +192,10 @@ public class FreeStyleCanvasActivity extends AppCompatActivity {
             final String finalSavedPath = savedPath;
             mainHandler.post(() -> {
                 if (finalSuccess) {
-                    Toast.makeText(this, getString(R.string.collage_saved, finalSavedPath), Toast.LENGTH_LONG).show();
+                    io.github.codehasan.colorpicker.extensions.Extensions.showMessage(
+                            this, getString(R.string.collage_saved, finalSavedPath));
                 } else {
-                    Toast.makeText(this, "Error saving collage", Toast.LENGTH_SHORT).show();
+                    io.github.codehasan.colorpicker.extensions.Extensions.showMessage(this, "Error saving collage");
                 }
             });
         });

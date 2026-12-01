@@ -1,5 +1,7 @@
 plugins {
     id 'com.android.application'
+    // Web-preview animated icons are Compose; compiler version is pinned in the root buildscript.
+    id 'org.jetbrains.kotlin.plugin.compose'
 }
 
 android {
@@ -69,6 +71,7 @@ android {
     buildFeatures {
         aidl true
         buildConfig true
+        compose true
     }
 
     testOptions {
@@ -99,9 +102,9 @@ android {
         resources.excludes.add("META-INF/versions/9/OSGI-INF/MANIFEST.MF")
         resources.excludes.add("META-INF/versions/9/OSGI-INF/LICENSES/**")
         // Android 10+ forbids executing binaries copied to writable app storage.
-        // Extract the bundled command-line executable into nativeLibraryDir instead.
+        // The AAPT2 binary is downloaded on demand and run through the JNI
+        // wrapper, so only the small wrapper is packaged here.
         jniLibs.useLegacyPackaging = true
-        jniLibs.keepDebugSymbols.add("**/libmp_aapt2.so")
     }
 }
 
@@ -170,6 +173,14 @@ dependencies {
     implementation 'commons-net:commons-net:3.11.1'
     // SMB2/3 client; no legacy SMB1 or native binaries.
     implementation 'com.hierynomus:smbj:0.14.0'
+    implementation 'com.hierynomus:asn-one:0.6.0'
+    // SFTP (SSH2) client: maintained JSch fork, pure Java with no native code.
+    implementation 'com.github.mwiede:jsch:2.28.8'
+    // SSH transport + SFTP subsystem for the optional, user-started SFTP server.
+    implementation 'org.apache.sshd:sshd-core:2.20.1'
+    implementation 'org.apache.sshd:sshd-sftp:2.20.1'
+    // MINA transport works on the app's API 23 minimum; SSHD's NIO2 transport needs API 26.
+    implementation 'org.apache.sshd:sshd-mina:2.20.1'
     // LSPatch (JingMatrix fork) integrated-mode patcher engine (vendored, see
     // docs/XPOSED_PATCHER.md) 鈥?full flavor only 鈥?plus the vendored classes it
     // links against: the aXML manifest editor (com.wind.meditor, pxb.android)
@@ -189,7 +200,15 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")
     implementation 'com.squareup.okhttp3:okhttp:5.5.0'
     implementation 'com.airbnb.android:lottie:6.6.6'
+    implementation 'com.caverock:androidsvg-aar:1.4'
     implementation 'com.google.re2j:re2j:1.8'
+    // Jetpack Compose: only the pieces used by the web-preview animated icon badges.
+    implementation platform('androidx.compose:compose-bom:2026.09.00')
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-graphics'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.animation:animation'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.11.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'com.squareup.okhttp3:mockwebserver:5.5.0'
     androidTestImplementation 'androidx.test:runner:1.6.2'

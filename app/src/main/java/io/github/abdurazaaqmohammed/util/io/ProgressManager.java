@@ -9,6 +9,7 @@ import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.ProgressActionReceiver;
 import io.github.abdurazaaqmohammed.util.io.TransferControl;
 
+import android.app.Activity;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -24,7 +25,6 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
@@ -79,7 +79,7 @@ public class ProgressManager {
     /** Determinate byte bars are scaled to this to avoid int overflow past 2 GB. */
     private static final int BYTE_BAR_SCALE = 1000;
 
-    private final AppCompatActivity activity;
+    private final Activity activity;
     private final Handler handler;
     /** True when the caller has no idea about sizes yet (spinner until proven otherwise). */
     private final boolean indeterminate;
@@ -165,6 +165,45 @@ public class ProgressManager {
         }
     }
 
+    /** A point-in-time view of an operation for the Tasks screen. */
+    public record TaskSnapshot(ProgressManager operation, String title, String operationLabel,
+                               String fileName, String status, String progressText,
+                               int percent, boolean indeterminate) {}
+
+    /** Returns a snapshot of every operation that has not finished yet. */
+    public static List<TaskSnapshot> getLiveTasks() {
+        List<TaskSnapshot> tasks = new ArrayList<>();
+        for (ProgressManager pm : liveInstances) {
+            if (!pm.dismissed) tasks.add(pm.taskSnapshot());
+        }
+        return tasks;
+    }
+
+    private TaskSnapshot taskSnapshot() {
+        String title = currentText;
+        if (isBlank(title)) title = operationLabel;
+        if (isBlank(title)) title = activity.getString(R.string.progress_working);
+
+        String status;
+        if (cancelling || control.isCancelled()) {
+            status = activity.getString(R.string.progress_cancelling);
+        } else if (control.isPaused()) {
+            status = activity.getString(R.string.progress_paused);
+        } else if (hidden) {
+            status = activity.getString(R.string.task_status_background);
+        } else {
+            status = activity.getString(R.string.task_status_running);
+        }
+
+        String progressText = buildStatsLine();
+        String speed = buildSpeedLine();
+        if (!isBlank(speed)) {
+            progressText = isBlank(progressText) ? speed : progressText + " • " + speed;
+        }
+        return new TaskSnapshot(this, title, operationLabel, fileName, status, progressText,
+                percent(), !hasBytes() && maxVal <= 0);
+    }
+
     public static boolean hasHidden() {
         for (ProgressManager pm : activeInstances) {
             if (pm.hidden && !pm.dismissed) return true;
@@ -239,7 +278,7 @@ public class ProgressManager {
         return null;
     }
 
-    public ProgressManager(AppCompatActivity activity, boolean indeterminate) {
+    public ProgressManager(Activity activity, boolean indeterminate) {
         this.activity = activity;
         this.handler = new Handler(Looper.getMainLooper());
         this.indeterminate = indeterminate;

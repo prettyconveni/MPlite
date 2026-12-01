@@ -71,6 +71,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
  * Rename/delete/compress entry dialogs extracted from MainFilesArrayAdapter.
@@ -240,18 +241,20 @@ public class EntryDialogs {
             if (ad.getWindow() != null) ad.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         } catch (Exception ignored) {}
         dialogUtil.styleAlertDialog(ad);
-        ad.getButton(AlertDialog.BUTTON_NEUTRAL)
-                .setOnClickListener(v6 -> {
-                    int selectionStart = renameInput.getSelectionStart();
-                    int selectionEnd = renameInput.getSelectionEnd();
-                    if (selectionStart != selectionEnd) {
-                        renameInput.getText().delete(selectionStart, selectionEnd);
-                    }
-                    CharSequence text = ((ClipboardManager) context
-                            .getSystemService(Context.CLIPBOARD_SERVICE)).getText();
-                    if (!TextUtils.isEmpty(text))
-                        renameInput.getText().insert(selectionStart, text);
-                });
+        android.widget.Button pasteBtn = ad.getButton(AlertDialog.BUTTON_NEUTRAL);
+        if (pasteBtn != null) {
+            pasteBtn.setOnClickListener(v6 -> {
+                int selectionStart = renameInput.getSelectionStart();
+                int selectionEnd = renameInput.getSelectionEnd();
+                if (selectionStart != selectionEnd) {
+                    renameInput.getText().delete(selectionStart, selectionEnd);
+                }
+                ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+                CharSequence text = cm == null ? null : cm.getText();
+                if (!TextUtils.isEmpty(text))
+                    renameInput.getText().insert(selectionStart, text);
+            });
+        }
     }
 
     /**
@@ -350,7 +353,7 @@ public class EntryDialogs {
             final boolean targetInsideBin = isTargetInsideBin;
             Runnable doDelete = () -> {
                 pm.show();
-                new Thread(() -> {
+                AppExecutors.io().execute(() -> {
                     try {
                         if (isInZip) {
                             if (UiPrefs.genBackup(context)) FileUtils.backupOnce(zipFile);
@@ -367,6 +370,8 @@ public class EntryDialogs {
                             toBin = recycleCb != null && recycleCb.isChecked();
                             RecycleBin.setLastChoice(context, toBin);
                         }
+                        long binStartMs = System.currentTimeMillis() - 1000L;
+                        List<String> binnedOrigins = new ArrayList<>();
                         if (!isInZip) {
                             List<File> selectedFiles = new ArrayList<>();
                             if (multi) {
@@ -375,6 +380,9 @@ public class EntryDialogs {
                                 }
                             } else if (file != null) {
                                 selectedFiles.add(file);
+                            }
+                            if (toBin) {
+                                for (File sf : selectedFiles) binnedOrigins.add(sf.getAbsolutePath());
                             }
                             deletePlainFiles(pm, selectedFiles, toBin, useElevatedForDelete, filesToDisplay);
                         } else if (multi) {
@@ -405,7 +413,15 @@ public class EntryDialogs {
                             context.handler.post(state::clearSelection);
                         }
                         pm.dismiss();
-                        if (toBin) {
+                        if (toBin && !binnedOrigins.isEmpty()) {
+                            context.handler.post(() -> Extensions.showMessageWithAction(
+                                    context, R.string.moved_to_recycle_bin, R.string.undo, () ->
+                                            AppExecutors.io().execute(() -> {
+                                                if (RecycleBin.restoreByOrigins(context, binnedOrigins, binStartMs) > 0) {
+                                                    context.handler.post(() -> context.refreshPaneAfterChange(pane1, null));
+                                                }
+                                            })));
+                        } else if (toBin) {
                             context.handler.post(() ->
                                     Extensions.showMessage(context, R.string.moved_to_recycle_bin));
                         }
@@ -420,7 +436,7 @@ public class EntryDialogs {
                         });
                         if (!TransferCancelledException.isCancellation(e)) new ErrorUtil(context).showError(e);
                     }
-                }).start();
+                });
             };
             Runnable checkAndRun = () -> {
                 boolean inKeyDir = false;
@@ -582,28 +598,25 @@ public class EntryDialogs {
     }
 
     public void showRestoreDialog(int position, File file, boolean multi) {
-        if (!multi && file != null && file.getName().toLowerCase(Locale.ROOT).endsWith(".bak")) {
-            showBackupRestoreDialog(context, dialogUtil, pane1, file);
-            return;
-        }
         Object[] values = state.values();
         List<File> targets = new ArrayList<>();
         if (multi) {
             for (int i : state.selectedPositions()) {
                 if (values != null && i >= 0 && i < values.length && values[i] instanceof File) {
                     File f = (File) values[i];
-                    if (f.getName().toLowerCase().endsWith(".bak")) targets.add(f);
+                    if (f.getName().toLowerCase(Locale.ROOT).endsWith(".bak")) targets.add(f);
                 }
             }
-        } else if (file != null && file.getName().toLowerCase().endsWith(".bak")) {
+        } else if (file != null && file.getName().toLowerCase(Locale.ROOT).endsWith(".bak")) {
             targets.add(file);
         }
         if (targets.isEmpty()) return;
 
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             boolean applyToAll = false;
             int rememberedAction = -1;
             boolean anyRenamed = false;
+            String lastRestoredName = null;
             boolean useElevated = PrivilegeManager.Files.fileOpsOn(context);
 
             for (File src : targets) {
@@ -612,8 +625,19 @@ public class EntryDialogs {
                 String srcName = src.getName();
                 String destName = srcName.substring(0, srcName.length() - 4);
                 File dest = new File(parent, destName);
+                if (parent instanceof SafFile) {
+                    File[] children = parent.listFiles();
+                    if (children != null) {
+                        for (File child : children) {
+                            if (destName.equals(child.getName())) {
+                                dest = child;
+                                break;
+                            }
+                        }
+                    }
+                }
 
-                if (dest.exists() && !RenameHelper.sameFile(src, dest)) {
+                if (dirHasEntry(context, parent, dest.getName(), useElevated) && !RenameHelper.sameFile(src, dest)) {
                     int action;
                     if (applyToAll && rememberedAction != -1) {
                         action = rememberedAction;
@@ -644,28 +668,34 @@ public class EntryDialogs {
                         String newName = getDuplicateRestoreName(context, destName, parent, useElevated);
                         dest = new File(parent, newName);
                     } else if (action == CopyConflictDialog.ACTION_REPLACE) {
-                        if (!dest.delete()) {
-                            if (useElevated) {
-                                try {
-                                    PrivilegeManager.Files.delete(context, dest.getAbsolutePath(), true);
-                                } catch (Exception ignored) {}
+                        try {
+                            removeTargetForRestoreReplace(context, dest, useElevated);
+                            if (dirHasEntry(context, parent, dest.getName(), useElevated)) {
+                                throw new java.io.IOException("Cannot replace " + dest.getName());
                             }
+                        } catch (Exception e) {
+                            String detail = e.getMessage() != null ? e.getMessage() : e.toString();
+                            context.handler.post(() -> Extensions.showMessage(context, detail));
+                            continue;
                         }
                     }
                 }
 
                 if (RenameHelper.renameFile(context, src, dest)) {
                     anyRenamed = true;
+                    lastRestoredName = dest.getName();
                 }
             }
 
             if (anyRenamed) {
+                final String highlight = targets.size() == 1 ? lastRestoredName : null;
                 context.handler.post(() -> {
                     state.clearSelection();
-                    context.refreshPaneAfterChange(pane1, null);
+                    context.refreshPaneAfterChange(pane1, highlight);
+                    if (highlight != null) context.flashPaneItem(pane1, highlight);
                 });
             }
-        }).start();
+        });
     }
 
     private static String getDuplicateRestoreName(Context context, String fileName, File destinationFolder, boolean useElevated) {
@@ -767,7 +797,7 @@ public class EntryDialogs {
             ad.dismiss();
             // The conflict-checked rename runs off the UI thread like the
             // rest of the restore code.
-            new Thread(() -> restoreSingleBackup(context, dialogUtil, pane1, file, new File(parent, name))).start();
+            AppExecutors.io().execute(() -> restoreSingleBackup(context, dialogUtil, pane1, file, new File(parent, name)));
         }));
     }
 
@@ -801,9 +831,7 @@ public class EntryDialogs {
                 if (action == CopyConflictDialog.ACTION_KEEP_BOTH) {
                     dest = new File(parent, getDuplicateRestoreName(context, dest.getName(), parent, useElevated));
                 } else if (action == CopyConflictDialog.ACTION_REPLACE) {
-                    if (!dest.delete() && useElevated) {
-                        PrivilegeManager.Files.delete(context, dest.getAbsolutePath(), true);
-                    }
+                    removeTargetForRestoreReplace(context, dest, useElevated);
                     if (dirHasEntry(context, parent, dest.getName(), useElevated)) {
                         throw new java.io.IOException("Cannot replace " + dest.getName());
                     }
@@ -826,6 +854,32 @@ public class EntryDialogs {
         }
     }
 
+    private static boolean shouldUseRecycleBinOnReplace(Context context, File target) {
+        if (target == null || target instanceof SafFile) return false;
+        String mode = RecycleBin.mode(context);
+        if (RecycleBin.MODE_NEVER.equals(mode)) return false;
+        if (RecycleBin.isInsideBin(context, target)) return false;
+        return RecycleBin.MODE_ALWAYS.equals(mode) || RecycleBin.lastChoiceEnabled(context);
+    }
+
+    private static void removeTargetForRestoreReplace(Context context, File dest, boolean useElevated) throws java.io.IOException {
+        if (shouldUseRecycleBinOnReplace(context, dest)) {
+            if (!RecycleBin.moveToBin(context, dest, "replace")) {
+                throw new java.io.IOException(context.getString(R.string.recycle_bin_move_failed, dest.getName()));
+            }
+            return;
+        }
+        if (dest instanceof SafFile saf) {
+            SafFs.delete(saf);
+            return;
+        }
+        if (!dest.delete() && useElevated) {
+            try {
+                PrivilegeManager.Files.delete(context, dest.getAbsolutePath(), true);
+            } catch (Exception ignored) {}
+        }
+    }
+
     private void appendDeleteSize(AlertDialog shown, TextView customMsg, boolean isInZip,
                                   boolean multi, File file, Object[] values) {
         if (isInZip) return;
@@ -844,7 +898,7 @@ public class EntryDialogs {
         target.setText(base + "\n" + context.rss.getString(R.string.delete_size_calc));
         TransferControl scanControl = new TransferControl();
         shown.setOnDismissListener(d -> scanControl.cancel());
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             try {
                 long bytes = 0;
                 long items = 0;
@@ -872,7 +926,7 @@ public class EntryDialogs {
                     try { target.setText(base + "\n" + info); } catch (Exception ignored) {}
                 });
             } catch (TransferCancelledException ignored) {}
-        }, "delete-confirmation-stats").start();
+        });
     }
 
     public void showCompressDialog(File file, String fileName, boolean multi) {
@@ -964,7 +1018,7 @@ public class EntryDialogs {
         pm.setControllable(true);
         pm.show();
         SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(context);
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
 
                 List<File> sources = new ArrayList<>();
                 if (multi) {
@@ -1147,6 +1201,6 @@ public class EntryDialogs {
                         if (finalStageTmp != null) Util.deleteDir(finalStageTmp);
                     }
                 }
-        }).start();
+        });
     }
 }

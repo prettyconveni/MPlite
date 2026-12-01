@@ -67,10 +67,27 @@
 -keep class io.github.abdurazaaqmohammed.feature.ftp.FtpProfile { *; }
 -keep class io.github.abdurazaaqmohammed.feature.files.network.NetworkProfile { *; }
 
+# JSch resolves SFTP algorithms and channel implementations by name.
+-keep class com.jcraft.jsch.** { *; }
+# SSHD resolves some protocol factories and cryptographic implementations by name.
+-keep class org.apache.sshd.** { *; }
+# Optional Windows Pageant support references JNA; Android password authentication
+# never loads that connector, and the desktop dependency is intentionally absent.
+-dontwarn com.sun.jna.**
+
 # SMBJ uses MBassador's annotation-based event subscriptions. EL filters are an
 # optional desktop-only feature; SMBJ never uses them and Android has no javax.el.
 -keepclassmembers class com.hierynomus.smbj.** {
     @net.engio.mbassy.listener.Handler <methods>;
+}
+# @Handler.invocation() defaults to ReflectiveHandlerInvocation.class, which
+# MBassador reads from the annotation at runtime and instantiates reflectively
+# via getConstructor(SubscriptionContext). R8 kept the class name (annotations
+# are preserved) but deleted its only constructor, so constructing SMBClient
+# failed with "provided handler invocation did not specify the necessary
+# constructor ReflectiveHandlerInvocation(SubscriptionContext)".
+-keep class net.engio.mbassy.dispatch.ReflectiveHandlerInvocation {
+    public <init>(net.engio.mbassy.subscription.SubscriptionContext);
 }
 -dontwarn javax.el.**
 -keep class io.github.abdurazaaqmohammed.util.net.DnsManager$DnsProfile { *; }
@@ -197,3 +214,17 @@
 #     references it, so R8 deleted it -> "MPManagerDocumentsProvider is
 #     missing from MP-Manager's own dex" on the Il2Cpp+docs-provider path.
 -keep class mpmanager.dump.** { *; }
+
+# --- JNI bridges: symbol names are derived from package + class + method ---
+# Both native libraries were built with these exact package/class names.
+# Renaming these classes (or their native methods) makes the VM look up
+# Java_<mangled> symbols that do not exist -> UnsatisfiedLinkError.
+-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
+-keep class io.github.abdurazaaqmohammed.utils.JpegtranJni { *; }
+-keep class io.github.abdurazaaqmohammed.utils.ZstdBridge { *; }
+-keep class io.github.abdurazaaqmohammed.util.archive.Aapt2Jni { *; }
+# AAPT2 profiles are stored as JSON by Gson.
+-keep class io.github.abdurazaaqmohammed.feature.apk.Aapt2Profile { *; }
+-keep class io.github.abdurazaaqmohammed.ui.editor.IndentGuideCodeEditor { *; }
+-keep class io.github.abdurazaaqmohammed.ui.editor.IndentGuideCodeEditor$IndentGuideRenderer { *; }
+-keep class com.caverock.androidsvg.** { *; }

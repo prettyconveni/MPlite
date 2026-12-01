@@ -2,7 +2,7 @@ package io.github.abdurazaaqmohammed.privilege.internal;
 
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 
-import io.github.abdurazaaqmohammed.util.archive.JpegtranJni;
+import io.github.abdurazaaqmohammed.utils.JpegtranJni;
 
 import android.app.Activity;
 import android.content.Context;
@@ -45,6 +45,7 @@ import java.util.zip.ZipInputStream;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.util.text.ShellQuote;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 public class NativeToolManager {
 
@@ -172,7 +173,16 @@ public class NativeToolManager {
                                       int cropW, int cropH, int cropX, int cropY) throws Exception {
         if (!loadJpegtranJni(context)) throw new IOException("JNI library not installed");
         String[] err = new String[1];
-        int rc = JpegtranJni.transform(src, dst, op, cropW, cropH, cropX, cropY, err);
+        int rc;
+        try {
+            rc = JpegtranJni.transform(src, dst, op, cropW, cropH, cropX, cropY, err);
+        } catch (UnsatisfiedLinkError e) {
+            // The library loaded but does not export the JNI symbol expected by
+            // this build (e.g. an outdated native pack). Surface it as a normal
+            // failure so callers can fall back instead of crashing the thread.
+            throw new IOException("jpegtran JNI is incompatible with this app build; "
+                    + "reinstall the native tools", e);
+        }
         if (rc != 0) {
             String message = err[0] == null || err[0].isEmpty() ? "Transform failed" : err[0];
             throw new IOException(message);
@@ -244,7 +254,7 @@ public class NativeToolManager {
         final boolean[] cancelled = {false};
         dialog.setOnDismissListener(d -> cancelled[0] = true);
         String base = baseUrl(activity);
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             try {
                 Map<String, String[]> manifest = fetchManifest(base);
                 for (int idx : missing) {
@@ -252,12 +262,12 @@ public class NativeToolManager {
                     String zipName = zips[idx];
                     String pack = packs[idx];
                     final String fZip = zipName;
-                    activity.runOnUiThread(() -> {
+                    AppExecutors.runOnUiIfAlive(activity, () -> {
                         status.setText(activity.getString(R.string.downloading_x, fZip));
                         bar.setIndeterminate(true);
                     });
                     File tmp = new File(activity.getCacheDir(), fZip + ".part");
-                    downloadFile(base + "/" + zipName, tmp, (done, total) -> activity.runOnUiThread(() -> {
+                    downloadFile(base + "/" + zipName, tmp, (done, total) -> AppExecutors.runOnUiIfAlive(activity, () -> {
                         if (total > 0) {
                             bar.setIndeterminate(false);
                             bar.setProgress((int) (1000 * done / total));
@@ -278,18 +288,18 @@ public class NativeToolManager {
                     writeMarker(dest, version);
                     tmp.delete();
                 }
-                activity.runOnUiThread(() -> {
+                AppExecutors.runOnUiIfAlive(activity, () -> {
                     dialog.dismiss();
                     cb.onReady();
                 });
             } catch (Exception e) {
-                activity.runOnUiThread(() -> {
+                AppExecutors.runOnUiIfAlive(activity, () -> {
                     dialog.dismiss();
                     new ErrorUtil(activity).showError(e);
                     //cb.onError(e.getMessage() != null ? e.getMessage() : e.toString());
                 });
             }
-        }).start();
+        });
     }
 
     private static Map<String, String[]> fetchManifest(String base) {

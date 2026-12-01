@@ -3,11 +3,9 @@ package io.github.abdurazaaqmohammed.ui.editor;
 import io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper;
 
 import android.content.Context;
-import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.media.ThumbnailUtils;
@@ -19,19 +17,21 @@ import android.view.View;
 import android.widget.ImageView;
 import android.widget.TextView;
 
-import androidx.core.content.res.ResourcesCompat;
-import androidx.core.graphics.drawable.DrawableCompat;
-
-import org.apache.commons.io.FilenameUtils;
-
 import java.io.File;
 import java.text.SimpleDateFormat;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import io.github.abdurazaaqmohammed.MPManager.R;
+import org.apache.commons.io.FilenameUtils;
+
+import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
+import io.github.abdurazaaqmohammed.ui.main.FileIconSpec;
+import io.github.abdurazaaqmohammed.ui.viewer.SvgRenderer;
 import io.github.abdurazaaqmohammed.util.text.FileSize;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
 
@@ -40,32 +40,48 @@ public class PickerIconLoader {
     private static final ExecutorService iconLoaderService = Executors.newFixedThreadPool(4);
     private static final LruCache<String, Drawable> iconCache = new LruCache<>(100);
 
-    private static Drawable cachedFolderIcon, cachedApkIcon, cachedImageIcon, cachedVideoIcon,
+    private static Drawable cachedUpFolderIcon, cachedFolderIcon, cachedApkIcon, cachedImageIcon, cachedVideoIcon,
             cachedMusicIcon, cachedArchiveIcon, cachedPdfIcon, cachedTextIcon, cachedFileIcon;
     private static boolean cachedNight;
+    private static boolean cached3d;
+    private static int cachedEpoch = -1;
+    private static int cachedBucket = -1;
+    private static volatile int iconThemeVersion;
+    private static volatile Set<String> packArtKeys = Collections.emptySet();
 
     private final Context context;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     public PickerIconLoader(Context context) {
         this.context = context;
-        ensureCachedIcons(context.getResources());
+        ensureCachedIcons(context);
+    }
+
+    public void setupUpView(ImageView fileIconView, TextView fileDateView) {
+        ensureCachedIcons(context);
+        fileIconView.setTag(null);
+        fileIconView.setImageDrawable(cachedUpFolderIcon);
+        if (fileDateView != null) fileDateView.setVisibility(View.INVISIBLE);
     }
 
     public void setupFileView(File file, ImageView fileIconView, TextView fileDateView) {
-        if (file.isFile()) {
+        ensureCachedIcons(context);
+        fileIconView.setTag(file.getPath());
+        if (!file.isDirectory()) {
             fileDateView.setVisibility(View.VISIBLE);
             SimpleDateFormat sdf = new SimpleDateFormat("yy-MM-dd HH:mm", Locale.US);
             String formattedDate = sdf.format(new Date(file.lastModified()));
             setupNonFolderIconView(file.getPath(), fileIconView);
             fileDateView.setText(formattedDate + ' ' + FileSize.getHumanReadableFileSize(file.length()));
         } else {
+            fileIconView.setTag(null);
             fileIconView.setImageDrawable(cachedFolderIcon);
             fileDateView.setVisibility(View.INVISIBLE);
         }
     }
 
     private void setupNonFolderIconView(String path, ImageView fileIconView) {
+        fileIconView.setTag(null);
         Drawable cached = iconCache.get(path);
         if (cached != null) {
             fileIconView.setImageDrawable(cached);
@@ -76,35 +92,51 @@ public class PickerIconLoader {
 
         if (ApkIconHelper.isApkLikeExt(ext)) {
             fileIconView.setImageDrawable(cachedApkIcon);
-            loadApkIconAsync(path, fileIconView);
+            if (!packArtKeys.contains(FileIconSpec.APK.iconKey())) {
+                loadApkIconAsync(path, fileIconView);
+            }
         } else if (FileUtils.matchExt(ext, FileUtils.IMAGE_EXTS)) {
             fileIconView.setImageDrawable(cachedImageIcon);
-            loadThumbnailAsync(path, fileIconView, false);
+            if (!packArtKeys.contains(FileIconSpec.IMAGE.iconKey())) {
+                loadThumbnailAsync(path, fileIconView, false);
+            }
         } else if (FileUtils.matchExt(ext, FileUtils.VIDEO_EXTS)) {
             fileIconView.setImageDrawable(cachedVideoIcon);
-            loadThumbnailAsync(path, fileIconView, true);
+            if (!packArtKeys.contains(FileIconSpec.VIDEO.iconKey())) {
+                loadThumbnailAsync(path, fileIconView, true);
+            }
         } else if (FileUtils.matchExt(ext, FileUtils.AUDIO_EXTS)) {
             fileIconView.setImageDrawable(cachedMusicIcon);
         } else if (FileUtils.matchExt(ext, FileUtils.ARCHIVE_EXTS)) {
             fileIconView.setImageDrawable(cachedArchiveIcon);
         } else if (".pdf".equals(ext)) {
             fileIconView.setImageDrawable(cachedPdfIcon);
-        } else if (FileUtils.matchExt(ext, FileUtils.TEXT_EXTS)) {
-            fileIconView.setImageDrawable(cachedTextIcon);
         } else {
-            fileIconView.setImageDrawable(cachedFileIcon);
+            FileIconSpec codeSpec = FileIconSpec.codeSpecForExt(ext);
+            if (codeSpec != null) {
+                fileIconView.setImageDrawable(codeSpec.drawable(context));
+            } else {
+                FileIconSpec resolved = FileIconSpec.forPath(path, false);
+                if (resolved == FileIconSpec.TEXT) {
+                    fileIconView.setImageDrawable(cachedTextIcon);
+                } else {
+                    fileIconView.setImageDrawable(resolved == FileIconSpec.FILE ? cachedFileIcon : resolved.drawable(context));
+                }
+            }
         }
     }
 
     private void loadApkIconAsync(String path, ImageView fileIconView) {
         fileIconView.setTag(path);
+        int themeAtStart = iconThemeVersion;
         iconLoaderService.execute(() -> {
             if (!path.equals(fileIconView.getTag())) return;
             try {
                 Drawable icon = ApkIconHelper.getApkIcon(context, path);
-                if (icon != null) {
+                if (icon != null && iconThemeVersion == themeAtStart) {
                     iconCache.put(path, icon);
                     handler.post(() -> {
+                        if (iconThemeVersion != themeAtStart) return;
                         if (path.equals(fileIconView.getTag())) fileIconView.setImageDrawable(icon);
                     });
                 }
@@ -115,41 +147,51 @@ public class PickerIconLoader {
 
     private void loadThumbnailAsync(String path, ImageView fileIconView, boolean isVideo) {
         fileIconView.setTag(path);
+        int themeAtStart = iconThemeVersion;
         iconLoaderService.execute(() -> {
             if (!path.equals(fileIconView.getTag())) return;
             Bitmap bitmap = isVideo ? loadVideoThumbnail(path) : loadImageThumbnail(path);
-            if (bitmap == null || !path.equals(fileIconView.getTag())) return;
+            if (bitmap == null || !path.equals(fileIconView.getTag()) || iconThemeVersion != themeAtStart) return;
             Drawable icon = new BitmapDrawable(context.getResources(), bitmap);
             iconCache.put(path, icon);
             handler.post(() -> {
+                if (iconThemeVersion != themeAtStart) return;
                 if (path.equals(fileIconView.getTag())) fileIconView.setImageDrawable(icon);
             });
         });
     }
 
-    private static void ensureCachedIcons(Resources res) {
-        boolean night = (res.getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
-        if (cachedNight == night && cachedFolderIcon != null) return;
+    private static void ensureCachedIcons(Context context) {
+        Resources res = context.getResources();
+        boolean night = ThemeRegistry.isDarkTheme(context);
+        boolean use3d = io.github.abdurazaaqmohammed.data.prefs.UiPrefs.use3dIcons(context);
+        int epoch = ThemeRegistry.currentEpoch();
+        int bucket = (int) (res.getDisplayMetrics().density * 4);
+        if (cachedNight == night && cached3d == use3d && cachedEpoch == epoch
+                && cachedBucket == bucket && cachedFolderIcon != null) {
+            return;
+        }
         cachedNight = night;
-        int color = night ? Color.WHITE : Color.BLACK;
-        cachedFolderIcon  = tintAndCache(res, R.drawable.folder_24px, color);
-        cachedApkIcon     = tintAndCache(res, R.drawable.apk_document_24px, color);
-        cachedImageIcon   = tintAndCache(res, R.drawable.image_24px, color);
-        cachedVideoIcon   = tintAndCache(res, R.drawable.video_24px, color);
-        cachedMusicIcon   = tintAndCache(res, R.drawable.music_24px, color);
-        cachedArchiveIcon = tintAndCache(res, R.drawable.baseline_folder_zip_24, color);
-        cachedPdfIcon     = tintAndCache(res, R.drawable.pdf_24px, color);
-        cachedTextIcon    = tintAndCache(res, R.drawable.baseline_text_snippet_24, color);
-        cachedFileIcon    = tintAndCache(res, R.drawable.baseline_insert_drive_file_24, color);
-    }
-
-    private static Drawable tintAndCache(Resources res, int id, int color) {
-        Drawable d = ResourcesCompat.getDrawable(res, id, null);
-        if (d == null) return null;
-        d = d.mutate();
-        DrawableCompat.setTint(d, color);
-        return d;
+        cached3d = use3d;
+        cachedEpoch = epoch;
+        cachedBucket = bucket;
+        iconCache.evictAll();
+        cachedUpFolderIcon = FileIconSpec.parentDrawable(context);
+        cachedFolderIcon = FileIconSpec.FOLDER.drawable(context);
+        cachedApkIcon = FileIconSpec.APK.drawable(context);
+        cachedImageIcon = FileIconSpec.IMAGE.drawable(context);
+        cachedVideoIcon = FileIconSpec.VIDEO.drawable(context);
+        cachedMusicIcon = FileIconSpec.AUDIO.drawable(context);
+        cachedArchiveIcon = FileIconSpec.ARCHIVE.drawable(context);
+        cachedPdfIcon = FileIconSpec.PDF.drawable(context);
+        cachedTextIcon = FileIconSpec.TEXT.drawable(context);
+        cachedFileIcon = FileIconSpec.FILE.drawable(context);
+        Set<String> art = new HashSet<>(3);
+        for (FileIconSpec spec : new FileIconSpec[]{FileIconSpec.APK, FileIconSpec.IMAGE, FileIconSpec.VIDEO}) {
+            if (FileIconSpec.packIconFile(context, spec.iconKey()) != null) art.add(spec.iconKey());
+        }
+        packArtKeys = Collections.unmodifiableSet(art);
+        iconThemeVersion++;
     }
 
     private static String resolveAccessiblePath(String path) {
@@ -175,6 +217,9 @@ public class PickerIconLoader {
         try {
             File f = new File(filePath);
             if (!f.canRead()) return null;
+            if (SvgRenderer.isSvgName(filePath)) {
+                return SvgRenderer.decodeThumbnail(filePath, 160);
+            }
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(filePath, options);
