@@ -67,7 +67,7 @@ import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 /**
  * Logcat viewer over {@link LogcatService}, which owns the capture so it can
  * keep running in the background (notification + separate recents task) and
- * capture MP Manager's own logs even when no activity is on screen. Reading
+ * capture MPlite's own logs even when no activity is on screen. Reading
  * mechanism ported from LogFox (GPL-3.0, see {@link LogcatReader}); UI is
  * this app's programmatic style.
  */

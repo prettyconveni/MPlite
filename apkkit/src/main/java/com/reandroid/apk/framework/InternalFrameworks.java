@@ -184,7 +184,7 @@ public class InternalFrameworks extends FrameworkManager {
     }
 
     //FIX THIS
-    private static final String ANDROID_RESOURCE_DIRECTORY = "/sdcard/MP Manager/frameworks/";
+    private static final String ANDROID_RESOURCE_DIRECTORY = "/sdcard/MPlite/frameworks/";
     private static volatile String androidResourceDirectory;
 
     /**

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">MP Manager</string>
+    <string name="app_name" translatable="false">MPlite</string>
     <string name="success_saved">Dosya şuraya başarıyla kaydedildi: %s</string>
     <string name="enable_logs">Günlükleri kaydet</string>
     <string name="sign_apk_after_merge">Birleştirmeden sonra APK\'yı imzala</string>
@@ -423,7 +423,7 @@
     <string name="warning_dangerous_directory">Uyarı: Tehlikeli Dizin</string>
     <string name="warn_delete_s">Hassas bir sistem dizinindeki dosyaları silmek üzeresiniz. Bu işlem uygulamaları bozabilir veya sistem kararsızlığına neden olabilir.\n\nKesinlikle emin misiniz?</string>
     <string name="no_apk_files_found">Arşivde APK dosyası bulunamadı</string>
-    <string name="termux_perm"><![CDATA[Not: MP Manager\'ın Termux\'a komut gönderebilmesi için izin vermeniz gerekir\n(İzinler > Ek İzinler > Termux ortamında komut çalıştır)]]></string>
+    <string name="termux_perm"><![CDATA[Not: MPlite\'ın Termux\'a komut gönderebilmesi için izin vermeniz gerekir\n(İzinler > Ek İzinler > Termux ortamında komut çalıştır)]]></string>
     <string name="editor_settings">Düzenleyici Ayarları</string>
     <string name="icon_changed">Simge değiştirildi</string>
     <string name="icon_not_found">Bu APK\'da başlatıcı simgesi kaynağı bulunamadı</string>
@@ -714,7 +714,7 @@ Layout Inspector
     <string name="root_install">Root ile yükle</string>
     <string name="shizuku_silent_install">Shizuku sessiz yükleme</string>
     <string name="installer_source">Yükleyici paketi (yükleme ilişkilendirmesi)</string>
-    <string name="installer_source_self">Kendi (MP Manager)</string>
+    <string name="installer_source_self">Kendi (MPlite)</string>
     <string name="installer_source_initiator">Bu dosyayı paylaşan uygulama</string>
     <string name="installer_source_play">Google Play Store (taklit, root/Shizuku gerektirir)</string>
     <string name="installer_source_shell">Kabuk (root/Shizuku gerektirir, HyperOS/MIUI için)</string>
@@ -743,7 +743,7 @@ Layout Inspector
     <string name="install_backup_failed">Bu uygulamanın verileri yedeklenemediği için kaldırılmadı.\n\nNeden: %1$s</string>
     <string name="install_restore_failed">Uygulama yüklendi ancak verileri geri yüklenemedi.\n\nNeden: %1$s</string>
     <string name="install_enable_root_mode_title">Root Modu Etkinleştirilsin mi?</string>
-    <string name="install_enable_root_mode_msg">Bu cihazda root erişimi algılandı ancak Root Modu şu anda MP Manager\'da etkin değil. Uygulama verilerini yedeklemek ve geri yüklemek için Root Modunun etkinleştirilmesi gerekir. Root Modunu şimdi etkinleştirip devam etmek istiyor musunuz?</string>
+    <string name="install_enable_root_mode_msg">Bu cihazda root erişimi algılandı ancak Root Modu şu anda MPlite\'da etkin değil. Uygulama verilerini yedeklemek ve geri yüklemek için Root Modunun etkinleştirilmesi gerekir. Root Modunu şimdi etkinleştirip devam etmek istiyor musunuz?</string>
     <string name="install_uninstall_note_root">“Kaldır ve yükle” mevcut uygulamayı kaldırır ve bunu yükler. Verileri önce kopyalanır ve ardından geri yüklenir.</string>
     <string name="install_uninstall_note_no_data">“Kaldır ve yükle” mevcut uygulamayı kaldırır ve bunu yükler. Verileri root olmadan okunamaz, bu nedenle kaybolacaktır.</string>
     <string name="install_dont_show_again">Tekrar gösterme</string>
@@ -853,7 +853,7 @@ Layout Inspector
     <string name="shizuku_unsupported">Shizuku için Android 6+ gerekir</string>
     <string name="grant_shizuku">Shizuku izni ver</string>
     <string name="shizuku_file_operations">Shizuku dosya işlemleri (Android/data, obb, media)</string>
-    <string name="storage_provider_label">MP Manager</string>
+    <string name="storage_provider_label">MPlite</string>
     <string name="storage_provider_internal">Dahili depolama</string>
     <string name="storage_provider_appdata">Android verisi (root/Shizuku)</string>
     <string name="storage_provider_root">Root dosya sistemi</string>
@@ -1058,7 +1058,7 @@ Layout Inspector
     <string name="logcat_stop">Durdur</string>
     <string name="logcat_settings">Ayarlar</string>
     <string name="logcat_keep_running">Arka planda yakalamaya devam et (bildirim gösterilir)</string>
-    <string name="logcat_auto_start">MP Manager açıldığında yakalamaya başla</string>
+    <string name="logcat_auto_start">MPlite açıldığında yakalamaya başla</string>
     <string name="logcat_add_shortcut">Ana ekrana ekle</string>
     <string name="logcat_shortcut_old_android">Kısayollar için Android 8.0 veya üzeri gerekir</string>
     <string name="logcat_shortcut_unsupported">Başlatıcı kısayollara izin vermiyor</string>
@@ -1209,7 +1209,7 @@ Dizeler yapılandırdığınız harici hizmete gönderilir.</string>
     <string name="rec_capturing_sub">Durdurmak için kaydediciye dokunun</string>
     <string name="locate_failed">Bu dosyanın konumu bulunamadı</string>
     <string name="locate_resolving">Dosya çözümleniyor…</string>
-    <string name="shared_entry_title">MP Manager</string>
+    <string name="shared_entry_title">MPlite</string>
     <string name="shared_entry_subtitle">Bu dosyayla ne yapılacağını seçin</string>
     <string name="shared_entry_file_icon">Dosya simgesi</string>
     <string name="shared_entry_unknown">Paylaşılan dosya</string>
@@ -1258,8 +1258,8 @@ Dizeler yapılandırdığınız harici hizmete gönderilir.</string>
     <string name="storage_roundtrip_done">Döngü tamamlandı</string>
     <string name="storage_nothing_selected">Hiçbir şey seçilmedi, önce Yükle\'ye dokunun</string>
     <string name="storage_enable_autoclear">Otomatik temizleme hizmetini etkinleştir</string>
-    <string name="storage_autoclear_need">Otomatik temizleme için MP Manager Önbellek Temizleyici erişilebilirlik hizmeti gerekir. Sistem ayarlarından etkinleştirip tekrar başlatın.</string>
-    <string name="storage_autoclear_need_elevated">Otomatik temizleme için MP Manager Önbellek Temizleyici erişilebilirlik hizmeti gerekir. Root/Shizuku bulundu, otomatik olarak etkinleştirilebilir.</string>
+    <string name="storage_autoclear_need">Otomatik temizleme için MPlite Önbellek Temizleyici erişilebilirlik hizmeti gerekir. Sistem ayarlarından etkinleştirip tekrar başlatın.</string>
+    <string name="storage_autoclear_need_elevated">Otomatik temizleme için MPlite Önbellek Temizleyici erişilebilirlik hizmeti gerekir. Root/Shizuku bulundu, otomatik olarak etkinleştirilebilir.</string>
     <string name="storage_enable_auto">Otomatik etkinleştir</string>
     <string name="storage_open_settings">Ayarları aç</string>
     <string name="storage_service_enabled_again">Hizmet etkinleştirildi, otomatik temizlemeye tekrar dokunun</string>
@@ -1386,7 +1386,7 @@ Dizeler yapılandırdığınız harici hizmete gönderilir.</string>
     <string name="wifi_save_failed">Kaydetme başarısız</string>
     <string name="wifi_qr_failed">QR başarısız</string>
     <string name="wifi_nothing_to_export">Dışa aktarılacak bir şey yok</string>
-    <string name="wifi_exported">Download/MP Manager klasörüne dışa aktarıldı</string>
+    <string name="wifi_exported">Download/MPlite klasörüne dışa aktarıldı</string>
     <string name="wifi_export_failed">Dışa aktarma başarısız</string>
     <string name="wifi_networks_n">%1$d ağ</string>
     <string name="wifi_root_needed_passwords">Kayıtlı parolalar için root gerekir</string>
@@ -1533,7 +1533,7 @@ Dizeler yapılandırdığınız harici hizmete gönderilir.</string>
     <string name="toggle_hex_keypad">Hex tuş takımını aç/kapat</string>
     <string name="height_15_90">Yükseklik %% (15–90)</string>
     <string name="toast_message">Toast mesajı</string>
-    <string name="def_msg">MP Manager\'dan Merhaba</string>
+    <string name="def_msg">MPlite\'dan Merhaba</string>
     <string name="duration">Süre</string>
     <string name="position">Konum</string>
     <string name="def">Varsayılan</string>
@@ -1866,7 +1866,7 @@ Dizeler yapılandırdığınız harici hizmete gönderilir.</string>
     <string name="dex_export_jar">Jar (Java kaynakları)</string>
     <string name="dex_export_choose_folder">Dışa aktarma klasörünü seç</string>
     <string name="dex_export_none">Sınıf seçilmedi</string>
-    <string name="ai_warning">Uyarı: Yapay zeka tarafından oluşturulan yanıtlar yalnızca bilgilendirme amaçlıdır ve hatalı, eksik, güncel olmayan veya güvensiz olabilir. Herhangi bir yapay zeka çıktısını incelemekten, doğrulamaktan ve kullanmaktan yalnızca siz sorumlusunuz. Yasaların izin verdiği en geniş ölçüde, MP Manager geliştiricisi bu yapay zeka özelliğinin kullanımından veya çıktısına güvenilmesinden kaynaklanan hiçbir kayıp, hasar veya sonuçtan sorumlu değildir. API kullanımı Google Gemini hizmet şartlarına tabidir ve API anahtarınız aracılığıyla oluşan tüm ücretlerden siz sorumlusunuz.</string>
+    <string name="ai_warning">Uyarı: Yapay zeka tarafından oluşturulan yanıtlar yalnızca bilgilendirme amaçlıdır ve hatalı, eksik, güncel olmayan veya güvensiz olabilir. Herhangi bir yapay zeka çıktısını incelemekten, doğrulamaktan ve kullanmaktan yalnızca siz sorumlusunuz. Yasaların izin verdiği en geniş ölçüde, MPlite geliştiricisi bu yapay zeka özelliğinin kullanımından veya çıktısına güvenilmesinden kaynaklanan hiçbir kayıp, hasar veya sonuçtan sorumlu değildir. API kullanımı Google Gemini hizmet şartlarına tabidir ve API anahtarınız aracılığıyla oluşan tüm ücretlerden siz sorumlusunuz.</string>
     <string name="agree">Kabul et</string>
     <string name="ai_usage_disclaimer">Yapay Zeka Kullanım Sorumluluk Reddi</string>
     <string name="edpref_display">Görünüm Ayarları</string>

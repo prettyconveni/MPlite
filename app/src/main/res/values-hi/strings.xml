@@ -419,7 +419,7 @@
 <string name="warning_dangerous_directory">चेतावनी: खतरनाक डायरेक्टरी</string>
 <string name="warn_delete_s">आप किसी संवेदनशील सिस्टम डायरेक्टरी की फ़ाइलें हटाने जा रहे हैं। इससे ऐप्स टूट सकते हैं या सिस्टम अस्थिर हो सकता है।\n\nक्या आप पूरी तरह निश्चित हैं?</string>
 <string name="no_apk_files_found">संग्रह में कोई APK फ़ाइल नहीं मिली</string>
-<string name="termux_perm"><![CDATA[नोट: Termux को कमांड भेजने के लिए MP Manager को अनुमति देनी होगी\n(Permissions > Additional Permissions > Run commands in Termux environment)]]></string>
+<string name="termux_perm"><![CDATA[नोट: Termux को कमांड भेजने के लिए MPlite को अनुमति देनी होगी\n(Permissions > Additional Permissions > Run commands in Termux environment)]]></string>
 <string name="editor_settings">एडिटर सेटिंग्स</string>
 <string name="icon_changed">आइकॉन बदल गया</string>
 <string name="icon_not_found">इस APK में लॉन्चर आइकॉन रिसोर्स नहीं मिला</string>
@@ -689,7 +689,7 @@
 <string name="root_install">रूट इंस्टॉल</string>
 <string name="shizuku_silent_install">Shizuku चुपचाप इंस्टॉल</string>
 <string name="installer_source">इंस्टॉलर पैकेज (इंस्टॉल एट्रिब्यूशन)</string>
-<string name="installer_source_self">स्वयं (MP Manager)</string>
+<string name="installer_source_self">स्वयं (MPlite)</string>
 <string name="installer_source_initiator">यह फ़ाइल साझा करने वाला ऐप</string>
 <string name="installer_source_play">Google Play Store (स्पूफ़, रूट/Shizuku चाहिए)</string>
 <string name="installer_source_shell">शेल (रूट/Shizuku चाहिए, HyperOS/MIUI के लिए)</string>
@@ -718,7 +718,7 @@
 <string name="install_backup_failed">इस ऐप का डेटा बैकअप नहीं हो सका, इसलिए ऐप अनइंस्टॉल नहीं हुआ।\n\nकारण: %1$s</string>
 <string name="install_restore_failed">ऐप इंस्टॉल हो गया, लेकिन उसका डेटा पुनर्स्थापित नहीं हो सका।\n\nकारण: %1$s</string>
 <string name="install_enable_root_mode_title">रूट मोड सक्षम करें?</string>
-<string name="install_enable_root_mode_msg">इस डिवाइस पर रूट एक्सेस मिला है, लेकिन MP Manager में रूट मोड अभी सक्षम नहीं है। ऐप डेटा बैकअप और पुनर्स्थापन के लिए रूट मोड सक्षम होना ज़रूरी है। क्या आप अभी रूट मोड सक्षम करके आगे बढ़ना चाहते हैं?</string>
+<string name="install_enable_root_mode_msg">इस डिवाइस पर रूट एक्सेस मिला है, लेकिन MPlite में रूट मोड अभी सक्षम नहीं है। ऐप डेटा बैकअप और पुनर्स्थापन के लिए रूट मोड सक्षम होना ज़रूरी है। क्या आप अभी रूट मोड सक्षम करके आगे बढ़ना चाहते हैं?</string>
 <string name="install_uninstall_note_root">“अनइंस्टॉल करके इंस्टॉल करें” मौजूदा ऐप हटाकर यह ऐप इंस्टॉल करता है। उसका डेटा पहले कॉपी करके बाद में पुनर्स्थापित किया जाता है।</string>
 <string name="install_uninstall_note_no_data">“अनइंस्टॉल करके इंस्टॉल करें” मौजूदा ऐप हटाकर यह ऐप इंस्टॉल करता है। रूट के बिना उसका डेटा नहीं पढ़ा जा सकता, इसलिए वह खो जाएगा।</string>
 <string name="install_dont_show_again">फिर से न दिखाएँ</string>
@@ -836,7 +836,7 @@
 <string name="dhizuku_granted">Dhizuku अनुमति दी गई</string>
 <string name="dhizuku_denied">Dhizuku अनुमति अस्वीकृत</string>
 <string name="shizuku_file_operations">Shizuku फ़ाइल कार्य (Android/data, obb, media)</string>
-<string name="storage_provider_label">MP Manager</string>
+<string name="storage_provider_label">MPlite</string>
 <string name="storage_provider_internal">आंतरिक स्टोरेज</string>
 <string name="storage_provider_appdata">Android डेटा (रूट/Shizuku)</string>
 <string name="storage_provider_root">रूट फ़ाइलसिस्टम</string>
@@ -1039,7 +1039,7 @@
 <string name="logcat_stop">रोकें</string>
 <string name="logcat_settings">सेटिंग्स</string>
 <string name="logcat_keep_running">बैकग्राउंड में कैप्चर जारी रखें (सूचना दिखती है)</string>
-<string name="logcat_auto_start">MP Manager खुलने पर कैप्चर शुरू करें</string>
+<string name="logcat_auto_start">MPlite खुलने पर कैप्चर शुरू करें</string>
 <string name="logcat_add_shortcut">होम स्क्रीन पर जोड़ें</string>
 <string name="logcat_shortcut_old_android">शॉर्टकट के लिए Android 8.0 या नया चाहिए</string>
 <string name="logcat_shortcut_unsupported">लॉन्चर शॉर्टकट की अनुमति नहीं देता</string>
@@ -1190,7 +1190,7 @@
 <string name="rec_capturing_sub">रोकने के लिए रिकॉर्डर पर टैप करें</string>
 <string name="locate_failed">यह फ़ाइल नहीं खोजी जा सकी</string>
 <string name="locate_resolving">फ़ाइल हल की जा रही है…</string>
-<string name="shared_entry_title">MP Manager</string>
+<string name="shared_entry_title">MPlite</string>
 <string name="shared_entry_subtitle">इस फ़ाइल के साथ क्या करना है, चुनें</string>
 <string name="shared_entry_file_icon">फ़ाइल आइकॉन</string>
 <string name="shared_entry_unknown">साझा फ़ाइल</string>
@@ -1239,8 +1239,8 @@
 <string name="storage_roundtrip_done">राउंड-ट्रिप पूरा हुआ</string>
 <string name="storage_nothing_selected">कुछ चयनित नहीं, पहले लोड टैप करें</string>
 <string name="storage_enable_autoclear">ऑटो-साफ़ सेवा सक्षम करें</string>
-<string name="storage_autoclear_need">ऑटो-साफ़ के लिए MP Manager Cache Cleaner एक्सेसिबिलिटी सेवा चाहिए। सिस्टम सेटिंग्स में उसे सक्षम करके फिर शुरू करें।</string>
-<string name="storage_autoclear_need_elevated">ऑटो-साफ़ के लिए MP Manager Cache Cleaner एक्सेसिबिलिटी सेवा चाहिए। रूट/Shizuku मिला, इसे अपने आप सक्षम किया जा सकता है।</string>
+<string name="storage_autoclear_need">ऑटो-साफ़ के लिए MPlite Cache Cleaner एक्सेसिबिलिटी सेवा चाहिए। सिस्टम सेटिंग्स में उसे सक्षम करके फिर शुरू करें।</string>
+<string name="storage_autoclear_need_elevated">ऑटो-साफ़ के लिए MPlite Cache Cleaner एक्सेसिबिलिटी सेवा चाहिए। रूट/Shizuku मिला, इसे अपने आप सक्षम किया जा सकता है।</string>
 <string name="storage_enable_auto">अपने आप सक्षम करें</string>
 <string name="storage_open_settings">सेटिंग्स खोलें</string>
 <string name="storage_service_enabled_again">सेवा सक्षम हुई, ऑटो-साफ़ फिर टैप करें</string>
@@ -1366,7 +1366,7 @@
 <string name="wifi_save_failed">सेव विफल</string>
 <string name="wifi_qr_failed">QR विफल</string>
 <string name="wifi_nothing_to_export">निर्यात करने के लिए कुछ नहीं</string>
-<string name="wifi_exported">Download/MP Manager में निर्यात हुआ</string>
+<string name="wifi_exported">Download/MPlite में निर्यात हुआ</string>
 <string name="wifi_export_failed">निर्यात विफल</string>
 <string name="wifi_networks_n">%1$d नेटवर्क</string>
 <string name="wifi_root_needed_passwords">सेव किए पासवर्ड के लिए रूट चाहिए</string>
@@ -1512,7 +1512,7 @@
 <string name="toggle_hex_keypad">हेक्स कीपैड टॉगल करें</string>
 <string name="height_15_90">ऊँचाई %% (15–90)</string>
 <string name="toast_message">टोस्ट संदेश</string>
-<string name="def_msg">MP Manager की ओर से नमस्ते</string>
+<string name="def_msg">MPlite की ओर से नमस्ते</string>
 <string name="duration">अवधि</string>
 <string name="position">स्थिति</string>
 <string name="def">डिफ़ॉल्ट</string>
@@ -1849,7 +1849,7 @@
 <string name="dex_export_jar">Jar (Java सोर्स)</string>
 <string name="dex_export_choose_folder">निर्यात फ़ोल्डर चुनें</string>
 <string name="dex_export_none">कोई क्लास नहीं चुनी गई</string>
-<string name="ai_warning">चेतावनी: AI-जनित उत्तर केवल सूचना उद्देश्यों के लिए दिए जाते हैं और अशुद्ध, अधूरे, पुराने या असुरक्षित हो सकते हैं। किसी भी AI आउटपुट की समीक्षा, सत्यापन और उपयोग की ज़िम्मेदारी पूरी तरह आपकी है। कानून द्वारा अनुमत अधिकतम सीमा तक, MP Manager के डेवलपर इस AI सुविधा के उपयोग या उसके आउटपुट पर भरोसे से होने वाले किसी भी नुकसान, क्षति या परिणाम के लिए ज़िम्मेदार नहीं हैं। API उपयोग Google की Gemini सेवा शर्तों के अधीन है, और आपकी API कुंजी से होने वाले किसी भी खर्च के लिए आप ज़िम्मेदार हैं।</string>
+<string name="ai_warning">चेतावनी: AI-जनित उत्तर केवल सूचना उद्देश्यों के लिए दिए जाते हैं और अशुद्ध, अधूरे, पुराने या असुरक्षित हो सकते हैं। किसी भी AI आउटपुट की समीक्षा, सत्यापन और उपयोग की ज़िम्मेदारी पूरी तरह आपकी है। कानून द्वारा अनुमत अधिकतम सीमा तक, MPlite के डेवलपर इस AI सुविधा के उपयोग या उसके आउटपुट पर भरोसे से होने वाले किसी भी नुकसान, क्षति या परिणाम के लिए ज़िम्मेदार नहीं हैं। API उपयोग Google की Gemini सेवा शर्तों के अधीन है, और आपकी API कुंजी से होने वाले किसी भी खर्च के लिए आप ज़िम्मेदार हैं।</string>
 <string name="agree">सहमत हूँ</string>
 <string name="ai_usage_disclaimer">AI उपयोग अस्वीकरण</string>
 <string name="edpref_display">डिस्प्ले सेटिंग्स</string>

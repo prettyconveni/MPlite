@@ -20,7 +20,7 @@
 <string name="shortcut_mode_launcher">Launcher</string>
 <string name="shortcut_mode_app_icon">Icona app</string>
 <string name="shortcut_launcher_description">Crea un collegamento separato nella schermata Home del launcher.</string>
-<string name="shortcut_app_icon_description">Tieni premuta l\'icona di MP Manager nel launcher per vedere questo collegamento (Android 7.1+).</string>
+<string name="shortcut_app_icon_description">Tieni premuta l\'icona di MPlite nel launcher per vedere questo collegamento (Android 7.1+).</string>
 <string name="shortcut_choose_icon">Scegli icona per tipo di file</string>
 <string name="shortcut_choose_image">Scegli immagine</string>
 <string name="shortcut_icon_color">Colore icona</string>
@@ -30,7 +30,7 @@
 <string name="shortcut_name_required">Inserisci un nome per il collegamento</string>
 <string name="shortcut_limit_reached">È stato raggiunto il limite di collegamenti del launcher, oppure i collegamenti sono temporaneamente limitati. I collegamenti esistenti non sono stati rimossi.</string>
 <string name="shortcut_app_icon_added">Aggiunto ai collegamenti dell\'icona app</string>
-<string name="shortcut_image_file_picker">Selettore file MP Manager</string>
+<string name="shortcut_image_file_picker">Selettore file MPlite</string>
 <string name="shortcut_image_system_picker">Selettore immagini di sistema</string>
 <string name="shortcut_image_failed">Impossibile caricare questa immagine</string>
 <string name="shortcut_icon_apk">APK</string>

@@ -10,8 +10,8 @@
     <string name="plugin_events_enable">Permitir eventos automáticos</string>
     <string name="plugin_events_disable">Desactivar eventos automáticos</string>
     <string name="plugin_events_trust_first">Confía en este complemento antes de permitir eventos automáticos.</string>
-    <string name="plugin_events_consent">¿Permitir que %1$s reciba estos eventos mientras usas MP Manager?\n\n%2$s\n\nLos eventos contienen la paleta activa y, para file.opened, el nombre visible del archivo y su tipo MIME. No incluyen el contenido de los archivos, las rutas de los archivos, el texto del editor ni permisos de acceso a archivos. Esto es independiente del permiso para ejecutar una acción que pulses.</string>
+    <string name="plugin_events_consent">¿Permitir que %1$s reciba estos eventos mientras usas MPlite?\n\n%2$s\n\nLos eventos contienen la paleta activa y, para file.opened, el nombre visible del archivo y su tipo MIME. No incluyen el contenido de los archivos, las rutas de los archivos, el texto del editor ni permisos de acceso a archivos. Esto es independiente del permiso para ejecutar una acción que pulses.</string>
     <string name="plugin_apply_theme">¿Aplicar el tema del complemento?</string>
-    <string name="plugin_apply_theme_message">%1$s solicita su tema instalado “%2$s”. MP Manager importará solo datos de apariencia validados. No se ejecutará código del complemento en MP Manager.</string>
+    <string name="plugin_apply_theme_message">%1$s solicita su tema instalado “%2$s”. MPlite importará solo datos de apariencia validados. No se ejecutará código del complemento en MPlite.</string>
     <string name="plugin_apply_theme_failed">No se pudo aplicar el tema del complemento solicitado.</string>
 </resources>

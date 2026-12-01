@@ -1,5 +1,5 @@
 <resources>
-<string name="app_name" translatable="false">MP Manager</string>
+<string name="app_name" translatable="false">MPlite</string>
     <string name="success_saved">Đã lưu tệp vào %s</string>
     <string name="enable_logs">Lưu nhật ký</string>
     <string name="sign_apk_after_merge">Ký APK sau khi gộp</string>
@@ -415,7 +415,7 @@
     <string name="warning_dangerous_directory">Cảnh báo: Thư mục nguy hiểm</string>
     <string name="warn_delete_s">Bạn sắp xóa các tệp trong một thư mục hệ thống nhạy cảm. Điều này có thể làm hỏng ứng dụng hoặc gây mất ổn định hệ thống.\n\nBạn có thực sự chắc chắn không?</string>
     <string name="no_apk_files_found">Không tìm thấy tệp APK nào trong tệp lưu trữ</string>
-    <string name="termux_perm"><![CDATA[Lưu ý: Bạn cần cấp quyền cho MP Manager để có thể gửi lệnh đến Termux\n(Quyền > Quyền bổ sung > Chạy lệnh trong môi trường Termux)]]></string>
+    <string name="termux_perm"><![CDATA[Lưu ý: Bạn cần cấp quyền cho MPlite để có thể gửi lệnh đến Termux\n(Quyền > Quyền bổ sung > Chạy lệnh trong môi trường Termux)]]></string>
     <string name="editor_settings">Cài đặt trình soạn thảo</string>
     <string name="icon_changed">Đã đổi biểu tượng</string>
     <string name="icon_not_found">Không tìm thấy tài nguyên biểu tượng launcher trong APK này</string>
@@ -686,7 +686,7 @@
     <string name="root_install">Cài đặt bằng root</string>
     <string name="shizuku_silent_install">Cài đặt im lặng qua Shizuku</string>
     <string name="installer_source">Gói cài đặt (nguồn cài đặt)</string>
-    <string name="installer_source_self">Chính nó (MP Manager)</string>
+    <string name="installer_source_self">Chính nó (MPlite)</string>
     <string name="installer_source_initiator">Ứng dụng đã chia sẻ tệp này</string>
     <string name="installer_source_play">Google Play Store (giả mạo, cần root/Shizuku)</string>
     <string name="installer_source_shell">Shell (cần root/Shizuku, dành cho HyperOS/MIUI)</string>
@@ -715,7 +715,7 @@
     <string name="install_backup_failed">Không thể sao lưu dữ liệu của ứng dụng này nên nó chưa được gỡ cài đặt.\n\nLý do: %1$s</string>
     <string name="install_restore_failed">Đã cài đặt ứng dụng nhưng khôi phục dữ liệu thất bại.\n\nLý do: %1$s</string>
     <string name="install_enable_root_mode_title">Bật Chế độ root?</string>
-    <string name="install_enable_root_mode_msg">Đã phát hiện quyền root trên thiết bị này nhưng Chế độ root hiện chưa được bật trong MP Manager. Sao lưu và khôi phục dữ liệu ứng dụng yêu cầu bật Chế độ root. Bạn có muốn bật Chế độ root ngay và tiếp tục không?</string>
+    <string name="install_enable_root_mode_msg">Đã phát hiện quyền root trên thiết bị này nhưng Chế độ root hiện chưa được bật trong MPlite. Sao lưu và khôi phục dữ liệu ứng dụng yêu cầu bật Chế độ root. Bạn có muốn bật Chế độ root ngay và tiếp tục không?</string>
     <string name="install_uninstall_note_root">“Gỡ cài đặt và cài đặt” sẽ xóa ứng dụng hiện có và cài đặt ứng dụng này. Dữ liệu của nó được sao lưu trước và khôi phục sau.</string>
     <string name="install_uninstall_note_no_data">“Gỡ cài đặt và cài đặt” sẽ xóa ứng dụng hiện có và cài đặt ứng dụng này. Không thể đọc dữ liệu của nó nếu không có root, nên dữ liệu sẽ bị mất.</string>
     <string name="install_dont_show_again">Không hiển thị lại</string>
@@ -825,7 +825,7 @@
     <string name="shizuku_unsupported">Shizuku cần Android 6+</string>
     <string name="grant_shizuku">Cấp quyền Shizuku</string>
     <string name="shizuku_file_operations">Thao tác tệp qua Shizuku (Android/data, obb, media)</string>
-    <string name="storage_provider_label">MP Manager</string>
+    <string name="storage_provider_label">MPlite</string>
     <string name="storage_provider_internal">Bộ nhớ trong</string>
     <string name="storage_provider_appdata">Dữ liệu Android (root/Shizuku)</string>
     <string name="storage_provider_root">Hệ thống tệp root</string>
@@ -1030,7 +1030,7 @@
     <string name="logcat_stop">Dừng</string>
     <string name="logcat_settings">Cài đặt</string>
     <string name="logcat_keep_running">Tiếp tục ghi trong nền (hiện thông báo)</string>
-    <string name="logcat_auto_start">Bắt đầu ghi khi mở MP Manager</string>
+    <string name="logcat_auto_start">Bắt đầu ghi khi mở MPlite</string>
     <string name="logcat_add_shortcut">Thêm vào màn hình chính</string>
     <string name="logcat_shortcut_old_android">Lối tắt cần Android 8.0 trở lên</string>
     <string name="logcat_shortcut_unsupported">Trình khởi chạy không cho phép lối tắt</string>
@@ -1175,7 +1175,7 @@
     <string name="rec_capturing_sub">Nhấn vào trình ghi để dừng</string>
     <string name="locate_failed">Không thể định vị tệp này</string>
     <string name="locate_resolving">Đang phân giải tệp…</string>
-    <string name="shared_entry_title">MP Manager</string>
+    <string name="shared_entry_title">MPlite</string>
     <string name="shared_entry_subtitle">Chọn việc cần làm với tệp này</string>
     <string name="shared_entry_file_icon">Biểu tượng tệp</string>
     <string name="shared_entry_unknown">Tệp được chia sẻ</string>
@@ -1224,8 +1224,8 @@
     <string name="storage_roundtrip_done">Hoàn tất kiểm tra ghi-đọc</string>
     <string name="storage_nothing_selected">Chưa chọn gì, hãy nhấn Tải trước</string>
     <string name="storage_enable_autoclear">Bật dịch vụ tự động dọn dẹp</string>
-    <string name="storage_autoclear_need">Tự động dọn dẹp cần dịch vụ khả năng tiếp cận MP Manager Cache Cleaner. Hãy bật nó trong cài đặt hệ thống rồi bắt đầu lại.</string>
-    <string name="storage_autoclear_need_elevated">Tự động dọn dẹp cần dịch vụ khả năng tiếp cận MP Manager Cache Cleaner. Đã tìm thấy root/Shizuku, có thể bật tự động.</string>
+    <string name="storage_autoclear_need">Tự động dọn dẹp cần dịch vụ khả năng tiếp cận MPlite Cache Cleaner. Hãy bật nó trong cài đặt hệ thống rồi bắt đầu lại.</string>
+    <string name="storage_autoclear_need_elevated">Tự động dọn dẹp cần dịch vụ khả năng tiếp cận MPlite Cache Cleaner. Đã tìm thấy root/Shizuku, có thể bật tự động.</string>
     <string name="storage_enable_auto">Bật tự động</string>
     <string name="storage_open_settings">Mở cài đặt</string>
     <string name="storage_service_enabled_again">Đã bật dịch vụ, hãy nhấn tự động dọn dẹp lần nữa</string>
@@ -1352,7 +1352,7 @@
     <string name="wifi_save_failed">Lưu thất bại</string>
     <string name="wifi_qr_failed">QR thất bại</string>
     <string name="wifi_nothing_to_export">Không có gì để xuất</string>
-    <string name="wifi_exported">Đã xuất vào Download/MP Manager</string>
+    <string name="wifi_exported">Đã xuất vào Download/MPlite</string>
     <string name="wifi_export_failed">Xuất thất bại</string>
     <string name="wifi_networks_n">%1$d mạng</string>
     <string name="wifi_root_needed_passwords">Cần root để xem mật khẩu đã lưu</string>
@@ -1499,7 +1499,7 @@
     <string name="toggle_hex_keypad">Bật/tắt bàn phím hex</string>
     <string name="height_15_90">Chiều cao %% (15–90)</string>
     <string name="toast_message">Nội dung Toast</string>
-    <string name="def_msg">Xin chào từ MP Manager</string>
+    <string name="def_msg">Xin chào từ MPlite</string>
     <string name="duration">Thời lượng</string>
     <string name="position">Vị trí</string>
     <string name="def">Mặc định</string>
@@ -1832,7 +1832,7 @@
     <string name="dex_export_jar">Jar (mã nguồn Java)</string>
     <string name="dex_export_choose_folder">Chọn thư mục xuất</string>
     <string name="dex_export_none">Chưa chọn lớp nào</string>
-    <string name="ai_warning">Cảnh báo: các phản hồi do AI tạo ra chỉ nhằm mục đích tham khảo và có thể không chính xác, không đầy đủ, lỗi thời hoặc không an toàn. Bạn hoàn toàn chịu trách nhiệm xem xét, xác minh và sử dụng bất kỳ đầu ra nào của AI. Trong phạm vi tối đa được pháp luật cho phép, nhà phát triển MP Manager không chịu trách nhiệm về bất kỳ tổn thất, thiệt hại hoặc hậu quả nào phát sinh từ việc sử dụng tính năng AI này hoặc từ việc tin vào kết quả của nó. Việc sử dụng API tuân theo điều khoản dịch vụ Gemini của Google, và bạn chịu trách nhiệm về mọi chi phí phát sinh qua khóa API của mình.</string>
+    <string name="ai_warning">Cảnh báo: các phản hồi do AI tạo ra chỉ nhằm mục đích tham khảo và có thể không chính xác, không đầy đủ, lỗi thời hoặc không an toàn. Bạn hoàn toàn chịu trách nhiệm xem xét, xác minh và sử dụng bất kỳ đầu ra nào của AI. Trong phạm vi tối đa được pháp luật cho phép, nhà phát triển MPlite không chịu trách nhiệm về bất kỳ tổn thất, thiệt hại hoặc hậu quả nào phát sinh từ việc sử dụng tính năng AI này hoặc từ việc tin vào kết quả của nó. Việc sử dụng API tuân theo điều khoản dịch vụ Gemini của Google, và bạn chịu trách nhiệm về mọi chi phí phát sinh qua khóa API của mình.</string>
     <string name="agree">Đồng ý</string>
     <string name="ai_usage_disclaimer">Miễn trừ trách nhiệm sử dụng AI</string>
     <string name="edpref_display">Cài đặt hiển thị</string>
@@ -1947,7 +1947,7 @@
     <string name="failed">Thất bại</string>
     <string name="npatch_integrated">LSPatch</string>
     <string name="npatch_title">Patch với Xposed: %1$s</string>
-    <string name="npatch_hint">Chế độ tích hợp nhúng các module và chạy độc lập. Chế độ Manager nạp framework cùng các module đã cài do MP Manager Full chọn, nên thay đổi module không cần patch lại. Auto Sign dùng khóa trong Sign Settings; nếu không sẽ dùng khóa tích hợp sẵn của engine. Một APK mới sẽ được tạo.</string>
+    <string name="npatch_hint">Chế độ tích hợp nhúng các module và chạy độc lập. Chế độ Manager nạp framework cùng các module đã cài do MPlite Full chọn, nên thay đổi module không cần patch lại. Auto Sign dùng khóa trong Sign Settings; nếu không sẽ dùng khóa tích hợp sẵn của engine. Một APK mới sẽ được tạo.</string>
     <string name="npatch_bypass_lsp_0">Bypass: Không</string>
     <string name="npatch_bypass_lsp_1">Bypass: PM</string>
     <string name="npatch_bypass_lsp_2">Bypass: PM + OpenAT</string>

@@ -14,7 +14,7 @@
         android:paddingEnd="20dp"
         android:paddingBottom="12dp">
 
-        <!-- Header row matching MP Manager contextual dialogs -->
+        <!-- Header row matching MPlite contextual dialogs -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

@@ -83,7 +83,7 @@ public final class QrUtil {
         values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);
         values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
         if (Build.VERSION.SDK_INT >= 29) {
-            values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/MP Manager");
+            values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/MPlite");
             values.put(MediaStore.Images.Media.IS_PENDING, 1);
         }
         Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);

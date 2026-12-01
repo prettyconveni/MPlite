@@ -419,7 +419,7 @@
 <string name="warning_dangerous_directory">Aviso: diretório perigoso</string>
 <string name="warn_delete_s">Está prestes a eliminar ficheiros num diretório de sistema sensível. Isto pode danificar aplicações ou causar instabilidade do sistema.\n\nTem a certeza absoluta?</string>
 <string name="no_apk_files_found">Nenhum ficheiro APK encontrado no arquivo</string>
-<string name="termux_perm"><![CDATA[Nota: precisa de conceder permissão ao MP Manager para poder enviar comandos ao Termux\n(Permissões > Permissões adicionais > Executar comandos no ambiente Termux)]]></string>
+<string name="termux_perm"><![CDATA[Nota: precisa de conceder permissão ao MPlite para poder enviar comandos ao Termux\n(Permissões > Permissões adicionais > Executar comandos no ambiente Termux)]]></string>
 <string name="editor_settings">Configurações do editor</string>
 <string name="icon_changed">Ícone alterado</string>
 <string name="icon_not_found">Não foi possível encontrar o recurso do ícone do launcher neste APK</string>
@@ -689,7 +689,7 @@
 <string name="root_install">Instalação com root</string>
 <string name="shizuku_silent_install">Instalação silenciosa via Shizuku</string>
 <string name="installer_source">Pacote instalador (atribuição da instalação)</string>
-<string name="installer_source_self">Próprio (MP Manager)</string>
+<string name="installer_source_self">Próprio (MPlite)</string>
 <string name="installer_source_initiator">Aplicação que partilhou este ficheiro</string>
 <string name="installer_source_play">Google Play Store (falsificado, requer root/Shizuku)</string>
 <string name="installer_source_shell">Shell (requer root/Shizuku, para HyperOS/MIUI)</string>
@@ -718,7 +718,7 @@
 <string name="install_backup_failed">Não foi possível fazer a cópia de segurança dos dados desta aplicação, pelo que não foi desinstalada.\n\nMotivo: %1$s</string>
 <string name="install_restore_failed">A aplicação foi instalada, mas a restauração dos dados falhou.\n\nMotivo: %1$s</string>
 <string name="install_enable_root_mode_title">Ativar o modo root?</string>
-<string name="install_enable_root_mode_msg">Foi detetado acesso root neste dispositivo, mas o modo root não está ativado no MP Manager. A cópia de segurança e a restauração dos dados da aplicação requerem o modo root ativado. Pretende ativar o modo root agora e continuar?</string>
+<string name="install_enable_root_mode_msg">Foi detetado acesso root neste dispositivo, mas o modo root não está ativado no MPlite. A cópia de segurança e a restauração dos dados da aplicação requerem o modo root ativado. Pretende ativar o modo root agora e continuar?</string>
 <string name="install_uninstall_note_root">“Desinstalar e instalar” remove a aplicação existente e instala esta. Os dados são copiados primeiro e restaurados depois.</string>
 <string name="install_uninstall_note_no_data">“Desinstalar e instalar” remove a aplicação existente e instala esta. Os dados não podem ser lidos sem root, por isso serão perdidos.</string>
 <string name="install_dont_show_again">Não mostrar novamente</string>
@@ -836,7 +836,7 @@
 <string name="dhizuku_granted">Permissão Dhizuku concedida</string>
 <string name="dhizuku_denied">Permissão Dhizuku recusada</string>
 <string name="shizuku_file_operations">Operações de ficheiros via Shizuku (Android/data, obb, media)</string>
-<string name="storage_provider_label">MP Manager</string>
+<string name="storage_provider_label">MPlite</string>
 <string name="storage_provider_internal">Armazenamento interno</string>
 <string name="storage_provider_appdata">Dados Android (root/Shizuku)</string>
 <string name="storage_provider_root">Sistema de ficheiros root</string>
@@ -1039,7 +1039,7 @@
 <string name="logcat_stop">Parar</string>
 <string name="logcat_settings">Configurações</string>
 <string name="logcat_keep_running">Continuar a capturar em segundo plano (notificação mostrada)</string>
-<string name="logcat_auto_start">Iniciar a captura quando o MP Manager abrir</string>
+<string name="logcat_auto_start">Iniciar a captura quando o MPlite abrir</string>
 <string name="logcat_add_shortcut">Adicionar ao ecrã inicial</string>
 <string name="logcat_shortcut_old_android">Os atalhos requerem Android 8.0 ou superior</string>
 <string name="logcat_shortcut_unsupported">O launcher não permite atalhos</string>
@@ -1184,7 +1184,7 @@
 <string name="rec_capturing_sub">Toque no gravador para parar</string>
 <string name="locate_failed">Não foi possível localizar este ficheiro</string>
 <string name="locate_resolving">A resolver o ficheiro…</string>
-<string name="shared_entry_title">MP Manager</string>
+<string name="shared_entry_title">MPlite</string>
 <string name="shared_entry_subtitle">Escolha o que fazer com este ficheiro</string>
 <string name="shared_entry_file_icon">Ícone do ficheiro</string>
 <string name="shared_entry_unknown">Ficheiro partilhado</string>
@@ -1233,8 +1233,8 @@
 <string name="storage_roundtrip_done">Ciclo de teste concluído</string>
 <string name="storage_nothing_selected">Nada selecionado; toque primeiro em Carregar</string>
 <string name="storage_enable_autoclear">Ativar o serviço de limpeza automática</string>
-<string name="storage_autoclear_need">A limpeza automática requer o serviço de acessibilidade Limpeza de cache do MP Manager. Ative-o nas configurações do sistema e comece de novo.</string>
-<string name="storage_autoclear_need_elevated">A limpeza automática requer o serviço de acessibilidade Limpeza de cache do MP Manager. Root/Shizuku encontrado; pode ser ativado automaticamente.</string>
+<string name="storage_autoclear_need">A limpeza automática requer o serviço de acessibilidade Limpeza de cache do MPlite. Ative-o nas configurações do sistema e comece de novo.</string>
+<string name="storage_autoclear_need_elevated">A limpeza automática requer o serviço de acessibilidade Limpeza de cache do MPlite. Root/Shizuku encontrado; pode ser ativado automaticamente.</string>
 <string name="storage_enable_auto">Ativar automaticamente</string>
 <string name="storage_open_settings">Abrir configurações</string>
 <string name="storage_service_enabled_again">Serviço ativado; toque novamente em limpeza automática</string>
@@ -1360,7 +1360,7 @@
 <string name="wifi_save_failed">Falha ao guardar</string>
 <string name="wifi_qr_failed">Falha no QR</string>
 <string name="wifi_nothing_to_export">Nada para exportar</string>
-<string name="wifi_exported">Exportado para Download/MP Manager</string>
+<string name="wifi_exported">Exportado para Download/MPlite</string>
 <string name="wifi_export_failed">Falha ao exportar</string>
 <string name="wifi_networks_n">%1$d redes</string>
 <string name="wifi_root_needed_passwords">Root necessário para palavras-passe guardadas</string>
@@ -1506,7 +1506,7 @@
 <string name="toggle_hex_keypad">Alternar teclado hexadecimal</string>
 <string name="height_15_90">Altura %% (15–90)</string>
 <string name="toast_message">Mensagem toast</string>
-<string name="def_msg">Olá do MP Manager</string>
+<string name="def_msg">Olá do MPlite</string>
 <string name="duration">Duração</string>
 <string name="position">Posição</string>
 <string name="def">Predefinido</string>
@@ -1843,7 +1843,7 @@
 <string name="dex_export_jar">Jar (código-fonte Java)</string>
 <string name="dex_export_choose_folder">Selecionar pasta de exportação</string>
 <string name="dex_export_none">Nenhuma classe selecionada</string>
-<string name="ai_warning">Aviso: as respostas geradas por IA são fornecidas apenas para fins informativos e podem ser imprecisas, incompletas, desatualizadas ou inseguras. É o único responsável por rever, verificar e utilizar qualquer resultado da IA. Na máxima medida permitida por lei, o programador do MP Manager não é responsável por qualquer perda, dano ou consequência resultante da utilização desta função de IA ou da confiança no seu resultado. A utilização da API está sujeita aos termos de serviço do Gemini da Google e é responsável por quaisquer encargos incorridos através da sua chave de API.</string>
+<string name="ai_warning">Aviso: as respostas geradas por IA são fornecidas apenas para fins informativos e podem ser imprecisas, incompletas, desatualizadas ou inseguras. É o único responsável por rever, verificar e utilizar qualquer resultado da IA. Na máxima medida permitida por lei, o programador do MPlite não é responsável por qualquer perda, dano ou consequência resultante da utilização desta função de IA ou da confiança no seu resultado. A utilização da API está sujeita aos termos de serviço do Gemini da Google e é responsável por quaisquer encargos incorridos através da sua chave de API.</string>
 <string name="agree">Concordo</string>
 <string name="ai_usage_disclaimer">Aviso de utilização de IA</string>
 <string name="edpref_display">Configurações de exibição</string>

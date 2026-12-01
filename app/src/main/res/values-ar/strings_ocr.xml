@@ -31,7 +31,7 @@
     <string name="ocr_import">قراءة صورة</string>
     <string name="ocr_capture_help">ابدأ الالتقاط وافتح تطبيقاً آخر ثم اضغط الزر العائم لقراءة النص. اضغط الكلمات لنسخها أو اختر منطقة جديدة. اضغط مطولاً على الزر للإيقاف. يمنع أندرويد التقاط الشاشات المحمية.</string>
     <string name="ocr_overlay_title">إذن الزر العائم</string>
-    <string name="ocr_overlay_explanation">اسمح لـ MP Manager بالظهور فوق التطبيقات الأخرى لعرض زر الالتقاط. يظهر فقط أثناء تشغيل جلسة الالتقاط.</string>
+    <string name="ocr_overlay_explanation">اسمح لـ MPlite بالظهور فوق التطبيقات الأخرى لعرض زر الالتقاط. يظهر فقط أثناء تشغيل جلسة الالتقاط.</string>
     <string name="ocr_projection_title">إذن التقاط الشاشة</string>
     <string name="ocr_projection_explanation">سيطلب أندرويد اختيار الشاشة المراد مشاركتها. اختر الشاشة كاملة لنسخ النصوص من التطبيقات. تُقرأ اللقطات التي تطلبها فقط. أوقف الجلسة من الزر العائم أو الإشعار.</string>
     <string name="ocr_continue">متابعة</string>

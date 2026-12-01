@@ -32,7 +32,7 @@
 <string name="ocr_import">画像を読み込む</string>
 <string name="ocr_capture_help">キャプチャを開始して他のアプリに切り替え、フローティングボタンをタップするとテキストを読み取れます。単語をタップするとコピーでき、新しい範囲を選択することもできます。ボタンを長押しすると停止します。保護された画面はキャプチャできません。</string>
 <string name="ocr_overlay_title">フローティングボタンの権限</string>
-<string name="ocr_overlay_explanation">キャプチャボタンを表示するため、MP Managerが他のアプリの上に表示されることを許可してください。ボタンはキャプチャセッションの実行中のみ表示されます。</string>
+<string name="ocr_overlay_explanation">キャプチャボタンを表示するため、MPliteが他のアプリの上に表示されることを許可してください。ボタンはキャプチャセッションの実行中のみ表示されます。</string>
 <string name="ocr_projection_title">画面キャプチャの権限</string>
 <string name="ocr_projection_explanation">Androidが共有する画面を尋ねます。アプリ間でテキストをコピーするには、画面全体を選択してください。認識されるのはユーザーが要求したキャプチャのみです。セッションはフローティングボタンまたは通知から停止できます。</string>
 <string name="ocr_continue">続行</string>

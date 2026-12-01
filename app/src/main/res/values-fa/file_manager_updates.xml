@@ -20,7 +20,7 @@
 <string name="shortcut_mode_launcher">راه‌انداز</string>
 <string name="shortcut_mode_app_icon">نماد برنامه</string>
 <string name="shortcut_launcher_description">یک میان‌بر جداگانه در صفحه اصلی راه‌انداز بسازید.</string>
-<string name="shortcut_app_icon_description">برای دیدن این میان‌بر، نماد MP Manager را در راه‌انداز لمس کرده و نگه دارید (اندروید ۷.۱+).</string>
+<string name="shortcut_app_icon_description">برای دیدن این میان‌بر، نماد MPlite را در راه‌انداز لمس کرده و نگه دارید (اندروید ۷.۱+).</string>
 <string name="shortcut_choose_icon">انتخاب نماد نوع پرونده</string>
 <string name="shortcut_choose_image">انتخاب تصویر</string>
 <string name="shortcut_icon_color">رنگ نماد</string>
@@ -30,7 +30,7 @@
 <string name="shortcut_name_required">نام میان‌بر را وارد کنید</string>
 <string name="shortcut_limit_reached">به سقف میان‌برهای راه‌انداز رسیده‌ایم یا میان‌برها موقتاً محدودیت نرخ دارند. میان‌برهای موجود حذف نشدند.</string>
 <string name="shortcut_app_icon_added">به میان‌برهای نماد برنامه اضافه شد</string>
-<string name="shortcut_image_file_picker">انتخابگر پرونده MP Manager</string>
+<string name="shortcut_image_file_picker">انتخابگر پرونده MPlite</string>
 <string name="shortcut_image_system_picker">انتخابگر تصویر سیستم</string>
 <string name="shortcut_image_failed">بارگذاری این تصویر ممکن نشد</string>
 <string name="shortcut_icon_apk">APK</string>

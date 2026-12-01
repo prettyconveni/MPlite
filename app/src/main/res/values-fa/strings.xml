@@ -1432,7 +1432,7 @@ com/gms/
     <string name="wifi_current_connection">اتصال فعلی</string>
     <string name="wifi_data_usage">مصرف شبکه</string>
     <string name="wifi_export_failed">صادرات انجام نشد</string>
-    <string name="wifi_exported">به Download/MP Manager صادر شد</string>
+    <string name="wifi_exported">به Download/MPlite صادر شد</string>
     <string name="wifi_grant_failed">مجوز اعطا نشد</string>
     <string name="wifi_grant_msg">دسترسی ریشه/روت پیدا شد. به این برنامه مجوز WRITE_SECURE_SETTINGS را اعطا کنید تا دفعه بعد DNS بتواند با یک ضربه تغییر کند؟</string>
     <string name="wifi_grant_title">اعطای مجوز WRITE_SECURE_SETTINGS</string>
@@ -1639,7 +1639,7 @@ com/gms/
     <string name="mtime_failed">به‌روزرسانی تاریخ آخرین تغییر انجام نشد</string>
     <string name="shizuku_silent_install">نصب بی‌صدا با Shizuku</string>
     <string name="installer_source">منبع نصب‌کننده (انتساب نصب)</string>
-    <string name="installer_source_self">خود برنامه (MP Manager)</string>
+    <string name="installer_source_self">خود برنامه (MPlite)</string>
     <string name="installer_source_play">فروشگاه Google Play (جعل، نیازمند root/Shizuku)</string>
     <string name="installer_source_shell">شل (نیازمند root/Shizuku، برای HyperOS/MIUI)</string>
     <string name="installer_source_custom">بسته سفارشی…</string>
@@ -1914,7 +1914,7 @@ com/gms/
     <string name="deep_optimize_safe_mode">حالت امن (وقتی برنامه منابع را با نام بازیابی می‌کند، ورودی‌های منطبق با هر رشته‌ای نگه داشته می‌شوند)</string>
     <string name="out_of_memory_operation">حافظه آزاد کافی برای این عملیات وجود ندارد. پرونده کوچک‌تری را امتحان کنید، یا برنامه‌های دیگر را ببندید و دوباره تلاش کنید.</string>
     <string name="upgrade">ارتقا</string>
-    <string name="storage_provider_label">MP Manager</string>
+    <string name="storage_provider_label">MPlite</string>
     <string name="storage_provider_internal">حافظه داخلی</string>
     <string name="storage_provider_appdata">داده‌های اندروید (root/Shizuku)</string>
     <string name="storage_provider_root">سیستم پرونده root</string>
@@ -1952,7 +1952,7 @@ com/gms/
     <string name="logcat_stop">توقف</string>
     <string name="logcat_settings">تنظیمات</string>
     <string name="logcat_keep_running">ادامه ضبط در پس‌زمینه (اعلان نشان داده می‌شود)</string>
-    <string name="logcat_auto_start">شروع ضبط هنگام باز شدن MP Manager</string>
+    <string name="logcat_auto_start">شروع ضبط هنگام باز شدن MPlite</string>
     <string name="logcat_add_shortcut">افزودن به صفحه اصلی</string>
     <string name="logcat_shortcut_old_android">میان‌برها به اندروید 8.0 یا جدیدتر نیاز دارند</string>
     <string name="logcat_shortcut_unsupported">لانچر اجازه میان‌برها را نمی‌دهد</string>
@@ -2274,7 +2274,7 @@ com/gms/
     <string name="install_backup_failed">پشتیبان‌گیری از داده‌های این برنامه ممکن نشد، بنابراین حذف نصب نشد.\n\nدلیل: %1$s</string>
     <string name="install_restore_failed">برنامه نصب شد، اما بازیابی داده‌های آن ناموفق بود.\n\nدلیل: %1$s</string>
     <string name="install_enable_root_mode_title">فعال‌سازی حالت روت؟</string>
-    <string name="install_enable_root_mode_msg">دسترسی روت در این دستگاه شناسایی شده است، اما حالت روت در MP Manager در حال حاضر فعال نیست. پشتیبان‌گیری و بازیابی داده‌های برنامه نیازمند فعال بودن حالت روت است. آیا می‌خواهید حالت روت را اکنون فعال کرده و ادامه دهید؟</string>
+    <string name="install_enable_root_mode_msg">دسترسی روت در این دستگاه شناسایی شده است، اما حالت روت در MPlite در حال حاضر فعال نیست. پشتیبان‌گیری و بازیابی داده‌های برنامه نیازمند فعال بودن حالت روت است. آیا می‌خواهید حالت روت را اکنون فعال کرده و ادامه دهید؟</string>
     <string name="minimize">کوچک کردن</string>
     <string name="minimized_processes">فرایندهای کوچک‌شده</string>
     <string name="minimized_close_all">بستن همه</string>

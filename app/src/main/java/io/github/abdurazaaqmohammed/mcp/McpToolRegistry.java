@@ -10,7 +10,7 @@ import java.util.Map;
 /**
  * Declares every MCP tool (name, description, JSON schema) and dispatches
  * tools/call to the implementing classes. Tool names use the mp_ prefix
- * (MP Manager's counterpart of MT Manager's mt_ prefix):
+ * (MPlite's counterpart of MT Manager's mt_ prefix):
  * mp_file_* files, mp_zip_* archives, mp_apk_* APK analysis and editing.
  */
 public class McpToolRegistry {

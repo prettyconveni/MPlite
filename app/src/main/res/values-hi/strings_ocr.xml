@@ -32,7 +32,7 @@
 <string name="ocr_import">कोई इमेज पढ़ें</string>
 <string name="ocr_capture_help">कैप्चर शुरू करें, दूसरा ऐप खोलें, फिर टेक्स्ट पढ़ने के लिए फ़्लोटिंग बटन टैप करें। शब्द कॉपी करने के लिए उन पर टैप करें, या नया क्षेत्र चुनें। रोकने के लिए बटन दबाकर रखें। Android सुरक्षित स्क्रीन का कैप्चर रोकता है।</string>
 <string name="ocr_overlay_title">फ़्लोटिंग बटन अनुमति</string>
-<string name="ocr_overlay_explanation">कैप्चर बटन के लिए MP Manager को अन्य ऐप्स के ऊपर दिखाने की अनुमति दें। यह केवल तब दिखता है जब आपका कैप्चर सेशन चल रहा हो।</string>
+<string name="ocr_overlay_explanation">कैप्चर बटन के लिए MPlite को अन्य ऐप्स के ऊपर दिखाने की अनुमति दें। यह केवल तब दिखता है जब आपका कैप्चर सेशन चल रहा हो।</string>
 <string name="ocr_projection_title">स्क्रीन कैप्चर अनुमति</string>
 <string name="ocr_projection_explanation">Android पूछेगा कि कौन सी स्क्रीन साझा करनी है। ऐप्स भर में टेक्स्ट कॉपी करने के लिए पूरी स्क्रीन चुनें। केवल आपके अनुरोध किए कैप्चर पहचाने जाते हैं। सेशन फ़्लोटिंग बटन या सूचना से रोकें।</string>
 <string name="ocr_continue">जारी रखें</string>

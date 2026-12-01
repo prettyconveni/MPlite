@@ -32,7 +32,7 @@
 <string name="ocr_import">Baca gambar</string>
 <string name="ocr_capture_help">Mulai tangkapan, buka aplikasi lain, lalu ketuk tombol mengambang untuk membaca teks. Ketuk kata untuk menyalinnya, atau pilih area baru. Tekan lama tombol untuk menghentikan. Android memblokir tangkapan layar yang dilindungi.</string>
 <string name="ocr_overlay_title">Izin tombol mengambang</string>
-<string name="ocr_overlay_explanation">Izinkan MP Manager tampil di atas aplikasi lain untuk tombol tangkapan. Tombol ini hanya muncul selama sesi tangkapan berjalan.</string>
+<string name="ocr_overlay_explanation">Izinkan MPlite tampil di atas aplikasi lain untuk tombol tangkapan. Tombol ini hanya muncul selama sesi tangkapan berjalan.</string>
 <string name="ocr_projection_title">Izin tangkapan layar</string>
 <string name="ocr_projection_explanation">Android akan menanyakan layar mana yang dibagikan. Pilih seluruh layar untuk menyalin teks antar aplikasi. Hanya tangkapan yang Anda minta yang dikenali. Hentikan sesi dari tombol mengambang atau notifikasi.</string>
 <string name="ocr_continue">Lanjutkan</string>

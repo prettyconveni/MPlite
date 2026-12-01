@@ -20,7 +20,7 @@
 <string name="shortcut_mode_launcher">Launcher</string>
 <string name="shortcut_mode_app_icon">Biểu tượng ứng dụng</string>
 <string name="shortcut_launcher_description">Tạo lối tắt riêng trên màn hình chính của launcher.</string>
-<string name="shortcut_app_icon_description">Nhấn giữ biểu tượng MP Manager trên launcher để thấy lối tắt này (Android 7.1+).</string>
+<string name="shortcut_app_icon_description">Nhấn giữ biểu tượng MPlite trên launcher để thấy lối tắt này (Android 7.1+).</string>
 <string name="shortcut_choose_icon">Chọn biểu tượng theo loại tệp</string>
 <string name="shortcut_choose_image">Chọn ảnh</string>
 <string name="shortcut_icon_color">Màu biểu tượng</string>
@@ -30,7 +30,7 @@
 <string name="shortcut_name_required">Nhập tên lối tắt</string>
 <string name="shortcut_limit_reached">Đã đạt giới hạn lối tắt của launcher, hoặc các lối tắt đang bị giới hạn tạm thời. Các lối tắt hiện có không bị xóa.</string>
 <string name="shortcut_app_icon_added">Đã thêm vào các lối tắt trên biểu tượng ứng dụng</string>
-<string name="shortcut_image_file_picker">Trình chọn tệp của MP Manager</string>
+<string name="shortcut_image_file_picker">Trình chọn tệp của MPlite</string>
 <string name="shortcut_image_system_picker">Trình chọn ảnh của hệ thống</string>
 <string name="shortcut_image_failed">Không thể tải ảnh này</string>
 <string name="shortcut_icon_apk">APK</string>

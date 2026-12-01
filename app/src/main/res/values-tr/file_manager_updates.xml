@@ -20,7 +20,7 @@
 <string name="shortcut_mode_launcher">Başlatıcı</string>
 <string name="shortcut_mode_app_icon">Uygulama simgesi</string>
 <string name="shortcut_launcher_description">Başlatıcınızın ana ekranında ayrı bir kısayol oluşturur.</string>
-<string name="shortcut_app_icon_description">Bu kısayolu görmek için başlatıcınızdaki MP Manager simgesine uzun basın (Android 7.1+).</string>
+<string name="shortcut_app_icon_description">Bu kısayolu görmek için başlatıcınızdaki MPlite simgesine uzun basın (Android 7.1+).</string>
 <string name="shortcut_choose_icon">Dosya türü simgesi seç</string>
 <string name="shortcut_choose_image">Görsel seç</string>
 <string name="shortcut_icon_color">Simge rengi</string>
@@ -30,7 +30,7 @@
 <string name="shortcut_name_required">Bir kısayol adı girin</string>
 <string name="shortcut_limit_reached">Başlatıcı kısayol sınırına ulaşıldı veya kısayollar geçici olarak sınırlandırıldı. Mevcut kısayollar kaldırılmadı.</string>
 <string name="shortcut_app_icon_added">Uygulama simgesi kısayollarına eklendi</string>
-<string name="shortcut_image_file_picker">MP Manager dosya seçici</string>
+<string name="shortcut_image_file_picker">MPlite dosya seçici</string>
 <string name="shortcut_image_system_picker">Sistem görsel seçici</string>
 <string name="shortcut_image_failed">Bu görsel yüklenemedi</string>
 <string name="shortcut_icon_apk">APK</string>

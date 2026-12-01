@@ -20,7 +20,7 @@
     <string name="shortcut_mode_launcher">المشغّل</string>
     <string name="shortcut_mode_app_icon">أيقونة التطبيق</string>
     <string name="shortcut_launcher_description">إنشاء اختصار مستقل على الشاشة الرئيسية للمشغّل.</string>
-    <string name="shortcut_app_icon_description">اضغط مطولًا على أيقونة MP Manager في المشغّل لرؤية هذا الاختصار (أندرويد 7.1+).</string>
+    <string name="shortcut_app_icon_description">اضغط مطولًا على أيقونة MPlite في المشغّل لرؤية هذا الاختصار (أندرويد 7.1+).</string>
     <string name="shortcut_choose_icon">اختيار أيقونة نوع الملف</string>
     <string name="shortcut_choose_image">اختيار صورة</string>
     <string name="shortcut_icon_color">لون الأيقونة</string>
@@ -30,7 +30,7 @@
     <string name="shortcut_name_required">أدخل اسم الاختصار</string>
     <string name="shortcut_limit_reached">تم الوصول إلى حد الاختصارات في المشغّل أو تم تقييد إنشاء الاختصارات مؤقتًا. لم تتم إزالة الاختصارات الحالية.</string>
     <string name="shortcut_app_icon_added">تمت الإضافة إلى اختصارات أيقونة التطبيق</string>
-    <string name="shortcut_image_file_picker">منتقي ملفات MP Manager</string>
+    <string name="shortcut_image_file_picker">منتقي ملفات MPlite</string>
     <string name="shortcut_image_system_picker">منتقي الصور في النظام</string>
     <string name="shortcut_image_failed">تعذر تحميل هذه الصورة</string>
     <string name="shortcut_icon_apk">APK</string>

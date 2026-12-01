@@ -20,7 +20,7 @@
 <string name="shortcut_mode_launcher">Launcher</string>
 <string name="shortcut_mode_app_icon">App-Symbol</string>
 <string name="shortcut_launcher_description">Eine separate Verknüpfung auf dem Startbildschirm deines Launchers erstellen.</string>
-<string name="shortcut_app_icon_description">Lange auf das MP Manager-Symbol in deinem Launcher drücken, um diese Verknüpfung zu sehen (Android 7.1+).</string>
+<string name="shortcut_app_icon_description">Lange auf das MPlite-Symbol in deinem Launcher drücken, um diese Verknüpfung zu sehen (Android 7.1+).</string>
 <string name="shortcut_choose_icon">Dateityp-Symbol auswählen</string>
 <string name="shortcut_choose_image">Bild auswählen</string>
 <string name="shortcut_icon_color">Symbolfarbe</string>
@@ -30,7 +30,7 @@
 <string name="shortcut_name_required">Verknüpfungsnamen eingeben</string>
 <string name="shortcut_limit_reached">Das Launcher-Verknüpfungslimit wurde erreicht oder Verknüpfungen sind vorübergehend gedrosselt. Bestehende Verknüpfungen wurden nicht entfernt.</string>
 <string name="shortcut_app_icon_added">Zu den App-Symbol-Verknüpfungen hinzugefügt</string>
-<string name="shortcut_image_file_picker">MP Manager-Dateiauswahl</string>
+<string name="shortcut_image_file_picker">MPlite-Dateiauswahl</string>
 <string name="shortcut_image_system_picker">System-Bildauswahl</string>
 <string name="shortcut_image_failed">Dieses Bild konnte nicht geladen werden</string>
 <string name="shortcut_icon_apk">APK</string>

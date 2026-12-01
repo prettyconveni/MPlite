@@ -32,7 +32,7 @@
 <string name="ocr_import">Lire une image</string>
 <string name="ocr_capture_help">Démarrez la capture, ouvrez une autre application, puis touchez le bouton flottant pour lire le texte. Touchez les mots pour les copier, ou choisissez une nouvelle zone. Appui long sur le bouton pour arrêter. Android bloque la capture des écrans protégés.</string>
 <string name="ocr_overlay_title">Autorisation du bouton flottant</string>
-<string name="ocr_overlay_explanation">Autorisez MP Manager à s’afficher par-dessus les autres applications pour le bouton de capture. Il n’apparaît que pendant une session de capture active.</string>
+<string name="ocr_overlay_explanation">Autorisez MPlite à s’afficher par-dessus les autres applications pour le bouton de capture. Il n’apparaît que pendant une session de capture active.</string>
 <string name="ocr_projection_title">Autorisation de capture d’écran</string>
 <string name="ocr_projection_explanation">Android vous demandera quel écran partager. Choisissez tout l’écran pour copier du texte entre applications. Seules les captures que vous demandez sont analysées. Arrêtez la session depuis le bouton flottant ou la notification.</string>
 <string name="ocr_continue">Continuer</string>

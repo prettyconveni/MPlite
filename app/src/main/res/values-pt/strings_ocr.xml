@@ -32,7 +32,7 @@
 <string name="ocr_import">Ler uma imagem</string>
 <string name="ocr_capture_help">Inicie a captura, abra outra aplicação e toque no botão flutuante para ler texto. Toque nas palavras para as copiar ou escolha uma nova região. Prima sem soltar o botão para parar. O Android bloqueia a captura de ecrãs protegidos.</string>
 <string name="ocr_overlay_title">Permissão do botão flutuante</string>
-<string name="ocr_overlay_explanation">Permita que o MP Manager se sobreponha a outras aplicações para o botão de captura. Ele aparece apenas enquanto tiver uma sessão de captura ativa.</string>
+<string name="ocr_overlay_explanation">Permita que o MPlite se sobreponha a outras aplicações para o botão de captura. Ele aparece apenas enquanto tiver uma sessão de captura ativa.</string>
 <string name="ocr_projection_title">Permissão de captura de ecrã</string>
 <string name="ocr_projection_explanation">O Android perguntará que ecrã partilhar. Escolha o ecrã inteiro para copiar texto entre aplicações. Apenas as capturas que pedir são reconhecidas. Pare a sessão pelo botão flutuante ou pela notificação.</string>
 <string name="ocr_continue">Continuar</string>

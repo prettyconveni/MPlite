@@ -31,7 +31,7 @@
     <string name="ocr_import">Read an image</string>
     <string name="ocr_capture_help">Start capture, open another app, then tap the floating button to read text. Tap words to copy them, or choose a new region. Long-press the button to stop. Android blocks capture of protected screens.</string>
     <string name="ocr_overlay_title">Floating button permission</string>
-    <string name="ocr_overlay_explanation">Allow MP Manager to display over other apps for the capture button. It appears only while you have a capture session running.</string>
+    <string name="ocr_overlay_explanation">Allow MPlite to display over other apps for the capture button. It appears only while you have a capture session running.</string>
     <string name="ocr_projection_title">Screen capture permission</string>
     <string name="ocr_projection_explanation">Android will ask which screen to share. Choose the entire screen to copy text across apps. Only captures you request are recognized. Stop the session from the floating button or notification.</string>
     <string name="ocr_continue">Continue</string>

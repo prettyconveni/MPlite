@@ -20,7 +20,7 @@
     <string name="shortcut_mode_launcher">Launcher</string>
     <string name="shortcut_mode_app_icon">App icon</string>
     <string name="shortcut_launcher_description">Create a separate shortcut on your launcher’s home screen.</string>
-    <string name="shortcut_app_icon_description">Long-press the MP Manager icon in your launcher to see this shortcut (Android 7.1+).</string>
+    <string name="shortcut_app_icon_description">Long-press the MPlite icon in your launcher to see this shortcut (Android 7.1+).</string>
     <string name="shortcut_choose_icon">Choose file-type icon</string>
     <string name="shortcut_choose_image">Choose image</string>
     <string name="shortcut_icon_color">Icon color</string>
@@ -30,7 +30,7 @@
     <string name="shortcut_name_required">Enter a shortcut name</string>
     <string name="shortcut_limit_reached">The launcher shortcut limit was reached, or shortcuts are temporarily rate-limited. Existing shortcuts were not removed.</string>
     <string name="shortcut_app_icon_added">Added to the app icon shortcuts</string>
-    <string name="shortcut_image_file_picker">MP Manager file picker</string>
+    <string name="shortcut_image_file_picker">MPlite file picker</string>
     <string name="shortcut_image_system_picker">System image picker</string>
     <string name="shortcut_image_failed">Could not load this image</string>
     <string name="shortcut_icon_apk">APK</string>

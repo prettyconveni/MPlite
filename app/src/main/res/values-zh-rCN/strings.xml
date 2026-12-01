@@ -2436,7 +2436,7 @@ Layout Inspector
     <string name="folder_sizes_cache_reset">文件夹大小缓存已重置。正在重新计算…</string>
     <string name="global_settings">全局</string>
     <string name="install_backup_failed">无法备份此应用的数据，因此未卸载。\n\n原因：%1$s</string>
-    <string name="install_enable_root_mode_msg">已检测到此设备具有 root 权限，但 MP Manager 当前未启用 Root 模式。备份和恢复应用数据需要启用 Root 模式。是否立即启用 Root 模式并继续？</string>
+    <string name="install_enable_root_mode_msg">已检测到此设备具有 root 权限，但 MPlite 当前未启用 Root 模式。备份和恢复应用数据需要启用 Root 模式。是否立即启用 Root 模式并继续？</string>
     <string name="install_enable_root_mode_title">要启用 Root 模式吗？</string>
     <string name="install_restore_failed">应用已安装，但恢复其数据失败。\n\n原因：%1$s</string>
     <string name="keep_exported_copy_only">仅保留导出的副本</string>
@@ -2591,7 +2591,7 @@ Layout Inspector
     <string name="ocr_import">读取图片</string>
     <string name="ocr_capture_help">开始截取后，打开其他应用，然后点按悬浮按钮即可读取文字。点按单词可复制，或选择新的区域。长按按钮停止。Android 会阻止截取受保护的屏幕。</string>
     <string name="ocr_overlay_title">悬浮按钮权限</string>
-    <string name="ocr_overlay_explanation">允许 MP Manager 在其他应用上层显示截取按钮。仅当您正在运行截取会话时它才会出现。</string>
+    <string name="ocr_overlay_explanation">允许 MPlite 在其他应用上层显示截取按钮。仅当您正在运行截取会话时它才会出现。</string>
     <string name="ocr_projection_title">屏幕截取权限</string>
     <string name="ocr_projection_explanation">Android 会询问您要共享哪个屏幕。选择整个屏幕即可跨应用复制文字。仅识别您发起的截取。可通过悬浮按钮或通知停止会话。</string>
     <string name="ocr_continue">继续</string>
@@ -2767,7 +2767,7 @@ Layout Inspector
     <string name="shortcut_mode_launcher">启动器</string>
     <string name="shortcut_mode_app_icon">应用图标</string>
     <string name="shortcut_launcher_description">在启动器主屏幕上创建独立快捷方式。</string>
-    <string name="shortcut_app_icon_description">在启动器中长按 MP Manager 图标即可看到此快捷方式（Android 7.1+）。</string>
+    <string name="shortcut_app_icon_description">在启动器中长按 MPlite 图标即可看到此快捷方式（Android 7.1+）。</string>
     <string name="shortcut_choose_icon">选择文件类型图标</string>
     <string name="shortcut_choose_image">选择图片</string>
     <string name="shortcut_icon_color">图标颜色</string>
@@ -2777,7 +2777,7 @@ Layout Inspector
     <string name="shortcut_name_required">请输入快捷方式名称</string>
     <string name="shortcut_limit_reached">已达到启动器快捷方式上限，或快捷方式暂时被限流。已有快捷方式未被移除。</string>
     <string name="shortcut_app_icon_added">已添加到应用图标快捷方式</string>
-    <string name="shortcut_image_file_picker">MP Manager 文件选择器</string>
+    <string name="shortcut_image_file_picker">MPlite 文件选择器</string>
     <string name="shortcut_image_system_picker">系统图片选择器</string>
     <string name="shortcut_image_failed">无法加载此图片</string>
     <string name="shortcut_icon_apk">APK</string>

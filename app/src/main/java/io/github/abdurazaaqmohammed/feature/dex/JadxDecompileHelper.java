@@ -95,7 +95,7 @@ public final class JadxDecompileHelper {
                     try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(target), 131072))) {
                         ZipEntry man = new ZipEntry("META-INF/MANIFEST.MF");
                         zos.putNextEntry(man);
-                        zos.write("Manifest-Version: 1.0\nCreated-By: MP Manager (JADX)\n".getBytes(StandardCharsets.UTF_8));
+                        zos.write("Manifest-Version: 1.0\nCreated-By: MPlite (JADX)\n".getBytes(StandardCharsets.UTF_8));
                         zos.closeEntry();
 
                         java.util.Set<String> addedEntries = new java.util.HashSet<>();

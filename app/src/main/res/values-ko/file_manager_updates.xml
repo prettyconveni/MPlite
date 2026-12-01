@@ -20,7 +20,7 @@
 <string name="shortcut_mode_launcher">런처</string>
 <string name="shortcut_mode_app_icon">앱 아이콘</string>
 <string name="shortcut_launcher_description">런처 홈 화면에 별도의 바로가기를 만듭니다.</string>
-<string name="shortcut_app_icon_description">런처에서 MP Manager 아이콘을 길게 누르면 이 바로가기가 표시됩니다(Android 7.1+).</string>
+<string name="shortcut_app_icon_description">런처에서 MPlite 아이콘을 길게 누르면 이 바로가기가 표시됩니다(Android 7.1+).</string>
 <string name="shortcut_choose_icon">파일 유형 아이콘 선택</string>
 <string name="shortcut_choose_image">이미지 선택</string>
 <string name="shortcut_icon_color">아이콘 색상</string>
@@ -30,7 +30,7 @@
 <string name="shortcut_name_required">바로가기 이름을 입력하세요</string>
 <string name="shortcut_limit_reached">런처 바로가기 한도에 도달했거나 바로가기가 일시적으로 제한되었습니다. 기존 바로가기는 삭제되지 않았습니다.</string>
 <string name="shortcut_app_icon_added">앱 아이콘 바로가기에 추가됨</string>
-<string name="shortcut_image_file_picker">MP Manager 파일 선택기</string>
+<string name="shortcut_image_file_picker">MPlite 파일 선택기</string>
 <string name="shortcut_image_system_picker">시스템 이미지 선택기</string>
 <string name="shortcut_image_failed">이 이미지를 불러올 수 없습니다</string>
 <string name="shortcut_icon_apk">APK</string>

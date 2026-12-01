@@ -32,7 +32,7 @@
 <string name="ocr_import">Leggi un\'immagine</string>
 <string name="ocr_capture_help">Avvia l\'acquisizione, apri un\'altra app, poi tocca il pulsante mobile per leggere il testo. Tocca le parole per copiarle oppure scegli una nuova regione. Tieni premuto il pulsante per fermare. Android blocca l\'acquisizione delle schermate protette.</string>
 <string name="ocr_overlay_title">Autorizzazione pulsante mobile</string>
-<string name="ocr_overlay_explanation">Consenti a MP Manager di visualizzare sopra altre app per il pulsante di acquisizione. Compare solo mentre è attiva una sessione di acquisizione.</string>
+<string name="ocr_overlay_explanation">Consenti a MPlite di visualizzare sopra altre app per il pulsante di acquisizione. Compare solo mentre è attiva una sessione di acquisizione.</string>
 <string name="ocr_projection_title">Autorizzazione di acquisizione dello schermo</string>
 <string name="ocr_projection_explanation">Android chiederà quale schermo condividere. Scegli l\'intero schermo per copiare testo tra le app. Vengono riconosciute solo le acquisizioni che richiedi. Interrompi la sessione dal pulsante mobile o dalla notifica.</string>
 <string name="ocr_continue">Continua</string>

@@ -32,7 +32,7 @@
 <string name="ocr_import">อ่านจากรูปภาพ</string>
 <string name="ocr_capture_help">เริ่มการจับภาพ เปิดแอปอื่น แล้วแตะปุ่มลอยเพื่ออ่านข้อความ แตะคำเพื่อคัดลอก หรือเลือกพื้นที่ใหม่ กดปุ่มค้างไว้เพื่อหยุด Android จะบล็อกการจับภาพหน้าจอที่มีการป้องกัน</string>
 <string name="ocr_overlay_title">สิทธิ์ปุ่มลอย</string>
-<string name="ocr_overlay_explanation">อนุญาตให้ MP Manager แสดงทับแอปอื่นเพื่อใช้ปุ่มจับภาพ ปุ่มนี้จะปรากฏเฉพาะขณะที่มีการจับภาพทำงานอยู่เท่านั้น</string>
+<string name="ocr_overlay_explanation">อนุญาตให้ MPlite แสดงทับแอปอื่นเพื่อใช้ปุ่มจับภาพ ปุ่มนี้จะปรากฏเฉพาะขณะที่มีการจับภาพทำงานอยู่เท่านั้น</string>
 <string name="ocr_projection_title">สิทธิ์จับภาพหน้าจอ</string>
 <string name="ocr_projection_explanation">Android จะถามว่าต้องการแชร์หน้าจอใด เลือกทั้งหน้าจอเพื่อคัดลอกข้อความข้ามแอป มีเพียงการจับภาพที่คุณสั่งเท่านั้นที่ถูกนำมาจดจำ หยุดการทำงานได้จากปุ่มลอยหรือการแจ้งเตือน</string>
 <string name="ocr_continue">ดำเนินการต่อ</string>

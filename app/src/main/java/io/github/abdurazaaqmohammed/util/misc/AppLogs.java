@@ -28,7 +28,7 @@ public class AppLogs {
 
     public static File getLogsDir() {
         String base = UiPrefs.appPathDir(appContext,
-                new File(Environment.getExternalStorageDirectory(), "MP Manager").getPath());
+                new File(Environment.getExternalStorageDirectory(), "MPlite").getPath());
         File dir = new File(base, "logs");
         dir.mkdirs();
         return dir;
@@ -48,7 +48,7 @@ public class AppLogs {
 
             //File out = new File(getLogsDir(), "crash_" + System.currentTimeMillis() + ".txt");
             FileWriter fw = new FileWriter(out, false);
-            fw.write("MP Manager ");
+            fw.write("MPlite ");
             fw.write(getVersionName(context));
             fw.write("\nSDK ");
             fw.write(String.valueOf(Build.VERSION.SDK_INT));

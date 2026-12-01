@@ -32,7 +32,7 @@
 <string name="ocr_import">Bild einlesen</string>
 <string name="ocr_capture_help">Starte die Aufnahme, öffne eine andere App und tippe dann auf die schwebende Schaltfläche, um Text zu lesen. Tippe auf Wörter, um sie zu kopieren, oder wähle einen neuen Bereich. Langes Drücken der Schaltfläche stoppt die Aufnahme. Android blockiert die Aufnahme geschützter Bildschirme.</string>
 <string name="ocr_overlay_title">Berechtigung für schwebende Schaltfläche</string>
-<string name="ocr_overlay_explanation">Erlaube MP Manager, über andere Apps anzuzeigen, für die Aufnahme-Schaltfläche. Sie erscheint nur, während eine Aufnahmesitzung läuft.</string>
+<string name="ocr_overlay_explanation">Erlaube MPlite, über andere Apps anzuzeigen, für die Aufnahme-Schaltfläche. Sie erscheint nur, während eine Aufnahmesitzung läuft.</string>
 <string name="ocr_projection_title">Bildschirmaufnahme-Berechtigung</string>
 <string name="ocr_projection_explanation">Android fragt, welcher Bildschirm geteilt werden soll. Wähle den gesamten Bildschirm, um Text appübergreifend zu kopieren. Nur von dir angeforderte Aufnahmen werden erkannt. Beende die Sitzung über die schwebende Schaltfläche oder die Benachrichtigung.</string>
 <string name="ocr_continue">Fortfahren</string>

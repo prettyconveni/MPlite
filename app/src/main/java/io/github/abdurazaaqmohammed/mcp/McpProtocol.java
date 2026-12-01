@@ -16,7 +16,7 @@ import java.util.List;
  */
 public class McpProtocol implements McpHttpServer.JsonRpcHandler {
 
-    public static final String SERVER_NAME = "MP Manager";
+    public static final String SERVER_NAME = "MPlite";
     public static final String PROTOCOL_VERSION = "2024-11-05";
 
     private final McpToolRegistry registry;
@@ -102,7 +102,7 @@ public class McpProtocol implements McpHttpServer.JsonRpcHandler {
         serverInfo.addProperty("version", serverVersion);
         result.add("serverInfo", serverInfo);
         result.addProperty("instructions",
-                "MP Manager on-device file, ZIP and APK tools. Files: list/read/edit/search/upload/download"
+                "MPlite on-device file, ZIP and APK tools. Files: list/read/edit/search/upload/download"
                         + " via mp_file_*. Archives: mp_zip_*. APKs (specialty): open a session with mp_apk_open"
                         + " (path or installed package), analyze with mp_apk_info/manifest/list_classes/decompile_class,"
                         + " edit with mp_apk_write_entry/set_string, rebuild+sign with mp_apk_build."

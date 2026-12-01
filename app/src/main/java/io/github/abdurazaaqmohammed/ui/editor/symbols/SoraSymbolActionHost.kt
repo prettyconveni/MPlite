@@ -150,7 +150,7 @@ class SoraSymbolActionHost(
     override fun executeExtension(extensionId: String, payload: String?): Boolean {
         val id = extensionId.removePrefix("legacy.action.").toIntOrNull() ?: return false
         if (id !in 100..102 || (!editor.isEditable && id != 100)) return false
-        // MP Manager's V1 adds replacement/options fields to the upstream wire schema.
+        // MPlite's V1 adds replacement/options fields to the upstream wire schema.
         val data = payload?.let { runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull() }
         if (data?.get("mpManager")?.asBoolean == true) {
             fun text(key: String) = data.get(key)?.takeUnless { it.isJsonNull }?.asString

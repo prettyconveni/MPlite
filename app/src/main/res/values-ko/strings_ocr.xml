@@ -32,7 +32,7 @@
 <string name="ocr_import">이미지 읽기</string>
 <string name="ocr_capture_help">캡처를 시작하고 다른 앱을 연 다음, 플로팅 버튼을 탭하여 텍스트를 읽으세요. 단어를 탭하면 복사되고, 새 영역을 선택할 수도 있습니다. 버튼을 길게 누르면 중지됩니다. Android는 보호된 화면의 캡처를 차단합니다.</string>
 <string name="ocr_overlay_title">플로팅 버튼 권한</string>
-<string name="ocr_overlay_explanation">캡처 버튼을 사용하려면 MP Manager가 다른 앱 위에 표시되도록 허용하세요. 캡처 세션이 실행 중일 때만 나타납니다.</string>
+<string name="ocr_overlay_explanation">캡처 버튼을 사용하려면 MPlite가 다른 앱 위에 표시되도록 허용하세요. 캡처 세션이 실행 중일 때만 나타납니다.</string>
 <string name="ocr_projection_title">화면 캡처 권한</string>
 <string name="ocr_projection_explanation">Android가 공유할 화면을 묻습니다. 여러 앱에서 텍스트를 복사하려면 전체 화면을 선택하세요. 요청한 캡처만 인식됩니다. 플로팅 버튼이나 알림에서 세션을 중지할 수 있습니다.</string>
 <string name="ocr_continue">계속</string>

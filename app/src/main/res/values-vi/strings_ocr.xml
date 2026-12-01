@@ -32,7 +32,7 @@
 <string name="ocr_import">Đọc một hình ảnh</string>
 <string name="ocr_capture_help">Bắt đầu chụp, mở ứng dụng khác, rồi nhấn nút nổi để đọc văn bản. Nhấn vào từ để sao chép, hoặc chọn vùng mới. Nhấn giữ nút để dừng. Android chặn việc chụp các màn hình được bảo vệ.</string>
 <string name="ocr_overlay_title">Quyền hiển thị nút nổi</string>
-<string name="ocr_overlay_explanation">Cho phép MP Manager hiển thị trên các ứng dụng khác để dùng nút chụp. Nút này chỉ xuất hiện khi bạn đang có phiên chụp hoạt động.</string>
+<string name="ocr_overlay_explanation">Cho phép MPlite hiển thị trên các ứng dụng khác để dùng nút chụp. Nút này chỉ xuất hiện khi bạn đang có phiên chụp hoạt động.</string>
 <string name="ocr_projection_title">Quyền chụp màn hình</string>
 <string name="ocr_projection_explanation">Android sẽ hỏi muốn chia sẻ màn hình nào. Chọn toàn bộ màn hình để sao chép văn bản giữa các ứng dụng. Chỉ những lần chụp bạn yêu cầu mới được nhận dạng. Dừng phiên chụp từ nút nổi hoặc thông báo.</string>
 <string name="ocr_continue">Tiếp tục</string>

@@ -53,7 +53,7 @@ import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
 
 /**
- * Dedicated Web Preview Studio landing activity inside MP Manager's Tools ecosystem.
+ * Dedicated Web Preview Studio landing activity inside MPlite's Tools ecosystem.
  * Houses the Add Web Project import workflow, 4 independent Studio tool entries,
  * Recent Previews, and the searchable Web Preview Library.
  */

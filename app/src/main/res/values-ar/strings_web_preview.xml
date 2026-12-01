@@ -25,7 +25,7 @@
     <string name="wp_import_archive_desc">فحص محتويات ZIP واكتشاف المشاريع ومعاينتها بأمان</string>
 
     <string name="wp_import_folder_saf">منتقي مجلدات النظام (SAF)</string>
-    <string name="wp_import_folder_local">متصفح مجلدات MP Manager</string>
+    <string name="wp_import_folder_local">متصفح مجلدات MPlite</string>
 
     <string name="wp_recent_previews">المعاينات الأخيرة</string>
     <string name="wp_library_title">مكتبة معاينة الويب</string>

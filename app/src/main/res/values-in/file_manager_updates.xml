@@ -20,7 +20,7 @@
 <string name="shortcut_mode_launcher">Peluncur</string>
 <string name="shortcut_mode_app_icon">Ikon aplikasi</string>
 <string name="shortcut_launcher_description">Buat pintasan terpisah di layar utama peluncur Anda.</string>
-<string name="shortcut_app_icon_description">Tekan lama ikon MP Manager di peluncur untuk melihat pintasan ini (Android 7.1+).</string>
+<string name="shortcut_app_icon_description">Tekan lama ikon MPlite di peluncur untuk melihat pintasan ini (Android 7.1+).</string>
 <string name="shortcut_choose_icon">Pilih ikon tipe berkas</string>
 <string name="shortcut_choose_image">Pilih gambar</string>
 <string name="shortcut_icon_color">Warna ikon</string>
@@ -30,7 +30,7 @@
 <string name="shortcut_name_required">Masukkan nama pintasan</string>
 <string name="shortcut_limit_reached">Batas pintasan peluncur telah tercapai, atau pintasan sedang dibatasi sementara oleh sistem. Pintasan yang sudah ada tidak dihapus.</string>
 <string name="shortcut_app_icon_added">Ditambahkan ke pintasan ikon aplikasi</string>
-<string name="shortcut_image_file_picker">Pemilih berkas MP Manager</string>
+<string name="shortcut_image_file_picker">Pemilih berkas MPlite</string>
 <string name="shortcut_image_system_picker">Pemilih gambar sistem</string>
 <string name="shortcut_image_failed">Tidak dapat memuat gambar ini</string>
 <string name="shortcut_icon_apk">APK</string>

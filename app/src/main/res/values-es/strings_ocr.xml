@@ -31,7 +31,7 @@
     <string name="ocr_import">Leer una imagen</string>
     <string name="ocr_capture_help">Inicia la captura, abre otra app y toca el botón flotante para leer el texto. Toca las palabras para copiarlas o elige una nueva zona. Mantén pulsado el botón para detener la captura. Android bloquea la captura de pantallas protegidas.</string>
     <string name="ocr_overlay_title">Permiso del botón flotante</string>
-    <string name="ocr_overlay_explanation">Permite que MP Manager se muestre sobre otras apps para el botón de captura. Solo aparece mientras haya una sesión de captura en curso.</string>
+    <string name="ocr_overlay_explanation">Permite que MPlite se muestre sobre otras apps para el botón de captura. Solo aparece mientras haya una sesión de captura en curso.</string>
     <string name="ocr_projection_title">Permiso de captura de pantalla</string>
     <string name="ocr_projection_explanation">Android te preguntará qué pantalla quieres compartir. Elige la pantalla completa para copiar texto de cualquier app. Solo se reconocen las capturas que solicites. Detén la sesión desde el botón flotante o la notificación.</string>
     <string name="ocr_continue">Continuar</string>

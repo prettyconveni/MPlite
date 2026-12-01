@@ -28,7 +28,7 @@ import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
  * Owns the logcat capture so it can outlive {@link LogcatActivity}: while
- * this foreground service runs, MP Manager's own log lines keep being
+ * this foreground service runs, MPlite's own log lines keep being
  * captured even when no activity is on screen (its own uid only, unless
  * Root/Shizuku is active). The activity is just a view over
  * {@link #BUFFER}; the buffer and the reader are confined to the main

@@ -20,7 +20,7 @@
 <string name="shortcut_mode_launcher">Лаунчер</string>
 <string name="shortcut_mode_app_icon">Значок приложения</string>
 <string name="shortcut_launcher_description">Создать отдельный ярлык на главном экране лаунчера.</string>
-<string name="shortcut_app_icon_description">Удерживайте значок MP Manager в лаунчере, чтобы увидеть этот ярлык (Android 7.1+).</string>
+<string name="shortcut_app_icon_description">Удерживайте значок MPlite в лаунчере, чтобы увидеть этот ярлык (Android 7.1+).</string>
 <string name="shortcut_choose_icon">Выбрать значок типа файла</string>
 <string name="shortcut_choose_image">Выбрать изображение</string>
 <string name="shortcut_icon_color">Цвет значка</string>
@@ -30,7 +30,7 @@
 <string name="shortcut_name_required">Введите название ярлыка</string>
 <string name="shortcut_limit_reached">Достигнут лимит ярлыков лаунчера или ярлыки временно ограничены. Существующие ярлыки не удалены.</string>
 <string name="shortcut_app_icon_added">Добавлено в ярлыки значка приложения</string>
-<string name="shortcut_image_file_picker">Выбор файла MP Manager</string>
+<string name="shortcut_image_file_picker">Выбор файла MPlite</string>
 <string name="shortcut_image_system_picker">Системный выбор изображений</string>
 <string name="shortcut_image_failed">Не удалось загрузить это изображение</string>
 <string name="shortcut_icon_apk">APK</string>

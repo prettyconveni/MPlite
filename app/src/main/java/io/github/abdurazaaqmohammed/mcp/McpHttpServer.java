@@ -170,7 +170,7 @@ public class McpHttpServer {
                 serveLegacyMessage(socket, request);
             } else if (lowerPath.equals("/") || lowerPath.isEmpty()) {
                 writeSimple(socket, 200, "text/plain",
-                        "MP Manager MCP Server. Streamable HTTP: POST /mcp (or legacy SSE: GET /sse)");
+                        "MPlite MCP Server. Streamable HTTP: POST /mcp (or legacy SSE: GET /sse)");
             } else {
                 writeSimple(socket, 404, "text/plain", "Not found");
             }

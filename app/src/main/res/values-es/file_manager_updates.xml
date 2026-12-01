@@ -20,7 +20,7 @@
     <string name="shortcut_mode_launcher">Lanzador</string>
     <string name="shortcut_mode_app_icon">Icono de la app</string>
     <string name="shortcut_launcher_description">Crea un acceso directo independiente en la pantalla de inicio del lanzador.</string>
-    <string name="shortcut_app_icon_description">Mantén pulsado el icono de MP Manager en el lanzador para ver este acceso directo (Android 7.1+).</string>
+    <string name="shortcut_app_icon_description">Mantén pulsado el icono de MPlite en el lanzador para ver este acceso directo (Android 7.1+).</string>
     <string name="shortcut_choose_icon">Elegir icono de tipo de archivo</string>
     <string name="shortcut_choose_image">Elegir imagen</string>
     <string name="shortcut_icon_color">Color del icono</string>
@@ -30,7 +30,7 @@
     <string name="shortcut_name_required">Introduce un nombre para el acceso directo</string>
     <string name="shortcut_limit_reached">Se ha alcanzado el límite de accesos directos del lanzador o se han limitado temporalmente. No se ha eliminado ningún acceso directo existente.</string>
     <string name="shortcut_app_icon_added">Añadido a los accesos directos del icono de la app</string>
-    <string name="shortcut_image_file_picker">Selector de archivos de MP Manager</string>
+    <string name="shortcut_image_file_picker">Selector de archivos de MPlite</string>
     <string name="shortcut_image_system_picker">Selector de imágenes del sistema</string>
     <string name="shortcut_image_failed">No se pudo cargar esta imagen</string>
     <string name="shortcut_icon_apk">APK</string>

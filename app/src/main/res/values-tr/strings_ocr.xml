@@ -32,7 +32,7 @@
 <string name="ocr_import">Bir görsel oku</string>
 <string name="ocr_capture_help">Yakalamayı başlatın, başka bir uygulama açın, ardından metni okumak için yüzen düğmeye dokunun. Sözcükleri kopyalamak için üzerlerine dokunun veya yeni bir bölge seçin. Durdurmak için düğmeye uzun basın. Android, korumalı ekranların yakalanmasını engeller.</string>
 <string name="ocr_overlay_title">Yüzen düğme izni</string>
-<string name="ocr_overlay_explanation">Yakalama düğmesi için MP Manager\'ın diğer uygulamaların üzerinde gösterilmesine izin verin. Düğme yalnızca bir yakalama oturumu çalışırken görünür.</string>
+<string name="ocr_overlay_explanation">Yakalama düğmesi için MPlite\'ın diğer uygulamaların üzerinde gösterilmesine izin verin. Düğme yalnızca bir yakalama oturumu çalışırken görünür.</string>
 <string name="ocr_projection_title">Ekran yakalama izni</string>
 <string name="ocr_projection_explanation">Android hangi ekranın paylaşılacağını soracaktır. Uygulamalar arasında metin kopyalamak için tüm ekranı seçin. Yalnızca sizin istediğiniz yakalamalar tanınır. Oturumu yüzen düğmeden veya bildirimden durdurabilirsiniz.</string>
 <string name="ocr_continue">Devam et</string>

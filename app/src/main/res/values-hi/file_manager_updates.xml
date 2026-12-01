@@ -20,7 +20,7 @@
 <string name="shortcut_mode_launcher">लॉन्चर</string>
 <string name="shortcut_mode_app_icon">ऐप आइकॉन</string>
 <string name="shortcut_launcher_description">लॉन्चर की होम स्क्रीन पर एक अलग शॉर्टकट बनाएँ।</string>
-<string name="shortcut_app_icon_description">यह शॉर्टकट देखने के लिए लॉन्चर में MP Manager आइकॉन को दबाकर रखें (Android 7.1+)।</string>
+<string name="shortcut_app_icon_description">यह शॉर्टकट देखने के लिए लॉन्चर में MPlite आइकॉन को दबाकर रखें (Android 7.1+)।</string>
 <string name="shortcut_choose_icon">फ़ाइल-टाइप आइकॉन चुनें</string>
 <string name="shortcut_choose_image">इमेज चुनें</string>
 <string name="shortcut_icon_color">आइकॉन रंग</string>
@@ -30,7 +30,7 @@
 <string name="shortcut_name_required">शॉर्टकट नाम दर्ज करें</string>
 <string name="shortcut_limit_reached">लॉन्चर शॉर्टकट सीमा पूरी हो गई, या शॉर्टकट अस्थायी रूप से सीमित हैं। मौजूदा शॉर्टकट नहीं हटाए गए।</string>
 <string name="shortcut_app_icon_added">ऐप आइकॉन शॉर्टकट में जोड़ा गया</string>
-<string name="shortcut_image_file_picker">MP Manager फ़ाइल पिकर</string>
+<string name="shortcut_image_file_picker">MPlite फ़ाइल पिकर</string>
 <string name="shortcut_image_system_picker">सिस्टम इमेज पिकर</string>
 <string name="shortcut_image_failed">यह इमेज लोड नहीं हो सकी</string>
 <string name="shortcut_icon_apk">APK</string>

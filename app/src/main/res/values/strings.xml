@@ -1218,9 +1218,9 @@ Strings are sent to the external service you configured.</string>
     <string name="plugin_events_enable">Allow automatic events</string>
     <string name="plugin_events_disable">Disable automatic events</string>
     <string name="plugin_events_trust_first">Trust this plugin before allowing automatic events.</string>
-    <string name="plugin_events_consent">Allow %1$s to receive these events while you use MP Manager?\n\n%2$s\n\nEvents contain the active palette and, for file.opened, the file display name and MIME type. They do not include file contents, file paths, editor text, or file access grants. This is separate from permission to run an action you click.</string>
+    <string name="plugin_events_consent">Allow %1$s to receive these events while you use MPlite?\n\n%2$s\n\nEvents contain the active palette and, for file.opened, the file display name and MIME type. They do not include file contents, file paths, editor text, or file access grants. This is separate from permission to run an action you click.</string>
     <string name="plugin_apply_theme">Apply plugin theme?</string>
-    <string name="plugin_apply_theme_message">%1$s requests its installed theme “%2$s”. MP Manager will import validated appearance data only. No plugin code will run in MP Manager.</string>
+    <string name="plugin_apply_theme_message">%1$s requests its installed theme “%2$s”. MPlite will import validated appearance data only. No plugin code will run in MPlite.</string>
     <string name="plugin_apply_theme_failed">Could not apply the requested plugin theme.</string>
     <string name="tool_default_title">Tool</string>
     <string name="tool_no_view">The tool opened but did not return a view.</string>
@@ -1942,7 +1942,7 @@ Strings are sent to the external service you configured.</string>
     <string name="check_for_updates">Check for updates</string>
     <string name="failed_to_check_for_update">Failed to check for update</string>
     <string name="plugin_info">Plugin Info</string>
-    <string name="plugin_infos">Plugins are separate Android apps. MP Manager shows their native actions and opens their screens only after you confirm the signing certificate. Disabling a plugin removes its actions without uninstalling it.\n\nPlugins can contribute to the sidebar, settings, toolbar, file menu, ELF options, editor, and APK dialog. File access uses scoped content URIs, not host permissions. Automatic app, file-open, and theme events require separate consent and never include file contents or paths.\n\nTo make one, start with samples/plugin-template and the small plugin-sdk. The template builds in its own directory or repository. Follow docs/THIRD_PARTY_PLUGINS.md, build an APK, and share its signing fingerprint. Theme v1/v2 packs publish validated appearance data; third-party code never loads into MP Manager.</string>
+    <string name="plugin_infos">Plugins are separate Android apps. MPlite shows their native actions and opens their screens only after you confirm the signing certificate. Disabling a plugin removes its actions without uninstalling it.\n\nPlugins can contribute to the sidebar, settings, toolbar, file menu, ELF options, editor, and APK dialog. File access uses scoped content URIs, not host permissions. Automatic app, file-open, and theme events require separate consent and never include file contents or paths.\n\nTo make one, start with samples/plugin-template and the small plugin-sdk. The template builds in its own directory or repository. Follow docs/THIRD_PARTY_PLUGINS.md, build an APK, and share its signing fingerprint. Theme v1/v2 packs publish validated appearance data; third-party code never loads into MPlite.</string>
     <string name="installer">Installer</string>
     <string name="install_initiator">Install initiator</string>
     <string name="install_origin">Install origin</string>

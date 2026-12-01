@@ -32,14 +32,14 @@ import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 
 /**
- * MP Manager as a {@link DocumentsProvider}.
+ * MPlite as a {@link DocumentsProvider}.
  *
- * <p>The provider backs the content URIs returned by MP Manager's picker.
+ * <p>The provider backs the content URIs returned by MPlite's picker.
  * Available privileged storage is also advertised in DocumentsUI, whose
  * roots are shared between OPEN_DOCUMENT and GET_CONTENT.</p>
  *
  * <p>Unlike the providers that patchers inject into other apps, this one runs
- * in MP Manager's own process, so it can use the elevated backends the rest of
+ * in MPlite's own process, so it can use the elevated backends the rest of
  * the app uses: root (when root file operations are enabled) and Shizuku. That
  * is what makes {@code /storage/emulated/0/Android/data}, which a normal app
  * cannot even list, browsable from another app through this provider.</p>

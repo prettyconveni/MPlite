@@ -20,7 +20,7 @@
 <string name="shortcut_mode_launcher">Launcher</string>
 <string name="shortcut_mode_app_icon">ไอคอนแอป</string>
 <string name="shortcut_launcher_description">สร้างทางลัดแยกต่างหากบนหน้าจอหลักของ Launcher ของคุณ</string>
-<string name="shortcut_app_icon_description">กดไอคอน MP Manager ค้างไว้ใน Launcher เพื่อดูทางลัดนี้ (Android 7.1+)</string>
+<string name="shortcut_app_icon_description">กดไอคอน MPlite ค้างไว้ใน Launcher เพื่อดูทางลัดนี้ (Android 7.1+)</string>
 <string name="shortcut_choose_icon">เลือกไอคอนตามประเภทไฟล์</string>
 <string name="shortcut_choose_image">เลือกรูปภาพ</string>
 <string name="shortcut_icon_color">สีไอคอน</string>
@@ -30,7 +30,7 @@
 <string name="shortcut_name_required">ป้อนชื่อทางลัด</string>
 <string name="shortcut_limit_reached">ถึงขีดจำกัดจำนวนทางลัดของ Launcher แล้ว หรือระบบจำกัดการสร้างทางลัดชั่วคราว ทางลัดที่มีอยู่ไม่ได้ถูกลบออก</string>
 <string name="shortcut_app_icon_added">เพิ่มไปยังทางลัดของไอคอนแอปแล้ว</string>
-<string name="shortcut_image_file_picker">ตัวเลือกไฟล์ MP Manager</string>
+<string name="shortcut_image_file_picker">ตัวเลือกไฟล์ MPlite</string>
 <string name="shortcut_image_system_picker">ตัวเลือกรูปภาพของระบบ</string>
 <string name="shortcut_image_failed">โหลดรูปภาพนี้ไม่สำเร็จ</string>
 <string name="shortcut_icon_apk">APK</string>

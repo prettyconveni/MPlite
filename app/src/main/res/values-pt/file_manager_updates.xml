@@ -20,7 +20,7 @@
 <string name="shortcut_mode_launcher">Launcher</string>
 <string name="shortcut_mode_app_icon">Ícone da aplicação</string>
 <string name="shortcut_launcher_description">Crie um atalho separado no ecrã inicial do seu launcher.</string>
-<string name="shortcut_app_icon_description">Prima sem soltar o ícone do MP Manager no launcher para ver este atalho (Android 7.1+).</string>
+<string name="shortcut_app_icon_description">Prima sem soltar o ícone do MPlite no launcher para ver este atalho (Android 7.1+).</string>
 <string name="shortcut_choose_icon">Escolher ícone de tipo de ficheiro</string>
 <string name="shortcut_choose_image">Escolher imagem</string>
 <string name="shortcut_icon_color">Cor do ícone</string>
@@ -30,7 +30,7 @@
 <string name="shortcut_name_required">Introduza um nome de atalho</string>
 <string name="shortcut_limit_reached">O limite de atalhos do launcher foi atingido ou os atalhos estão temporariamente limitados. Os atalhos existentes não foram removidos.</string>
 <string name="shortcut_app_icon_added">Adicionado aos atalhos do ícone da aplicação</string>
-<string name="shortcut_image_file_picker">Seletor de ficheiros do MP Manager</string>
+<string name="shortcut_image_file_picker">Seletor de ficheiros do MPlite</string>
 <string name="shortcut_image_system_picker">Seletor de imagens do sistema</string>
 <string name="shortcut_image_failed">Não foi possível carregar esta imagem</string>
 <string name="shortcut_icon_apk">APK</string>

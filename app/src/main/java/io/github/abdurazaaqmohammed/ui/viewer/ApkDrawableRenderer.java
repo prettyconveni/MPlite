@@ -50,7 +50,7 @@ import java.util.Set;
  * compiled binary XML. Feeding it a text pull parser always throws a
  * ClassCastException, and decoding binary AXML to text first loses all
  * {@code @color}/{@code @dimen}/{@code ?attr} references (they would resolve
- * against MP Manager, not the APK). The existing thumbnail code did exactly
+ * against MPlite, not the APK). The existing thumbnail code did exactly
  * that and silently fell back to a generic icon for virtually every real APK
  * drawable.</p>
  *

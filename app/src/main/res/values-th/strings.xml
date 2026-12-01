@@ -1503,7 +1503,7 @@ androidx/
     <string name="rec_capturing_sub">แตะตัวบันทึกเพื่อหยุด</string>
     <string name="locate_failed">ระบุตำแหน่งไฟล์นี้ไม่ได้</string>
     <string name="locate_resolving">กำลังระบุไฟล์…</string>
-    <string name="shared_entry_title">MP Manager</string>
+    <string name="shared_entry_title">MPlite</string>
     <string name="shared_entry_subtitle">เลือกว่าจะทำอะไรกับไฟล์นี้</string>
     <string name="shared_entry_file_icon">ไอคอนไฟล์</string>
     <string name="shared_entry_unknown">ไฟล์ที่แชร์</string>
@@ -1578,7 +1578,7 @@ androidx/
 
 วิธีสร้าง: คัดลอกโมดูล samples/plugin-sample ประกาศ hook ที่ใช้ใน manifest และทำตาม contract string ใน PluginContracts จากนั้น build APK โฮสต์ไว้ที่ใดก็ได้ และแชร์ลายนิ้วมือกับผู้ใช้</string>
     <string name="installer">ตัวติดตั้ง</string>
-    <string name="ai_warning">คำเตือน: คำตอบที่ AI สร้างให้เพื่อข้อมูลเท่านั้น อาจไม่ถูกต้อง ไม่ครบ ล้าสมัย หรือไม่ปลอดภัย คุณรับผิดชอบตรวจสอบ ยืนยัน และใช้เอาต์พุต AI แต่เพียงผู้เดียว ในขอบเขตสูงสุดที่กฎหมายอนุญาต นักพัฒนา MP Manager ไม่รับผิดชอบความสูญเสีย ความเสียหาย หรือผลใดๆ จากการใช้ฟีเจอร์ AI นี้ การใช้ API อยู่ภายใต้ข้อกำหนดบริการ Gemini ของ Google และคุณรับผิดชอบค่าใช้จ่ายใดๆ ผ่าน API key ของคุณ</string>
+    <string name="ai_warning">คำเตือน: คำตอบที่ AI สร้างให้เพื่อข้อมูลเท่านั้น อาจไม่ถูกต้อง ไม่ครบ ล้าสมัย หรือไม่ปลอดภัย คุณรับผิดชอบตรวจสอบ ยืนยัน และใช้เอาต์พุต AI แต่เพียงผู้เดียว ในขอบเขตสูงสุดที่กฎหมายอนุญาต นักพัฒนา MPlite ไม่รับผิดชอบความสูญเสีย ความเสียหาย หรือผลใดๆ จากการใช้ฟีเจอร์ AI นี้ การใช้ API อยู่ภายใต้ข้อกำหนดบริการ Gemini ของ Google และคุณรับผิดชอบค่าใช้จ่ายใดๆ ผ่าน API key ของคุณ</string>
     <string name="agree">ยอมรับ</string>
     <string name="ai_usage_disclaimer">ข้อปฏิเสธการใช้ AI</string>
     <string name="edpref_display">ตั้งค่าการแสดงผล</string>
@@ -1627,7 +1627,7 @@ androidx/
     <string name="mtime_failed">อัปเดตเวลาแก้ไขล่าสุดไม่สำเร็จ</string>
     <string name="shizuku_silent_install">ติดตั้งเงียบด้วย Shizuku</string>
     <string name="installer_source">แหล่งตัวติดตั้ง (การระบุที่มาติดตั้ง)</string>
-    <string name="installer_source_self">ตัวเอง (MP Manager)</string>
+    <string name="installer_source_self">ตัวเอง (MPlite)</string>
     <string name="installer_source_play">Google Play Store (ปลอม ต้องใช้ root/Shizuku)</string>
     <string name="installer_source_shell">Shell (ต้องใช้ root/Shizuku สำหรับ HyperOS/MIUI)</string>
     <string name="installer_source_custom">แพ็กเกจกำหนดเอง…</string>
@@ -1904,7 +1904,7 @@ androidx/
 <string name="deep_optimize_safe_mode">โหมดปลอดภัย (เมื่อแอปค้นหาทรัพยากรด้วยชื่อ จะเก็บรายการที่ตรงกับข้อความใดก็ได้)</string>
     <string name="out_of_memory_operation">หน่วยความจำว่างไม่เพียงพอสำหรับการดำเนินการนี้ ลองใช้ไฟล์ที่เล็กลง หรือปิดแอปอื่นแล้วลองอีกครั้ง</string>
 <string name="upgrade">อัปเกรด</string>
-    <string name="storage_provider_label">MP Manager</string>
+    <string name="storage_provider_label">MPlite</string>
 <string name="storage_provider_internal">พื้นที่จัดเก็บภายใน</string>
 <string name="storage_provider_appdata">ข้อมูล Android (root/Shizuku)</string>
 <string name="storage_provider_root">ระบบไฟล์ root</string>
@@ -1942,7 +1942,7 @@ androidx/
 <string name="logcat_stop">หยุด</string>
 <string name="logcat_settings">การตั้งค่า</string>
 <string name="logcat_keep_running">บันทึก log ต่อในเบื้องหลัง (แสดงการแจ้งเตือน)</string>
-<string name="logcat_auto_start">เริ่มบันทึก log เมื่อเปิด MP Manager</string>
+<string name="logcat_auto_start">เริ่มบันทึก log เมื่อเปิด MPlite</string>
 <string name="logcat_add_shortcut">เพิ่มไปยังหน้าจอหลัก</string>
 <string name="logcat_shortcut_old_android">ทางลัดต้องใช้ Android 8.0 ขึ้นไป</string>
 <string name="logcat_shortcut_unsupported">Launcher ไม่อนุญาตให้สร้างทางลัด</string>
@@ -2264,7 +2264,7 @@ androidx/
     <string name="install_backup_failed">ไม่สามารถสำรองข้อมูลของแอปนี้ได้ จึงไม่ได้ถอนการติดตั้ง\n\nเหตุผล: %1$s</string>
     <string name="install_restore_failed">ติดตั้งแอปแล้ว แต่กู้คืนข้อมูลไม่สำเร็จ\n\nเหตุผล: %1$s</string>
     <string name="install_enable_root_mode_title">เปิดใช้งานโหมด Root?</string>
-    <string name="install_enable_root_mode_msg">ตรวจพบการเข้าถึง root บนอุปกรณ์นี้ แต่โหมด Root ยังไม่ได้เปิดใช้งานใน MP Manager การสำรองและกู้คืนข้อมูลแอปต้องเปิดใช้งานโหมด Root ก่อน ต้องการเปิดใช้งานโหมด Root ตอนนี้และดำเนินการต่อหรือไม่?</string>
+    <string name="install_enable_root_mode_msg">ตรวจพบการเข้าถึง root บนอุปกรณ์นี้ แต่โหมด Root ยังไม่ได้เปิดใช้งานใน MPlite การสำรองและกู้คืนข้อมูลแอปต้องเปิดใช้งานโหมด Root ก่อน ต้องการเปิดใช้งานโหมด Root ตอนนี้และดำเนินการต่อหรือไม่?</string>
     <string name="minimize">ย่อ</string>
     <string name="minimized_processes">กระบวนการที่ย่อแล้ว</string>
     <string name="minimized_close_all">ปิดทั้งหมด</string>

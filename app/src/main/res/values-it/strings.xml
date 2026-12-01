@@ -419,7 +419,7 @@
 <string name="warning_dangerous_directory">Avviso: cartella pericolosa</string>
 <string name="warn_delete_s">Stai per eliminare file in una cartella di sistema sensibile. Questo può compromettere le app o causare instabilità del sistema.\n\nConfermi davvero?</string>
 <string name="no_apk_files_found">Nessun file APK trovato nell\'archivio</string>
-<string name="termux_perm"><![CDATA[Nota: devi concedere l\'autorizzazione a MP Manager per poter inviare comandi a Termux\n(Autorizzazioni > Autorizzazioni aggiuntive > Esegui comandi nell\'ambiente Termux)]]></string>
+<string name="termux_perm"><![CDATA[Nota: devi concedere l\'autorizzazione a MPlite per poter inviare comandi a Termux\n(Autorizzazioni > Autorizzazioni aggiuntive > Esegui comandi nell\'ambiente Termux)]]></string>
 <string name="editor_settings">Impostazioni editor</string>
 <string name="icon_changed">Icona modificata</string>
 <string name="icon_not_found">Impossibile trovare la risorsa icona del launcher in questo APK</string>
@@ -689,7 +689,7 @@
 <string name="root_install">Installazione con root</string>
 <string name="shizuku_silent_install">Installazione silenziosa con Shizuku</string>
 <string name="installer_source">Pacchetto installatore (attribuzione installazione)</string>
-<string name="installer_source_self">Stessa app (MP Manager)</string>
+<string name="installer_source_self">Stessa app (MPlite)</string>
 <string name="installer_source_initiator">App che ha condiviso questo file</string>
 <string name="installer_source_play">Google Play Store (spoof, richiede root/Shizuku)</string>
 <string name="installer_source_shell">Shell (richiede root/Shizuku, per HyperOS/MIUI)</string>
@@ -718,7 +718,7 @@
 <string name="install_backup_failed">Impossibile eseguire il backup dei dati di questa app, quindi non è stata disinstallata.\n\nMotivo: %1$s</string>
 <string name="install_restore_failed">L\'app è stata installata, ma il ripristino dei suoi dati non è riuscito.\n\nMotivo: %1$s</string>
 <string name="install_enable_root_mode_title">Attivare la modalità root?</string>
-<string name="install_enable_root_mode_msg">L\'accesso root è stato rilevato su questo dispositivo, ma la modalità root non è attualmente attiva in MP Manager. Il backup e il ripristino dei dati delle app richiedono che la modalità root sia attiva. Attivarla ora e procedere?</string>
+<string name="install_enable_root_mode_msg">L\'accesso root è stato rilevato su questo dispositivo, ma la modalità root non è attualmente attiva in MPlite. Il backup e il ripristino dei dati delle app richiedono che la modalità root sia attiva. Attivarla ora e procedere?</string>
 <string name="install_uninstall_note_root">“Disinstalla e installa” rimuove l\'app esistente e installa questa. I suoi dati vengono prima copiati e poi ripristinati.</string>
 <string name="install_uninstall_note_no_data">“Disinstalla e installa” rimuove l\'app esistente e installa questa. I suoi dati non possono essere letti senza root, quindi andranno persi.</string>
 <string name="install_dont_show_again">Non mostrare più</string>
@@ -836,7 +836,7 @@
 <string name="dhizuku_granted">Autorizzazione Dhizuku concessa</string>
 <string name="dhizuku_denied">Autorizzazione Dhizuku negata</string>
 <string name="shizuku_file_operations">Operazioni su file con Shizuku (Android/data, obb, media)</string>
-<string name="storage_provider_label">MP Manager</string>
+<string name="storage_provider_label">MPlite</string>
 <string name="storage_provider_internal">Archiviazione interna</string>
 <string name="storage_provider_appdata">Dati Android (root/Shizuku)</string>
 <string name="storage_provider_root">Filesystem root</string>
@@ -1039,7 +1039,7 @@
 <string name="logcat_stop">Arresta</string>
 <string name="logcat_settings">Impostazioni</string>
 <string name="logcat_keep_running">Continua l\'acquisizione in background (notifica mostrata)</string>
-<string name="logcat_auto_start">Avvia l\'acquisizione all\'apertura di MP Manager</string>
+<string name="logcat_auto_start">Avvia l\'acquisizione all\'apertura di MPlite</string>
 <string name="logcat_add_shortcut">Aggiungi alla schermata Home</string>
 <string name="logcat_shortcut_old_android">I collegamenti richiedono Android 8.0 o successivo</string>
 <string name="logcat_shortcut_unsupported">Il launcher non consente i collegamenti</string>
@@ -1190,7 +1190,7 @@ Le stringhe vengono inviate al servizio esterno che hai configurato.</string>
 <string name="rec_capturing_sub">Tocca la registrazione per interrompere</string>
 <string name="locate_failed">Impossibile localizzare questo file</string>
 <string name="locate_resolving">Risoluzione del file…</string>
-<string name="shared_entry_title">MP Manager</string>
+<string name="shared_entry_title">MPlite</string>
 <string name="shared_entry_subtitle">Scegli cosa fare con questo file</string>
 <string name="shared_entry_file_icon">Icona file</string>
 <string name="shared_entry_unknown">File condiviso</string>
@@ -1239,8 +1239,8 @@ Le stringhe vengono inviate al servizio esterno che hai configurato.</string>
 <string name="storage_roundtrip_done">Verifica completata</string>
 <string name="storage_nothing_selected">Nessuna selezione: tocca prima Carica</string>
 <string name="storage_enable_autoclear">Attiva servizio di pulizia automatica</string>
-<string name="storage_autoclear_need">La pulizia automatica richiede il servizio di accessibilità MP Manager Cache Cleaner. Attivalo nelle impostazioni di sistema, poi riavvia.</string>
-<string name="storage_autoclear_need_elevated">La pulizia automatica richiede il servizio di accessibilità MP Manager Cache Cleaner. Root/Shizuku trovato: può essere attivato automaticamente.</string>
+<string name="storage_autoclear_need">La pulizia automatica richiede il servizio di accessibilità MPlite Cache Cleaner. Attivalo nelle impostazioni di sistema, poi riavvia.</string>
+<string name="storage_autoclear_need_elevated">La pulizia automatica richiede il servizio di accessibilità MPlite Cache Cleaner. Root/Shizuku trovato: può essere attivato automaticamente.</string>
 <string name="storage_enable_auto">Attiva automaticamente</string>
 <string name="storage_open_settings">Apri impostazioni</string>
 <string name="storage_service_enabled_again">Servizio attivato: tocca di nuovo la pulizia automatica</string>
@@ -1366,7 +1366,7 @@ Le stringhe vengono inviate al servizio esterno che hai configurato.</string>
 <string name="wifi_save_failed">Salvataggio non riuscito</string>
 <string name="wifi_qr_failed">QR non riuscito</string>
 <string name="wifi_nothing_to_export">Niente da esportare</string>
-<string name="wifi_exported">Esportato in Download/MP Manager</string>
+<string name="wifi_exported">Esportato in Download/MPlite</string>
 <string name="wifi_export_failed">Esportazione non riuscita</string>
 <string name="wifi_networks_n">%1$d reti</string>
 <string name="wifi_root_needed_passwords">Richiede root per le password salvate</string>
@@ -1512,7 +1512,7 @@ Le stringhe vengono inviate al servizio esterno che hai configurato.</string>
 <string name="toggle_hex_keypad">Attiva/disattiva tastiera hex</string>
 <string name="height_15_90">Altezza %% (15–90)</string>
 <string name="toast_message">Messaggio toast</string>
-<string name="def_msg">Ciao da MP Manager</string>
+<string name="def_msg">Ciao da MPlite</string>
 <string name="duration">Durata</string>
 <string name="position">Posizione</string>
 <string name="def">Predefinito</string>
@@ -1849,7 +1849,7 @@ Le stringhe vengono inviate al servizio esterno che hai configurato.</string>
 <string name="dex_export_jar">Jar (sorgenti Java)</string>
 <string name="dex_export_choose_folder">Seleziona cartella di esportazione</string>
 <string name="dex_export_none">Nessuna classe selezionata</string>
-<string name="ai_warning">Avviso: le risposte generate dall\'IA sono fornite esclusivamente a scopo informativo e possono essere imprecise, incomplete, obsolete o insicure. Sei l\'unico responsabile della revisione, della verifica e dell\'uso di qualsiasi output dell\'IA. Nella misura massima consentita dalla legge, lo sviluppatore di MP Manager non è responsabile per eventuali perdite, danni o conseguenze derivanti dall\'uso di questa funzione IA o dall\'affidamento sui suoi output. L\'uso dell\'API è soggetto ai termini di servizio di Google Gemini e sei tu a rispondere di eventuali costi sostenuti con la tua chiave API.</string>
+<string name="ai_warning">Avviso: le risposte generate dall\'IA sono fornite esclusivamente a scopo informativo e possono essere imprecise, incomplete, obsolete o insicure. Sei l\'unico responsabile della revisione, della verifica e dell\'uso di qualsiasi output dell\'IA. Nella misura massima consentita dalla legge, lo sviluppatore di MPlite non è responsabile per eventuali perdite, danni o conseguenze derivanti dall\'uso di questa funzione IA o dall\'affidamento sui suoi output. L\'uso dell\'API è soggetto ai termini di servizio di Google Gemini e sei tu a rispondere di eventuali costi sostenuti con la tua chiave API.</string>
 <string name="agree">Accetto</string>
 <string name="ai_usage_disclaimer">Avviso sull\'uso dell\'IA</string>
 <string name="edpref_display">Impostazioni visualizzazione</string>
