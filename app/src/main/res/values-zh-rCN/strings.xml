@@ -2725,14 +2725,14 @@ Layout Inspector
     <string name="network_discovery_finished">SMB 扫描完成。请选择结果或手动输入服务器。仅当 WebDAV 服务器广播其服务时才会显示。</string>
     <string name="webdav_client">WebDAV</string>
     <string name="network_connection_name">连接名称（可选）</string>
-    <string name="network_webdav_address">https://server/dav/collection/</string>
+    <string name="network_webdav_address">http://192.168.1.10:5244/dav/</string>
     <string name="network_smb_address">smb://server/share</string>
     <string name="network_username">用户名（匿名请留空）</string>
     <string name="network_password">密码</string>
     <string name="network_domain">域 / 工作组（可选）</string>
     <string name="network_remember">保存连接（在本设备上加密存储）</string>
     <string name="network_saved_connections">已保存的连接</string>
-    <string name="network_webdav_help">请使用完整的 WebDAV 集合 URL。建议使用 HTTPS；HTTP 会以明文发送凭据。文件以本地副本方式打开。要保存对服务器的修改，请显式复制回去。</string>
+    <string name="network_webdav_help">填写完整的 WebDAV 集合地址（含集合路径）。AList/OpenList 需在站点地址后加 /dav，例如 http://192.168.1.10:5244/dav，并确认账号已开启 WebDAV 权限；开了两步验证的账号请用应用专用密码。建议使用 HTTPS；HTTP 会以明文发送账号密码。文件以本地副本打开，改完需显式复制回服务器。</string>
     <string name="network_smb_help">连接到 SMB2/3 共享，例如 smb://192.168.1.10/Documents。可在主机名后添加自定义端口。不支持 SMB1。</string>
     <string name="network_transfer_safety">不会覆盖已有文件。移动操作仅在传输成功后才删除源文件。取消或失败可能留下不完整的目标文件。</string>
     <string name="network_recursive_delete">删除文件夹也会删除服务器上其中的所有内容。</string>
@@ -2914,4 +2914,5 @@ Layout Inspector
     <string name="remote_queue_running">进行中</string>
     <string name="remote_queue_done_item">完成</string>
     <string name="remote_manage_connections">管理连接</string>
+    <string name="network_webdav_endpoint_fixed">已改用 WebDAV 入口 %1$s（站点根目录不是 WebDAV 集合）</string>
 </resources>

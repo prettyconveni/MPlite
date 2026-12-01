@@ -317,12 +317,11 @@ public final class NetworkController {
     private void connectReady(NetworkProfile profile, boolean remember, boolean pin, boolean pane1) {
         RemoteFile[] root = {null};
         String[] learned = {null};
+        String[] corrected = {null};
         boolean[] repinSaved = {false};
         runOperation(activity.getString(R.string.connecting_to, profile.name), () -> {
-            RemoteClient client = profile.connect();
+            RemoteClient client = openVerified(profile, corrected);
             try {
-                RemoteEntry entry = client.stat("");
-                if (entry == null || !entry.directory) throw new IOException("Connection root is not a folder");
                 checkpoint();
                 // Record the pinned key before saving, so the stored profile can never
                 // describe a key this profile has not actually verified.
@@ -343,7 +342,68 @@ public final class NetworkController {
             activity.loadFolderInPane(root[0], pane1, true);
             if (remember || repinSaved[0]) activity.refreshSidebarAsync(activity.getSidebarSectionOrder());
             showLearnedHostKey(learned[0]);
+            if (corrected[0] != null)
+                Extensions.showMessage(activity, activity.getString(R.string.network_webdav_endpoint_fixed, corrected[0]));
         });
+    }
+
+    /** The collection must exist and be a folder before a pane is handed to it. */
+    private static void requireRoot(RemoteClient client) throws IOException {
+        RemoteEntry entry = client.stat("");
+        if (entry == null || !entry.directory) throw new IOException("Connection root is not a folder");
+    }
+
+    /**
+     * Opens the profile and verifies its root. AList/OpenList keep the WebDAV
+     * collection at {@code /dav} while the web UI lives at {@code /}; entering
+     * only the host makes every request answer 401 regardless of credentials,
+     * so that one case is retried at {@code /dav} and the address is repaired.
+     */
+    private RemoteClient openVerified(NetworkProfile profile, String[] corrected) throws Exception {
+        RemoteClient client = profile.connect();
+        try {
+            requireRoot(client);
+            return client;
+        } catch (Exception first) {
+            client.close();
+            String candidate = davEndpointCandidate(profile);
+            if (candidate == null) throw first;
+            NetworkProfile probe = copyOf(profile);
+            probe.address = candidate;
+            RemoteClient replacement = probe.connect();
+            try {
+                requireRoot(replacement);
+            } catch (Exception stillFailing) {
+                replacement.close();
+                throw first;
+            }
+            profile.address = candidate;
+            corrected[0] = candidate;
+            return replacement;
+        }
+    }
+
+    /** {@code https://host:5244} becomes {@code https://host:5244/dav}; any other path is left alone. */
+    private static String davEndpointCandidate(NetworkProfile profile) {
+        if (profile == null || !"webdav".equals(profile.protocol)) return null;
+        okhttp3.HttpUrl url;
+        try { url = okhttp3.HttpUrl.get(profile.address); } catch (Exception invalid) { return null; }
+        String path = url.encodedPath();
+        if (!path.isEmpty() && !"/".equals(path)) return null;
+        return url.newBuilder().encodedPath("/dav/").build().toString();
+    }
+
+    private static NetworkProfile copyOf(NetworkProfile source) {
+        NetworkProfile copy = new NetworkProfile();
+        copy.name = source.name;
+        copy.protocol = source.protocol;
+        copy.address = source.address;
+        copy.username = source.username;
+        copy.password = source.password;
+        copy.domain = source.domain;
+        copy.hostKeyFingerprint = source.hostKeyFingerprint;
+        copy.previousName = source.previousName;
+        return copy;
     }
 
     /**

@@ -2876,4 +2876,5 @@ The stub application is replaced with the real one found in the dump and all inj
     <string name="remote_queue_running">Running</string>
     <string name="remote_queue_done_item">Done</string>
     <string name="remote_manage_connections">Manage connections</string>
+    <string name="network_webdav_endpoint_fixed">Connected with the WebDAV entry at %1$s (the site root is not a WebDAV collection)</string>
 </resources>

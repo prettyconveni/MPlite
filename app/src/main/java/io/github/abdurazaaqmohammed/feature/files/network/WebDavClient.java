@@ -87,7 +87,8 @@ public final class WebDavClient implements RemoteClient {
         if (code == 401) throw new IOException("WebDAV HTTP 401: the server rejected the credentials"
                 + challengeSummary(response)
                 + ". Check the username and password; accounts with two-factor login (Nextcloud, ownCloud,"
-                + " Synology, Nextcloud app tokens) must use an app password instead of the login password.");
+                + " Synology) must use an app password instead of the login password. AList/OpenList expose WebDAV"
+                + " at .../dav, not at the site root, and the account needs the WebDAV permission enabled.");
         if (code == 403) throw new IOException("WebDAV HTTP 403: signed in, but this account may not read"
                 + " this collection" + challengeSummary(response)
                 + "; check the sharing settings and folder permissions on the server");
