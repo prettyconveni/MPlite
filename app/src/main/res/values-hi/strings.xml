@@ -1366,7 +1366,7 @@
 <string name="wifi_save_failed">सेव विफल</string>
 <string name="wifi_qr_failed">QR विफल</string>
 <string name="wifi_nothing_to_export">निर्यात करने के लिए कुछ नहीं</string>
-<string name="wifi_exported">Download/MPlite में निर्यात हुआ</string>
+<string name="wifi_exported">Download में निर्यात हुआ</string>
 <string name="wifi_export_failed">निर्यात विफल</string>
 <string name="wifi_networks_n">%1$d नेटवर्क</string>
 <string name="wifi_root_needed_passwords">सेव किए पासवर्ड के लिए रूट चाहिए</string>

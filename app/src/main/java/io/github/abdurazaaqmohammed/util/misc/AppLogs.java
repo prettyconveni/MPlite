@@ -1,9 +1,5 @@
 package io.github.abdurazaaqmohammed.util.misc;
 
-
-import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
-
-
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.os.Build;
@@ -26,9 +22,22 @@ public class AppLogs {
         if (context != null) appContext = context.getApplicationContext();
     }
 
+    /**
+     * Crash and session logs live in the app's own external files directory
+     * (Android/data/&lt;pkg&gt;/files/logs). They are reachable through the
+     * app's own provider/root browser, and nothing is created in the user's
+     * shared storage just because the app crashed or logged something.
+     */
     public static File getLogsDir() {
-        String base = UiPrefs.appPathDir(appContext,
-                new File(Environment.getExternalStorageDirectory(), "MPlite").getPath());
+        File base = null;
+        try {
+            if (appContext != null) base = appContext.getExternalFilesDir(null);
+        } catch (Exception ignored) {
+        }
+        if (base == null && appContext != null) base = appContext.getFilesDir();
+        if (base == null) {
+            base = new File(Environment.getExternalStorageDirectory(), "Android/data");
+        }
         File dir = new File(base, "logs");
         dir.mkdirs();
         return dir;

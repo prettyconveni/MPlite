@@ -1360,7 +1360,7 @@
 <string name="wifi_save_failed">Falha ao guardar</string>
 <string name="wifi_qr_failed">Falha no QR</string>
 <string name="wifi_nothing_to_export">Nada para exportar</string>
-<string name="wifi_exported">Exportado para Download/MPlite</string>
+<string name="wifi_exported">Exportado para Download</string>
 <string name="wifi_export_failed">Falha ao exportar</string>
 <string name="wifi_networks_n">%1$d redes</string>
 <string name="wifi_root_needed_passwords">Root necessário para palavras-passe guardadas</string>

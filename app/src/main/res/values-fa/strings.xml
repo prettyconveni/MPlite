@@ -1432,7 +1432,7 @@ com/gms/
     <string name="wifi_current_connection">اتصال فعلی</string>
     <string name="wifi_data_usage">مصرف شبکه</string>
     <string name="wifi_export_failed">صادرات انجام نشد</string>
-    <string name="wifi_exported">به Download/MPlite صادر شد</string>
+    <string name="wifi_exported">به Download صادر شد</string>
     <string name="wifi_grant_failed">مجوز اعطا نشد</string>
     <string name="wifi_grant_msg">دسترسی ریشه/روت پیدا شد. به این برنامه مجوز WRITE_SECURE_SETTINGS را اعطا کنید تا دفعه بعد DNS بتواند با یک ضربه تغییر کند؟</string>
     <string name="wifi_grant_title">اعطای مجوز WRITE_SECURE_SETTINGS</string>

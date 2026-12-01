@@ -1352,7 +1352,7 @@
     <string name="wifi_save_failed">Lưu thất bại</string>
     <string name="wifi_qr_failed">QR thất bại</string>
     <string name="wifi_nothing_to_export">Không có gì để xuất</string>
-    <string name="wifi_exported">Đã xuất vào Download/MPlite</string>
+    <string name="wifi_exported">Đã xuất vào Download</string>
     <string name="wifi_export_failed">Xuất thất bại</string>
     <string name="wifi_networks_n">%1$d mạng</string>
     <string name="wifi_root_needed_passwords">Cần root để xem mật khẩu đã lưu</string>

@@ -1220,7 +1220,7 @@
     <string name="wifi_save_failed">Penyimpanan gagal</string>
     <string name="wifi_qr_failed">QR gagal</string>
     <string name="wifi_nothing_to_export">Tidak ada yang diekspor</string>
-    <string name="wifi_exported">Diekspor ke Download/MPlite</string>
+    <string name="wifi_exported">Diekspor ke Download</string>
     <string name="wifi_export_failed">Ekspor gagal</string>
     <string name="wifi_networks_n">%1$d jaringan</string>
     <string name="wifi_root_needed_passwords">Root diperlukan untuk kata sandi tersimpan</string>

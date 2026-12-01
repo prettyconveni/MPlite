@@ -1386,7 +1386,7 @@ Dizeler yapılandırdığınız harici hizmete gönderilir.</string>
     <string name="wifi_save_failed">Kaydetme başarısız</string>
     <string name="wifi_qr_failed">QR başarısız</string>
     <string name="wifi_nothing_to_export">Dışa aktarılacak bir şey yok</string>
-    <string name="wifi_exported">Download/MPlite klasörüne dışa aktarıldı</string>
+    <string name="wifi_exported">Download klasörüne dışa aktarıldı</string>
     <string name="wifi_export_failed">Dışa aktarma başarısız</string>
     <string name="wifi_networks_n">%1$d ağ</string>
     <string name="wifi_root_needed_passwords">Kayıtlı parolalar için root gerekir</string>

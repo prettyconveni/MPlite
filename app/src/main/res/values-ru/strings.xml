@@ -929,7 +929,7 @@
     <string name="wifi_save_failed">Не удалось сохранить</string>
     <string name="wifi_qr_failed">Не удалось создать QR</string>
     <string name="wifi_nothing_to_export">Нечего экспортировать</string>
-    <string name="wifi_exported">Экспортировано в Download/MPlite</string>
+    <string name="wifi_exported">Экспортировано в Download</string>
     <string name="wifi_export_failed">Не удалось экспортировать</string>
     <string name="wifi_networks_n">Сетей: %1$d</string>
     <string name="wifi_root_needed_passwords">Для сохранённых паролей нужен root</string>

@@ -1366,7 +1366,7 @@ Die Strings werden an den von dir konfigurierten externen Dienst gesendet.</stri
 <string name="wifi_save_failed">Speichern fehlgeschlagen</string>
 <string name="wifi_qr_failed">QR fehlgeschlagen</string>
 <string name="wifi_nothing_to_export">Nichts zu exportieren</string>
-<string name="wifi_exported">Exportiert nach Download/MPlite</string>
+<string name="wifi_exported">Exportiert nach Download</string>
 <string name="wifi_export_failed">Export fehlgeschlagen</string>
 <string name="wifi_networks_n">%1$d Netzwerke</string>
 <string name="wifi_root_needed_passwords">Root für gespeicherte Passwörter erforderlich</string>

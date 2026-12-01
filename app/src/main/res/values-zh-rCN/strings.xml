@@ -957,7 +957,7 @@ Layout Inspector
     <string name="wifi_save_failed">保存失败</string>
     <string name="wifi_qr_failed">二维码生成失败</string>
     <string name="wifi_nothing_to_export">无可导出内容</string>
-    <string name="wifi_exported">已导出到 Download/MPlite</string>
+    <string name="wifi_exported">已导出到 Download</string>
     <string name="wifi_export_failed">导出失败</string>
     <string name="wifi_networks_n">%1$d 个网络</string>
     <string name="wifi_root_needed_passwords">查看已保存密码需要 Root</string>

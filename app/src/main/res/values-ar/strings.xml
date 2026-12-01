@@ -1194,7 +1194,7 @@
     <string name="wifi_save_failed">فشل الحفظ</string>
     <string name="wifi_qr_failed">فشل QR</string>
     <string name="wifi_nothing_to_export">لا يوجد شيء للتصدير</string>
-    <string name="wifi_exported">تم التصدير إلى Download/MPlite</string>
+    <string name="wifi_exported">تم التصدير إلى Download</string>
     <string name="wifi_export_failed">فشل التصدير</string>
     <string name="wifi_networks_n">%1$d شبكات</string>
     <string name="wifi_root_needed_passwords">الروت مطلوب لكلمات المرور المحفوظة</string>

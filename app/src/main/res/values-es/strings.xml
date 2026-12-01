@@ -1048,7 +1048,7 @@ Layout Inspector
     <string name="wifi_save_failed">Error al guardar</string>
     <string name="wifi_qr_failed">QR fallido</string>
     <string name="wifi_nothing_to_export">Nada que exportar</string>
-    <string name="wifi_exported">Exportado a Download/MPlite</string>
+    <string name="wifi_exported">Exportado a Download</string>
     <string name="wifi_export_failed">Exportación fallida</string>
     <string name="wifi_networks_n">%1$d redes</string>
     <string name="wifi_root_needed_passwords">Se necesita root para contraseñas guardadas</string>

@@ -1366,7 +1366,7 @@ Les chaînes sont envoyées au service externe que vous avez configuré.</string
 <string name="wifi_save_failed">Échec de l’enregistrement</string>
 <string name="wifi_qr_failed">Échec du QR</string>
 <string name="wifi_nothing_to_export">Rien à exporter</string>
-<string name="wifi_exported">Exporté vers Download/MPlite</string>
+<string name="wifi_exported">Exporté vers Download</string>
 <string name="wifi_export_failed">Échec de l’export</string>
 <string name="wifi_networks_n">%1$d réseaux</string>
 <string name="wifi_root_needed_passwords">Root requis pour les mots de passe enregistrés</string>

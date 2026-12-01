@@ -74,10 +74,10 @@ public class TranslationExportDialog {
         Button browseButton = view.findViewById(R.id.translation_browse_button);
         outputPathTarget = outputPathInput;
 
-        // Set default output path to Downloads/MPlite
-        File downloadsDir = new File(Environment.getExternalStoragePublicDirectory(
-                Environment.DIRECTORY_DOWNLOADS), "MPlite");
-        if (!downloadsDir.exists()) downloadsDir.mkdirs();
+        // Default output is the shared Download folder itself: no app-named
+        // directory is created in the user's storage.
+        File downloadsDir = Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS);
         outputPathInput.setText(downloadsDir.getAbsolutePath());
 
         // Setup format spinner

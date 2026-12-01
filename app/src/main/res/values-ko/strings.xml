@@ -1366,7 +1366,7 @@
 <string name="wifi_save_failed">저장 실패</string>
 <string name="wifi_qr_failed">QR 실패</string>
 <string name="wifi_nothing_to_export">내보낼 내용이 없습니다</string>
-<string name="wifi_exported">Download/MPlite에 내보냈습니다</string>
+<string name="wifi_exported">Download에 내보냈습니다</string>
 <string name="wifi_export_failed">내보내기 실패</string>
 <string name="wifi_networks_n">네트워크 %1$d개</string>
 <string name="wifi_root_needed_passwords">저장된 비밀번호에는 루트가 필요합니다</string>

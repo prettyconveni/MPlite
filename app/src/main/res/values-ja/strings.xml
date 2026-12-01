@@ -1360,7 +1360,7 @@
 <string name="wifi_save_failed">保存に失敗しました</string>
 <string name="wifi_qr_failed">QRの生成に失敗しました</string>
 <string name="wifi_nothing_to_export">エクスポートするものがありません</string>
-<string name="wifi_exported">Download/MPliteにエクスポートしました</string>
+<string name="wifi_exported">Downloadにエクスポートしました</string>
 <string name="wifi_export_failed">エクスポートに失敗しました</string>
 <string name="wifi_networks_n">%1$d個のネットワーク</string>
 <string name="wifi_root_needed_passwords">保存済みパスワードにはrootが必要です</string>
