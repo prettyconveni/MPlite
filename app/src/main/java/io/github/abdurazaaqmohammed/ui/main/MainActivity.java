@@ -2091,16 +2091,11 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         final int[] saved = getSavedScrollForLocation(pane1, "file:" + folder.getAbsolutePath());
         listingExecutor.execute(() -> {
             try {
-                RemoteFile listedFolder = folder;
-                List<RemoteEntry> entries;
-                try {
-                    entries = listedFolder.connection.client.list(listedFolder.entry.path);
-                } catch (Exception firstFailure) {
-                    if (!(listedFolder.connection.client instanceof SmbClient)
-                            || !NetworkController.isClosedSmbShareFailure(firstFailure)) throw firstFailure;
-                    listedFolder = network.reconnectClosedSmbShare(listedFolder);
-                    entries = listedFolder.connection.client.list(listedFolder.entry.path);
-                }
+                // A dead keep-alive socket (WebDAV/SFTP) or a closed SMB share is
+                // reopened once before the listing is given up on.
+                NetworkController.Listing listing = network.listRemote(folder);
+                RemoteFile listedFolder = listing.folder;
+                List<RemoteEntry> entries = listing.entries;
                 final RemoteFile connectedFolder = listedFolder;
                 RemoteFile[] files = entries.stream().map(e -> new RemoteFile(connectedFolder.connection, e))
                         .filter(this::isNotHidden).toArray(RemoteFile[]::new);

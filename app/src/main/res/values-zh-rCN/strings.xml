@@ -2899,4 +2899,19 @@ Layout Inspector
     <string name="boot_image_inspector">Boot 镜像查看器</string>
     <string name="customize_open_with">打开方式排序</string>
     <string name="customize_open_with_hint">长按拖动条目；点击眼睛图标可隐藏或显示</string>
+    <!-- 远程连接（WebDAV/SFTP/SMB）账户切换与传输队列 -->
+    <string name="remote_switch_connection">切换连接</string>
+    <string name="remote_reconnect">重新连接</string>
+    <string name="remote_queue_download">批量下载到 %1</string>
+    <string name="remote_queue_upload">批量上传到当前目录</string>
+    <string name="remote_queue_title">传输队列</string>
+    <string name="remote_queue_summary">完成 %1，失败 %2</string>
+    <string name="remote_queue_failed_item">失败：%1</string>
+    <string name="remote_queue_cancelled">已取消</string>
+    <string name="remote_queue_need_local_target">请先把另一窗格切换到本地文件夹</string>
+    <string name="remote_queue_need_local_source">请先把另一窗格切换到本地文件夹，当前没有可上传的本地文件</string>
+    <string name="remote_queue_waiting">等待</string>
+    <string name="remote_queue_running">进行中</string>
+    <string name="remote_queue_done_item">完成</string>
+    <string name="remote_manage_connections">管理连接</string>
 </resources>

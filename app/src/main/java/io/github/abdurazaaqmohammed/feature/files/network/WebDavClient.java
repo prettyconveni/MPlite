@@ -46,7 +46,11 @@ public final class WebDavClient implements RemoteClient {
             MediaType.get("application/xml; charset=utf-8"));
     private final HttpUrl root;
     private final OkHttpClient http;
-    private final String authorization;
+    private final String username;
+    private final String password;
+    /** Non-null when the server answered a Basic attempt with a Digest challenge. */
+    private volatile DigestAuth digest;
+    private final String basicAuthorization;
 
     public WebDavClient(String address, String username, String password) {
         HttpUrl parsed = HttpUrl.get(address);
@@ -54,10 +58,12 @@ public final class WebDavClient implements RemoteClient {
                 || parsed.query() != null || parsed.fragment() != null) {
             throw new IllegalArgumentException("Use a collection URL without credentials, query or fragment");
         }
+        this.username = username == null ? "" : username;
+        this.password = password == null ? "" : password;
         root = parsed.newBuilder().encodedPath(parsed.encodedPath().endsWith("/")
                 ? parsed.encodedPath() : parsed.encodedPath() + "/").build();
-        authorization = username.isEmpty() ? null : Credentials.basic(username, password,
-                StandardCharsets.UTF_8);
+        basicAuthorization = this.username.isEmpty() ? null
+                : Credentials.basic(this.username, this.password, StandardCharsets.UTF_8);
         // Redirects are handled below, confined to this origin and collection.
         http = new OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS)
@@ -72,14 +78,36 @@ public final class WebDavClient implements RemoteClient {
     }
 
     private Request.Builder request(String path) {
-        Request.Builder builder = new Request.Builder().url(url(path));
-        if (authorization != null) builder.header("Authorization", authorization);
-        return builder;
+        return new Request.Builder().url(url(path));
     }
 
     private static void requireSuccess(Response response) throws IOException {
-        if (!response.isSuccessful()) throw new IOException("WebDAV HTTP " + response.code()
-                + (response.code() == 401 || response.code() == 403 ? " (check credentials and permissions)" : ""));
+        if (response.isSuccessful()) return;
+        int code = response.code();
+        if (code == 401) throw new IOException("WebDAV HTTP 401: the server rejected the credentials"
+                + challengeSummary(response)
+                + ". Check the username and password; accounts with two-factor login (Nextcloud, ownCloud,"
+                + " Synology, Nextcloud app tokens) must use an app password instead of the login password.");
+        if (code == 403) throw new IOException("WebDAV HTTP 403: signed in, but this account may not read"
+                + " this collection" + challengeSummary(response)
+                + "; check the sharing settings and folder permissions on the server");
+        throw new IOException("WebDAV HTTP " + code);
+    }
+
+    /** Names the schemes and realm the server offered, so the error says what it expects. */
+    private static String challengeSummary(Response response) {
+        StringBuilder out = new StringBuilder();
+        for (String header : response.headers("WWW-Authenticate")) {
+            String trimmed = header.trim();
+            if (trimmed.isEmpty()) continue;
+            int comma = trimmed.indexOf(',');
+            String scheme = (comma < 0 ? trimmed : trimmed.substring(0, comma)).trim();
+            if (scheme.isEmpty()) continue;
+            if (out.indexOf(scheme) >= 0) continue;
+            if (out.length() > 0) out.append("; ");
+            out.append(scheme);
+        }
+        return out.length() == 0 ? "" : " (" + out + ")";
     }
 
     private static void requireCompletedMutation(Response response) throws IOException {
@@ -89,6 +117,32 @@ public final class WebDavClient implements RemoteClient {
     }
 
     private Response execute(Request request) throws IOException {
+        if (request.header("Authorization") == null) {
+            DigestAuth current = digest;
+            Request.Builder builder = request.newBuilder();
+            if (current != null) builder.header("Authorization", current.authorization(request.method(), request.url()));
+            else if (basicAuthorization != null) builder.header("Authorization", basicAuthorization);
+            request = builder.build();
+        }
+        Response response = follow(request);
+        if (response.code() != 401) return response;
+        // A Digest-only server rejects Basic; negotiate once and cache the challenge.
+        DigestAuth negotiated = DigestAuth.parse(String.join("\n", response.headers("WWW-Authenticate")),
+                username, password);
+        if (negotiated == null) return response;
+        Request finalRequest = response.request();
+        if (finalRequest.body() != null && finalRequest.body().isOneShot()) return response;
+        response.close();
+        digest = negotiated;
+        // Use the URL the challenge actually came from: a same-origin redirect
+        // would otherwise be replayed with a digest computed for the old path.
+        Request retried = finalRequest.newBuilder()
+                .header("Authorization", negotiated.authorization(finalRequest.method(), finalRequest.url()))
+                .build();
+        return follow(retried);
+    }
+
+    private Response follow(Request request) throws IOException {
         for (int redirects = 0; ; redirects++) {
             Response response = http.newCall(request).execute();
             int code = response.code();

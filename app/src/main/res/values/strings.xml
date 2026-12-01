@@ -2861,4 +2861,19 @@ The stub application is replaced with the real one found in the dump and all inj
     <string name="copy_old_smali">Copy old Smali</string>
     <string name="copy_new_smali">Copy new Smali</string>
     <string name="select_copy_text">Select &amp; copy text</string>
+    <!-- Remote (WebDAV/SFTP/SMB) account switching and transfer queue -->
+    <string name="remote_switch_connection">Switch connection</string>
+    <string name="remote_reconnect">Reconnect</string>
+    <string name="remote_queue_download">Queue download to %1</string>
+    <string name="remote_queue_upload">Queue upload to this folder</string>
+    <string name="remote_queue_title">Transfer queue</string>
+    <string name="remote_queue_summary">Done: %1, failed: %2</string>
+    <string name="remote_queue_failed_item">Failed: %1</string>
+    <string name="remote_queue_cancelled">Cancelled</string>
+    <string name="remote_queue_need_local_target">Switch the other pane to a local folder first</string>
+    <string name="remote_queue_need_local_source">Switch the other pane to a local folder first; there is nothing local to upload</string>
+    <string name="remote_queue_waiting">Waiting</string>
+    <string name="remote_queue_running">Running</string>
+    <string name="remote_queue_done_item">Done</string>
+    <string name="remote_manage_connections">Manage connections</string>
 </resources>

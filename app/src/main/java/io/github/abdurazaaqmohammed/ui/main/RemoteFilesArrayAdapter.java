@@ -83,7 +83,13 @@ public final class RemoteFilesArrayAdapter extends RecyclerView.Adapter<RemoteFi
             holder.icon.setAlpha(1f);
             icons.setupMetadataView("..", true, 0, 0, true, holder.icon, holder.detail);
             holder.itemView.setOnClickListener(v -> { activity.setCurrentPane(pane1 ? 1 : 2); goUp(); });
-            holder.itemView.setOnLongClickListener(null);
+            // Long-pressing the header row opens the remote actions: switch account,
+            // reconnect and the transfer queue.
+            holder.itemView.setOnLongClickListener(v -> {
+                activity.setCurrentPane(pane1 ? 1 : 2);
+                activity.getNetwork().showRemoteActions(folder, files, pane1);
+                return true;
+            });
             return;
         }
         RemoteFile file = files[position - 1];

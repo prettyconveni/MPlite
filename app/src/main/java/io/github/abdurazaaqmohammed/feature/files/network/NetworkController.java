@@ -8,6 +8,7 @@ import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.Environment;
 import android.os.SystemClock;
 import android.widget.ProgressBar;
 
@@ -24,10 +25,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -172,6 +175,130 @@ public final class NetworkController {
         Extensions.showMessage(activity, R.string.network_saved_connection_missing);
     }
 
+    /** Long-press actions for a remote pane: switch account, reconnect, queue transfers. */
+    public void showRemoteActions(RemoteFile folder, RemoteFile[] listing, boolean pane1) {
+        if (closed || folder == null) return;
+        new AlertDialog.Builder(activity).setTitle(folder.getName())
+                .setItems(new String[]{activity.getString(R.string.remote_switch_connection),
+                        activity.getString(R.string.remote_reconnect),
+                        activity.getString(R.string.remote_queue_download, localTarget(pane1).getName()),
+                        activity.getString(R.string.remote_queue_upload)}, (d, which) -> {
+                    if (which == 0) showAccounts(folder, pane1);
+                    else if (which == 1) reconnectInPane(folder, pane1);
+                    else if (which == 2) promptQueueDownload(folder, listing, pane1);
+                    else promptQueueUpload(folder, pane1);
+                }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    /** One entry per saved connection; the current protocol is listed first. */
+    public void showAccounts(RemoteFile current, boolean pane1) {
+        if (closed) return;
+        String protocol = current != null && current.connection.profile != null
+                ? current.connection.profile.protocol : null;
+        loadSaved(profiles -> {
+            if (closed) return;
+            List<NetworkProfile> items = new ArrayList<>();
+            List<String> labels = new ArrayList<>();
+            for (NetworkProfile profile : profiles) {
+                boolean same = protocol != null && protocol.equals(profile.protocol);
+                String tag = protocol == null || same ? "" : "[" + profile.protocol.toUpperCase(Locale.ROOT) + "] ";
+                items.add(profile);
+                labels.add(tag + profile.name + "\n" + addressOf(profile));
+            }
+            if (items.isEmpty()) {
+                showConnectionDialog(protocol == null ? "webdav" : protocol);
+                return;
+            }
+            new AlertDialog.Builder(activity).setTitle(R.string.remote_switch_connection)
+                    .setItems(labels.toArray(new String[0]), (d, which) -> connect(items.get(which), false, false, pane1))
+                    .setNeutralButton(R.string.remote_manage_connections,
+                            (d, w) -> showConnectionDialog(protocol == null ? "webdav" : protocol))
+                    .setNegativeButton(android.R.string.cancel, null).show();
+        });
+    }
+
+    private static String addressOf(NetworkProfile profile) {
+        try { return profile.canonicalAddress(); } catch (Exception ignored) { return profile.address; }
+    }
+
+    private void reconnectInPane(RemoteFile folder, boolean pane1) {
+        RemoteFile[] fresh = {null};
+        runOperation(activity.getString(R.string.remote_reconnect), () -> fresh[0] = reconnect(folder),
+                () -> { if (fresh[0] != null) activity.loadFolderInPane(fresh[0], pane1, false); });
+    }
+
+    /** Downloads a checklist of the current folder into the other pane (or Download). */
+    private void promptQueueDownload(RemoteFile folder, RemoteFile[] listing, boolean pane1) {
+        if (listing == null || listing.length == 0) return;
+        List<String> names = new ArrayList<>();
+        for (RemoteFile file : listing)
+            names.add(file.getName() + (file.isDirectory() ? " (" + activity.getString(R.string.folder) + ")" : ""));
+        boolean[] checked = new boolean[listing.length];
+        new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.remote_queue_download,
+                        localTarget(pane1).getAbsolutePath()))
+                .setMultiChoiceItems(names.toArray(new String[0]), checked, (d, which, isChecked) -> checked[which] = isChecked)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    List<RemoteFile> chosen = new ArrayList<>();
+                    for (int i = 0; i < listing.length; i++) if (checked[i]) chosen.add(listing[i]);
+                    if (chosen.isEmpty()) return;
+                    File target = localTarget(pane1);
+                    if (!target.isDirectory() && !target.mkdir()) {
+                        showError(new IOException(activity.getString(R.string.remote_queue_need_local_target)));
+                        return;
+                    }
+                    RemoteTransferQueue.download(activity, chosen, target);
+                }).show();
+    }
+
+    /** Uploads a checklist of the other pane's local files into this remote folder. */
+    private void promptQueueUpload(RemoteFile folder, boolean pane1) {
+        List<File> sources = new ArrayList<>();
+        File[] shown = activity.paneFiles(!pane1);
+        if (shown != null) for (File file : shown) {
+            if (file instanceof RemoteFile || file instanceof FTPFileWrapper || file instanceof SafFile) continue;
+            if (file == null || !file.exists()) continue;
+            sources.add(file);
+        }
+        if (sources.isEmpty()) {
+            Extensions.showMessage(activity, R.string.remote_queue_need_local_source);
+            return;
+        }
+        List<String> names = new ArrayList<>();
+        for (File file : sources) names.add(file.getName() + (file.isDirectory()
+                ? " (" + activity.getString(R.string.folder) + ")" : ""));
+        boolean[] checked = new boolean[sources.size()];
+        new AlertDialog.Builder(activity).setTitle(R.string.remote_queue_upload)
+                .setMultiChoiceItems(names.toArray(new String[0]), checked, (d, which, isChecked) -> checked[which] = isChecked)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    List<File> chosen = new ArrayList<>();
+                    for (int i = 0; i < sources.size(); i++) if (checked[i]) chosen.add(sources.get(i));
+                    if (!chosen.isEmpty()) RemoteTransferQueue.upload(activity, folder, chosen);
+                }).show();
+    }
+
+    /** The opposite pane folder when it is a plain local directory, otherwise Download. */
+    private File localTarget(boolean pane1) {
+        File opposite = pane1 ? activity.pane2Folder : activity.pane1Folder;
+        if (opposite != null && !(opposite instanceof RemoteFile) && !(opposite instanceof FTPFileWrapper)
+                && !(opposite instanceof SafFile) && opposite.isDirectory()) return opposite;
+        return Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+    }
+
+    /** Validates the session before a transfer, reconnecting once when the socket died. */
+    private RemoteFile ensureRemote(RemoteFile file) throws Exception {
+        try {
+            file.connection.client.stat("");
+            return file;
+        } catch (Exception first) {
+            if (!isRetriableRemoteFailure(first) || file.connection.profile == null) throw first;
+            RemoteFile fresh = reconnect(file);
+            fresh.connection.client.stat("");
+            return fresh;
+        }
+    }
+
     public void connect(NetworkProfile profile, boolean remember, boolean pin, boolean pane1) {
         if (Build.VERSION.SDK_INT >= 37 && ContextCompat.checkSelfPermission(activity,
                 NetworkAccess.PERMISSION) != PackageManager.PERMISSION_GRANTED) {
@@ -251,11 +378,22 @@ public final class NetworkController {
         });
     }
 
-    /** Reopens an SMB session whose share was closed while the app was backgrounded. */
+    /** Compatibility entry point for the SMB-only case; any protocol now reconnects. */
     public RemoteFile reconnectClosedSmbShare(RemoteFile stale) throws IOException {
+        if (!(stale.connection.client instanceof SmbClient))
+            throw new IOException("This connection cannot be restored");
+        return reconnect(stale);
+    }
+
+    /**
+     * Opens a fresh session for a saved profile after the old socket died
+     * (WebDAV keep-alive expiry, SFTP timeout, closed SMB share) and swaps it in
+     * for the stale client, so the pane keeps its path and history.
+     */
+    public RemoteFile reconnect(RemoteFile stale) throws IOException {
         NetworkProfile profile = stale.connection.profile;
-        if (closed || profile == null || !"smb".equals(profile.protocol))
-            throw new IOException("SMB connection cannot be restored");
+        if (closed || profile == null)
+            throw new IOException("This connection has no saved account to restore; open it again from the sidebar");
 
         RemoteClient client = profile.connect();
         try {
@@ -281,8 +419,47 @@ public final class NetworkController {
             synchronized (clients) { clients.remove(client); }
             client.close();
             if (e instanceof IOException) throw (IOException) e;
-            throw new IOException("Could not reconnect to SMB share", e);
+            throw new IOException("Could not reconnect", e);
         }
+    }
+
+    /** A remote listing together with the live folder, so a reconnect can replace the stale session. */
+    public static final class Listing {
+        public final RemoteFile folder;
+        public final List<RemoteEntry> entries;
+
+        Listing(RemoteFile folder, List<RemoteEntry> entries) {
+            this.folder = folder;
+            this.entries = entries;
+        }
+    }
+
+    /** Lists a folder, reopening the session once when the socket has gone stale. */
+    public Listing listRemote(RemoteFile folder) throws Exception {
+        try {
+            return new Listing(folder, folder.connection.client.list(folder.entry.path));
+        } catch (Exception first) {
+            if (!isRetriableRemoteFailure(first)) throw first;
+            RemoteFile fresh = reconnect(folder);
+            return new Listing(fresh, fresh.connection.client.list(fresh.entry.path));
+        }
+    }
+
+    /** True for transport failures that a fresh session can plausibly fix. */
+    public static boolean isRetriableRemoteFailure(Throwable error) {
+        if (Thread.currentThread().isInterrupted()) return false;
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof InterruptedIOException) return false;
+            String message = cause.getMessage();
+            if (message == null) continue;
+            if (message.startsWith("WebDAV HTTP") || message.contains("Invalid WebDAV")
+                    || message.contains("rejected the credentials")
+                    || message.contains("already exists") || message.contains("Already exists")
+                    || message.contains("Transfer cancelled") || message.contains("not a folder")
+                    || message.contains("Not a WebDAV") || message.contains("may not read"))
+                return false;
+        }
+        return error instanceof IOException;
     }
 
     public static boolean isClosedSmbShareFailure(Throwable error) {
@@ -437,27 +614,34 @@ public final class NetworkController {
             if (destination instanceof RemoteFile remote && remote.connection.address.equals(source.connection.address)
                     && (remote.entry.path.equals(source.entry.path) || remote.entry.path.startsWith(source.entry.path + "/")))
                 throw new IOException("Cannot copy a folder into itself");
-            if (destination instanceof RemoteFile || destination instanceof SafFile) {
+            RemoteFile live = ensureRemote(source);
+            if (destination instanceof RemoteFile) {
+                RemoteFile remoteDestination = (RemoteFile) destination;
                 File staging = makeStagingFolder();
                 try {
-                    File local = new File(staging, source.getName());
-                    RemoteTransfers.download(source.connection.client, source.entry, local);
+                    File local = new File(staging, live.getName());
+                    RemoteTransfers.download(live.connection.client, live.entry, local);
                     checkpoint();
-                    if (destination instanceof RemoteFile remote) {
-                        RemoteTransfers.upload(remote.connection.client, remote.entry.path, local);
-                    } else {
-                        List<SafFile> children = SafFs.children((SafFile) destination);
-                        if (children == null) throw new IOException("Cannot read destination folder");
-                        for (SafFile child : children) if (child.getName().equals(source.getName()))
-                            throw new IOException("Destination already exists");
-                        SafFs.copyFromRecursive(local, (SafFile) destination, null);
-                    }
+                    RemoteTransfers.upload(ensureRemote(remoteDestination).connection.client,
+                            remoteDestination.entry.path, local);
+                } finally { FileUtils.deleteTree(staging, null); }
+            } else if (destination instanceof SafFile) {
+                File staging = makeStagingFolder();
+                try {
+                    File local = new File(staging, live.getName());
+                    RemoteTransfers.download(live.connection.client, live.entry, local);
+                    checkpoint();
+                    List<SafFile> children = SafFs.children((SafFile) destination);
+                    if (children == null) throw new IOException("Cannot read destination folder");
+                    for (SafFile child : children) if (child.getName().equals(live.getName()))
+                        throw new IOException("Destination already exists");
+                    SafFs.copyFromRecursive(local, (SafFile) destination, null);
                 } finally { FileUtils.deleteTree(staging, null); }
             } else {
-                RemoteTransfers.download(source.connection.client, source.entry, new File(destination, source.getName()));
+                RemoteTransfers.download(live.connection.client, live.entry, new File(destination, live.getName()));
             }
             checkpoint();
-            if (move) source.connection.client.delete(source.entry.path, source.isDirectory());
+            if (move) live.connection.client.delete(live.entry.path, live.isDirectory());
         }, activity::refreshAllPanes);
     }
 
@@ -483,10 +667,11 @@ public final class NetworkController {
     public void open(RemoteFile source, Consumer<File> opener) {
         File[] downloaded = {null};
         runOperation(activity.getString(R.string.network_downloading), () -> {
+            RemoteFile live = ensureRemote(source);
             File staging = makeStagingFolder();
             try {
-                downloaded[0] = new File(staging, source.getName());
-                RemoteTransfers.download(source.connection.client, source.entry, downloaded[0]);
+                downloaded[0] = new File(staging, live.getName());
+                RemoteTransfers.download(live.connection.client, live.entry, downloaded[0]);
             } catch (Exception e) { FileUtils.deleteTree(staging, null); throw e; }
         }, () -> opener.accept(downloaded[0]));
     }
