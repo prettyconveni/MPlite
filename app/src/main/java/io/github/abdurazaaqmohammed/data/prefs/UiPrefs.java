@@ -166,15 +166,15 @@ public final class UiPrefs {
         return def;
     }
 
-    /** Default working directory base ("MPlite" on the sdcard). */
+    /** Default working directory base: the shared Download folder. */
     public static String defaultAppDir() {
-        return new File(Environment.getExternalStorageDirectory(), "MPlite").getPath();
+        return Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS).getPath();
     }
 
-    /** Default APK extract directory (inside app files directory or sdcard). */
+    /** Default APK extract directory: the shared Download folder itself. */
     public static String defaultApkExtractDir(Context context) {
-        String base = appPathDir(context, defaultAppDir());
-        return new File(base, "Extracted APKs").getPath();
+        return appPathDir(context, defaultAppDir());
     }
 
     /**

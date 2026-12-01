@@ -36,6 +36,9 @@ public final class InstallerConfig {
     public static final String MODE_SHELL = "shell";
     public static final String MODE_CUSTOM = "custom";
 
+    /** MPlite defaults install attribution to the Play Store package. */
+    public static final String DEFAULT_MODE = MODE_PLAY;
+
     /** Legacy preference key: held an install-source enum, same value space. */
     private static final String KEY_LEGACY_MODE = "installer_source";
     private static final String KEY_MODE = "installer_package_mode";
@@ -49,15 +52,15 @@ public final class InstallerConfig {
         try {
             SharedPreferences p = PreferenceManager.getDefaultSharedPreferences(context);
             String v = p.getString(KEY_MODE, null);
-            if (v == null) v = p.getString(KEY_LEGACY_MODE, MODE_SELF);
+            if (v == null) v = p.getString(KEY_LEGACY_MODE, DEFAULT_MODE);
             return sanitize(v);
         } catch (Exception ignored) {
-            return MODE_SELF;
+            return DEFAULT_MODE;
         }
     }
 
     private static String sanitize(String v) {
-        if (v == null) return MODE_SELF;
+        if (v == null) return DEFAULT_MODE;
         switch (v) {
             case MODE_PLAY:
             case MODE_SHELL:
@@ -66,7 +69,7 @@ public final class InstallerConfig {
             case MODE_SELF:
                 return v;
             default:
-                return MODE_SELF;
+                return DEFAULT_MODE;
         }
     }
 

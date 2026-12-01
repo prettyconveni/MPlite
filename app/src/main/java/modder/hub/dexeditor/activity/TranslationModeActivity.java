@@ -884,7 +884,7 @@ public class TranslationModeActivity extends BaseActivity {
     // ------------------------------------------------------------------
 
     private File dictionaryDir() {
-        File dir = new File(new File(Environment.getExternalStorageDirectory(), UiPrefs.appPathDir(this, UiPrefs.defaultAppDir())), "dictionaries");
+        File dir = new File(UiPrefs.appPathDir(this, UiPrefs.defaultAppDir()), "dictionaries");
         return !dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory() ? null : dir;
     }
 

@@ -150,8 +150,10 @@ public class APKExtractorActivity extends BaseActivity {
     private boolean loadingApps;
 
     public static File getAppFolder() {
-        final File appFolder = new File(new File(Environment.getExternalStorageDirectory(), "MPlite"), "Extracted APKs");
-        return appFolder.exists() || appFolder.mkdirs() ? appFolder : new File(Environment.getExternalStorageDirectory(), "Download");
+        final File appFolder = Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS);
+        return appFolder.exists() || appFolder.mkdirs() ? appFolder
+                : new File(Environment.getExternalStorageDirectory(), "Download");
     }
 
     public static File getAppFolder(Context context) {
@@ -162,8 +164,9 @@ public class APKExtractorActivity extends BaseActivity {
                 if (dir.exists() || dir.mkdirs()) return dir;
             }
             String base = UiPrefs.appPathDir(context,
-                    new File(Environment.getExternalStorageDirectory(), "MPlite").getAbsolutePath());
-            File dir = new File(base, "Extracted APKs");
+                    Environment.getExternalStoragePublicDirectory(
+                            Environment.DIRECTORY_DOWNLOADS).getAbsolutePath());
+            File dir = new File(base);
             if (dir.exists() || dir.mkdirs()) return dir;
         } catch (Exception ignored) {
         }

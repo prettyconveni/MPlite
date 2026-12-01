@@ -116,6 +116,13 @@ public class RootManager {
                 editor.putBoolean("root_extractor", true);
                 changed = true;
             }
+            // Root is present, so enable root installation as well: the Play
+            // Store attribution MPlite defaults to needs the privileged
+            // installer path to survive.
+            if (!prefs.getBoolean("silent_install", false)) {
+                editor.putBoolean("silent_install", true);
+                changed = true;
+            }
             if (changed) {
                 editor.apply();
             }
