@@ -14,6 +14,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Environment;
 import android.text.Editable;
@@ -22,20 +23,24 @@ import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatDialog;
 import androidx.core.graphics.ColorUtils;
@@ -48,9 +53,11 @@ import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import io.github.abdurazaaqmohammed.data.prefs.BookmarkStore;
 import io.github.abdurazaaqmohammed.domain.files.FileSorting;
 import io.github.abdurazaaqmohammed.ui.main.SortDirectionToggle;
 
@@ -58,9 +65,11 @@ import org.apache.commons.io.FilenameUtils;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
@@ -104,6 +113,7 @@ public class FilePickerDialog {
     private TextView pathView;
     private TextView selectionInfoView;
     private MaterialButton selectButton;
+    private BottomSheetDialog bookmarksSheet;
     private PickerIconLoader iconLoader;
     private PickerAdapter adapter;
     private final Set<String> selectedPaths = new LinkedHashSet<>();
@@ -200,7 +210,70 @@ public class FilePickerDialog {
             });
         });
 
-        dialog = new AppCompatDialog(context, 0);
+        final View bottomBar = view.findViewById(R.id.file_picker_bottom_bar);
+        dialog = new AppCompatDialog(context, 0) {
+            private boolean bottomSwipeTracking;
+            private boolean bottomSwipeTriggered;
+            private float downX;
+            private float downY;
+
+            @Override
+            public boolean dispatchTouchEvent(@NonNull MotionEvent ev) {
+                int action = ev.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    bottomSwipeTracking = false;
+                    bottomSwipeTriggered = false;
+                    float rawY = ev.getRawY();
+                    boolean inBottomZone = false;
+                    if (bottomBar != null && bottomBar.getVisibility() == View.VISIBLE) {
+                        Rect rect = new Rect();
+                        if (bottomBar.getGlobalVisibleRect(rect) && rawY >= rect.top) {
+                            inBottomZone = true;
+                        }
+                    }
+                    if (!inBottomZone) {
+                        Window w = getWindow();
+                        View decor = w == null ? null : w.getDecorView();
+                        if (decor != null) {
+                            int[] loc = new int[2];
+                            decor.getLocationOnScreen(loc);
+                            float bottomEdge = loc[1] + decor.getHeight();
+                            float edgeHeight = 56f * context.getResources().getDisplayMetrics().density;
+                            if (rawY >= bottomEdge - edgeHeight) {
+                                inBottomZone = true;
+                            }
+                        }
+                    }
+                    if (inBottomZone) {
+                        bottomSwipeTracking = true;
+                        downX = ev.getRawX();
+                        downY = ev.getRawY();
+                    }
+                } else if (action == MotionEvent.ACTION_MOVE && bottomSwipeTracking && !bottomSwipeTriggered) {
+                    float dyUp = downY - ev.getRawY();
+                    float dx = Math.abs(ev.getRawX() - downX);
+                    float threshold = 32f * context.getResources().getDisplayMetrics().density;
+                    if (dyUp >= threshold && dyUp > dx * 1.2f) {
+                        bottomSwipeTriggered = true;
+                        bottomSwipeTracking = false;
+                        MotionEvent cancel = MotionEvent.obtain(ev);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel);
+                        cancel.recycle();
+                        showBookmarksSheet();
+                        return true;
+                    }
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    if (bottomSwipeTriggered) {
+                        bottomSwipeTriggered = false;
+                        bottomSwipeTracking = false;
+                        return true;
+                    }
+                    bottomSwipeTracking = false;
+                }
+                return super.dispatchTouchEvent(ev);
+            }
+        };
         dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(view);
         dialog.setCancelable(true);
@@ -298,6 +371,98 @@ public class FilePickerDialog {
         } else if (selectionInfoView != null) {
             selectionInfoView.setText("");
         }
+    }
+
+    private void showBookmarksSheet() {
+        if (bookmarksSheet != null && bookmarksSheet.isShowing()) return;
+        BookmarkStore store = new BookmarkStore(context);
+        Map<String, String> labels = store.loadLabels();
+        Map<String, String> unique = new LinkedHashMap<>();
+        for (File f : store.loadBookmarks()) {
+            if (f != null && f.getPath() != null) {
+                unique.putIfAbsent(f.getPath(), "");
+            }
+        }
+        for (String group : store.loadGroups()) {
+            for (File f : store.loadGroup(group)) {
+                if (f != null && f.getPath() != null) {
+                    unique.putIfAbsent(f.getPath(), group);
+                }
+            }
+        }
+        if (unique.isEmpty()) {
+            Toast.makeText(context, context.getString(R.string.bookmarks) + ": 0", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        final List<File> targets = new ArrayList<>(unique.size());
+        final List<String> titles = new ArrayList<>(unique.size());
+        final List<String> subtitles = new ArrayList<>(unique.size());
+        for (Map.Entry<String, String> entry : unique.entrySet()) {
+            File f = new File(entry.getKey());
+            targets.add(f);
+            String customLabel = labels.get(entry.getKey());
+            String name = !TextUtils.isEmpty(customLabel) ? customLabel
+                    : (!TextUtils.isEmpty(f.getName()) ? f.getName() : entry.getKey());
+            titles.add(name);
+            String group = entry.getValue();
+            subtitles.add(TextUtils.isEmpty(group) ? entry.getKey() : "[" + group + "] " + entry.getKey());
+        }
+
+        float density = context.getResources().getDisplayMetrics().density;
+        int padH = Math.round(16 * density);
+        int padV = Math.round(12 * density);
+
+        LinearLayout container = new LinearLayout(context);
+        container.setOrientation(LinearLayout.VERTICAL);
+
+        TextView header = new TextView(context);
+        header.setText(R.string.bookmarks);
+        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        header.setTypeface(null, android.graphics.Typeface.BOLD);
+        header.setPadding(padH, padV, padH, padV);
+        container.addView(header);
+
+        ListView listView = new ListView(context);
+        listView.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.round(320 * density)));
+        listView.setAdapter(new ArrayAdapter<>(context, android.R.layout.simple_list_item_2, android.R.id.text1, titles) {
+            @NonNull
+            @Override
+            public View getView(int position, @Nullable View convertView, @NonNull ViewGroup parent) {
+                View row = super.getView(position, convertView, parent);
+                TextView t1 = row.findViewById(android.R.id.text1);
+                TextView t2 = row.findViewById(android.R.id.text2);
+                if (t1 != null) {
+                    t1.setText(titles.get(position));
+                    t1.setSingleLine(true);
+                    t1.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                }
+                if (t2 != null) {
+                    t2.setText(subtitles.get(position));
+                    t2.setSingleLine(true);
+                    t2.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                }
+                return row;
+            }
+        });
+        listView.setOnItemClickListener((parent, v, position, id) -> {
+            File target = targets.get(position);
+            File dest = target.isDirectory() ? target : (target.isFile() ? target.getParentFile() : target);
+            if (dest != null && isAccessibleDirectory(dest)) {
+                loadDirectory(dest);
+                if (bookmarksSheet != null) bookmarksSheet.dismiss();
+            } else {
+                Toast.makeText(context, "Failed to navigate to " + target.getPath(), Toast.LENGTH_SHORT).show();
+            }
+        });
+        container.addView(listView);
+
+        bookmarksSheet = new BottomSheetDialog(context);
+        bookmarksSheet.setContentView(container);
+        bookmarksSheet.setOnDismissListener(d -> bookmarksSheet = null);
+        bookmarksSheet.show();
     }
 
     private void vFocusHelper(View decor) {

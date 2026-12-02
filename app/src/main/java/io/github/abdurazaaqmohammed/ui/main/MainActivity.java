@@ -345,6 +345,10 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
 
     private GestureDetectorCompat bottomBarGestureDetector;
     private View.OnTouchListener bottomBarTouchListener;
+    private boolean bottomSwipeTracking;
+    private boolean bottomSwipeTriggered;
+    private float bottomSwipeDownX;
+    private float bottomSwipeDownY;
     private ListView historyList;
 
     public ArrayList<File> getBookmarks() {
@@ -1197,7 +1201,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                                 return true;
                             }
                         } else if (dy > 50 && velocityY < -200) { // negative = upward velocity
-                            openBookmarksDrawer();
+                            if (!isBookmarksDrawerOpen) openBookmarksDrawer();
                             return true;
                         }
                         return false;
@@ -1807,6 +1811,64 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     return true;
                 }
             }
+        }
+        if (!isBookmarksDrawerOpen && !isSidebarDrawerOpen
+                && (drawerLayout == null || !drawerLayout.isDrawerOpen(GravityCompat.END))) {
+            int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                bottomSwipeTracking = false;
+                bottomSwipeTriggered = false;
+                View bottomBar = findViewById(R.id.bottomBar);
+                float rawY = ev.getRawY();
+                boolean inBottomZone = false;
+                if (bottomBar != null && bottomBar.getVisibility() == View.VISIBLE) {
+                    Rect rect = new Rect();
+                    if (bottomBar.getGlobalVisibleRect(rect) && rawY >= rect.top) {
+                        inBottomZone = true;
+                    }
+                }
+                if (!inBottomZone) {
+                    View decor = getWindow() == null ? null : getWindow().getDecorView();
+                    if (decor != null) {
+                        int[] loc = new int[2];
+                        decor.getLocationOnScreen(loc);
+                        float bottomEdge = loc[1] + decor.getHeight();
+                        float edgeHeight = 56f * getResources().getDisplayMetrics().density;
+                        if (rawY >= bottomEdge - edgeHeight) {
+                            inBottomZone = true;
+                        }
+                    }
+                }
+                if (inBottomZone) {
+                    bottomSwipeTracking = true;
+                    bottomSwipeDownX = ev.getRawX();
+                    bottomSwipeDownY = ev.getRawY();
+                }
+            } else if (action == MotionEvent.ACTION_MOVE && bottomSwipeTracking && !bottomSwipeTriggered) {
+                float dyUp = bottomSwipeDownY - ev.getRawY();
+                float dx = Math.abs(ev.getRawX() - bottomSwipeDownX);
+                float threshold = 32f * getResources().getDisplayMetrics().density;
+                if (dyUp >= threshold && dyUp > dx * 1.2f) {
+                    bottomSwipeTriggered = true;
+                    bottomSwipeTracking = false;
+                    MotionEvent cancel = MotionEvent.obtain(ev);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                    openBookmarksDrawer();
+                    return true;
+                }
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (bottomSwipeTriggered) {
+                    bottomSwipeTriggered = false;
+                    bottomSwipeTracking = false;
+                    return true;
+                }
+                bottomSwipeTracking = false;
+            }
+        } else {
+            bottomSwipeTracking = false;
+            bottomSwipeTriggered = false;
         }
         return super.dispatchTouchEvent(ev);
     }
