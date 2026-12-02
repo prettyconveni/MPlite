@@ -14,8 +14,8 @@ android {
         minSdk 23
         targetSdk 37
         multiDexEnabled true
-        versionCode 29
-        versionName "1.1.18"
+        versionCode 30
+        versionName "1.1.19"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 

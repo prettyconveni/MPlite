@@ -14,14 +14,18 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Environment;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -33,10 +37,18 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatDialog;
+import androidx.core.graphics.ColorUtils;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import io.github.abdurazaaqmohammed.domain.files.FileSorting;
@@ -88,8 +100,10 @@ public class FilePickerDialog {
     private SharedPreferences settings;
     private OnFileSelectedListener listener;
     private String title;
-    private AlertDialog dialog;
+    private AppCompatDialog dialog;
     private TextView pathView;
+    private TextView selectionInfoView;
+    private MaterialButton selectButton;
     private PickerIconLoader iconLoader;
     private PickerAdapter adapter;
     private final Set<String> selectedPaths = new LinkedHashSet<>();
@@ -124,8 +138,17 @@ public class FilePickerDialog {
         settings = PreferenceManager.getDefaultSharedPreferences(context);
         iconLoader = new PickerIconLoader(context);
         View view = LayoutInflater.from(context).inflate(R.layout.dialog_file_picker, null);
+        View rootView = view.findViewById(R.id.file_picker_root);
+        TextView titleView = view.findViewById(R.id.file_picker_title);
+        if (titleView != null) {
+            titleView.setText(title != null ? title : context.getString(R.string.select));
+        }
+        ImageButton closeButton = view.findViewById(R.id.file_picker_close);
         pathView = view.findViewById(R.id.file_picker_path);
         ImageButton sortButton = view.findViewById(R.id.file_picker_sort);
+        selectionInfoView = view.findViewById(R.id.file_picker_selection_info);
+        MaterialButton cancelButton = view.findViewById(R.id.file_picker_cancel);
+        selectButton = view.findViewById(R.id.file_picker_select);
         EditText searchView = view.findViewById(R.id.file_picker_search);
         searchView.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
@@ -177,16 +200,41 @@ public class FilePickerDialog {
             });
         });
 
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context)
-                .setTitle(title != null ? title : context.getString(R.string.select))
-                .setView(view)
-                .setNegativeButton(android.R.string.cancel, null);
-        if (props.selection_mode == MULTI_MODE) {
-            builder.setPositiveButton(R.string.select, (d, w) -> returnSelection());
-        } else if (props.selection_type == DIR_SELECT || props.selection_type == FILE_AND_DIR_SELECT) {
-            builder.setPositiveButton(R.string.select, (d, w) -> selectAndReturn(new String[]{currentDir.getAbsolutePath()}));
+        dialog = new AppCompatDialog(context, 0);
+        dialog.supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(view);
+        dialog.setCancelable(true);
+        dialog.setCanceledOnTouchOutside(false);
+
+        if (closeButton != null) closeButton.setOnClickListener(v -> dialog.cancel());
+        if (cancelButton != null) cancelButton.setOnClickListener(v -> dialog.cancel());
+        if (selectButton != null) {
+            if (props.selection_mode == MULTI_MODE) {
+                selectButton.setVisibility(View.VISIBLE);
+                selectButton.setOnClickListener(v -> returnSelection());
+            } else if (props.selection_type == DIR_SELECT || props.selection_type == FILE_AND_DIR_SELECT) {
+                selectButton.setVisibility(View.VISIBLE);
+                selectButton.setOnClickListener(v -> selectAndReturn(new String[]{currentDir.getAbsolutePath()}));
+            } else {
+                selectButton.setVisibility(View.GONE);
+            }
         }
-        dialog = builder.create();
+        updateSelectionUi();
+
+        final int surfaceColor = resolveSurfaceColor();
+        if (rootView != null) {
+            rootView.setBackgroundColor(surfaceColor);
+            ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, insets) -> {
+                Insets bars = insets.getInsets(
+                        WindowInsetsCompat.Type.systemBars()
+                                | WindowInsetsCompat.Type.displayCutout()
+                                | WindowInsetsCompat.Type.ime());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return insets;
+            });
+        }
+        applyFullscreenWindow(dialog.getWindow(), surfaceColor);
+
         dialog.setOnDismissListener(d -> {
             if (!delivered && cancelListener != null) cancelListener.run();
         });
@@ -196,12 +244,60 @@ public class FilePickerDialog {
             dialog.setOnShowListener(d -> {
                 try {
                     Window w = dialog.getWindow();
+                    applyFullscreenWindow(w, surfaceColor);
+                    if (rootView != null) ViewCompat.requestApplyInsets(rootView);
                     if (w != null && w.getDecorView() != null) vFocusHelper(w.getDecorView());
                 } catch (Exception ignored) { }
             });
         } catch (Exception ignored) { }
         sortButton.setOnLongClickListener(v -> { refresh(); return true; });
         dialog.show();
+    }
+
+    private int resolveSurfaceColor() {
+        TypedValue tv = new TypedValue();
+        if (context.getTheme().resolveAttribute(com.google.android.material.R.attr.colorSurface, tv, true)) {
+            if (tv.resourceId != 0) {
+                return context.getColor(tv.resourceId);
+            }
+            return tv.data;
+        }
+        return Color.WHITE;
+    }
+
+    private void applyFullscreenWindow(Window w, int surfaceColor) {
+        if (w == null) return;
+        w.setBackgroundDrawable(new ColorDrawable(surfaceColor));
+        w.getDecorView().setPadding(0, 0, 0, 0);
+        w.setGravity(Gravity.FILL);
+        w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        WindowCompat.setDecorFitsSystemWindows(w, false);
+        w.setStatusBarColor(surfaceColor);
+        w.setNavigationBarColor(surfaceColor);
+        boolean isLight = ColorUtils.calculateLuminance(surfaceColor) > 0.5;
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(w, w.getDecorView());
+        if (controller != null) {
+            controller.setAppearanceLightStatusBars(isLight);
+            controller.setAppearanceLightNavigationBars(isLight);
+        }
+    }
+
+    private void updateSelectionUi() {
+        if (props.selection_mode == MULTI_MODE) {
+            int count = selectedPaths.size();
+            if (selectionInfoView != null) {
+                selectionInfoView.setText(count > 0 ? String.valueOf(count) : "");
+            }
+            if (selectButton != null) {
+                String base = context.getString(R.string.select);
+                selectButton.setText(count > 0 ? base + " (" + count + ")" : base);
+            }
+        } else if (selectionInfoView != null) {
+            selectionInfoView.setText("");
+        }
     }
 
     private void vFocusHelper(View decor) {
@@ -401,6 +497,7 @@ public class FilePickerDialog {
     private void toggleSelection(File f) {
         String path = f.getAbsolutePath();
         if (!selectedPaths.add(path)) selectedPaths.remove(path);
+        updateSelectionUi();
         adapter.notifyDataSetChanged();
     }
 
