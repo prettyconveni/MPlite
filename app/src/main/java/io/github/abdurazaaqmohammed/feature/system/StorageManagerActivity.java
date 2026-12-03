@@ -47,6 +47,9 @@ import android.widget.TextView;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.main.FileIconSpec;
 import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.preference.PreferenceManager;
 
 import com.google.android.material.appbar.MaterialToolbar;
@@ -101,6 +104,14 @@ public class StorageManagerActivity extends BaseActivity {
     private MaterialButton scanBtn;
     private MaterialButton stopBtn;
     private MaterialButton deleteSelectedBtn;
+    private MaterialButton loadCacheBtn;
+    private MaterialButton clearSelBtn;
+    private MaterialButton clearAllBtn;
+    private MaterialButton selectAllCacheBtn;
+    private MaterialButton grantUsageBtn;
+    private ProgressBar cacheBar;
+    private volatile boolean loadingCaches = false;
+    private volatile boolean clearingCaches = false;
     private String typeFilter;
     private Map<String, Long> lastBuckets = new HashMap<>();
     private long lastGrand;
@@ -152,6 +163,11 @@ public class StorageManagerActivity extends BaseActivity {
         scroll.addView(box, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            v.setPadding(bars.left, 0, bars.right, bars.bottom);
+            return insets;
+        });
         section(box, getString(R.string.storage_volumes));
         volumeBox = new LinearLayout(this);
         volumeBox.setOrientation(LinearLayout.VERTICAL);
@@ -222,6 +238,10 @@ public class StorageManagerActivity extends BaseActivity {
         cacheStatus = new TextView(this);
         cacheStatus.setTextSize(13);
         box.addView(cacheStatus);
+        cacheBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        cacheBar.setMax(100);
+        cacheBar.setVisibility(View.GONE);
+        box.addView(cacheBar);
         TextView modeLabel = new TextView(this);
         modeLabel.setText(getString(R.string.storage_clear_mode));
         modeLabel.setTextSize(13);
@@ -245,15 +265,21 @@ public class StorageManagerActivity extends BaseActivity {
         LinearLayout cacheRow = new LinearLayout(this);
         cacheRow.setOrientation(LinearLayout.HORIZONTAL);
         box.addView(cacheRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        MaterialButton loadCache = new MaterialButton(this);
-        loadCache.setText(getString(R.string.storage_load));
-        cacheRow.addView(loadCache, sp);
-        MaterialButton clearSel = new MaterialButton(this);
-        clearSel.setText(getString(R.string.storage_clear_selected));
-        cacheRow.addView(clearSel, sp);
-        MaterialButton clearAll = new MaterialButton(this);
-        clearAll.setText(getString(R.string.storage_clear_all));
-        box.addView(clearAll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        loadCacheBtn = new MaterialButton(this);
+        loadCacheBtn.setText(getString(R.string.storage_load));
+        cacheRow.addView(loadCacheBtn, sp);
+        selectAllCacheBtn = new MaterialButton(this);
+        selectAllCacheBtn.setText(android.R.string.selectAll);
+        cacheRow.addView(selectAllCacheBtn, sp);
+        LinearLayout cacheActionRow = new LinearLayout(this);
+        cacheActionRow.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(cacheActionRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        clearSelBtn = new MaterialButton(this);
+        clearSelBtn.setText(getString(R.string.storage_clear_selected));
+        cacheActionRow.addView(clearSelBtn, sp);
+        clearAllBtn = new MaterialButton(this);
+        clearAllBtn.setText(getString(R.string.storage_clear_all));
+        cacheActionRow.addView(clearAllBtn, sp);
         cacheList = new ListView(this);
         cacheList.setOnTouchListener((v, event) -> {
             int action = event.getAction();
@@ -271,24 +297,28 @@ public class StorageManagerActivity extends BaseActivity {
             CacheRow row = cacheRows.get(pos);
             row.checked = !row.checked;
             cacheAdapter.notifyDataSetChanged();
+            updateCacheActionButtons();
         });
         cacheList.setOnItemLongClickListener((p, v, pos, id) -> {
             openAppInfo(cacheRows.get(pos).packageName);
             return true;
         });
-        loadCache.setOnClickListener(v -> loadCaches());
-        clearSel.setOnClickListener(v -> {
+        loadCacheBtn.setOnClickListener(v -> loadCaches());
+        selectAllCacheBtn.setOnClickListener(v -> toggleSelectAllCaches());
+        clearSelBtn.setOnClickListener(v -> {
             int mode = PreferenceManager.getDefaultSharedPreferences(this).getInt("cache_clear_mode", 0);
             if (mode == 1) autoClearCaches(true);
             else clearCaches(true);
         });
-        clearAll.setOnClickListener(v -> {
+        clearAllBtn.setOnClickListener(v -> {
             int mode = PreferenceManager.getDefaultSharedPreferences(this).getInt("cache_clear_mode", 0);
             if (mode == 1) autoClearCaches(false);
             else clearCaches(false);
         });
+        updateCacheActionButtons();
 
         refreshVolumes();
+        loadCaches();
     }
 
     private String safeErr(ShellSession.ShellResult r) {
@@ -453,25 +483,22 @@ public class StorageManagerActivity extends BaseActivity {
     }
 
     private void rootEmptyCacheDirsWithVerify(String pkg) {
+        if (!PrivilegeManager.Permissions.isRootShellReady(this)) return;
         try {
             String[] dirs = new String[]{
                     "/data/data/" + pkg + "/cache",
                     "/data/data/" + pkg + "/code_cache",
                     "/data/user_de/0/" + pkg + "/cache",
+                    "/data/user_de/0/" + pkg + "/code_cache",
                     "/data/media/0/Android/data/" + pkg + "/cache"
             };
-            StringBuilder script = new StringBuilder("rm -rf");
+            StringBuilder script = new StringBuilder();
             for (String dir : dirs) {
-                script.append(' ').append(ShellQuote.escapeShellArg(dir));
+                String q = ShellQuote.escapeShellArg(dir);
+                script.append("[ -d ").append(q).append(" ] && find ").append(q)
+                        .append(" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + 2>/dev/null; ");
             }
-            script.append(" 2>/dev/null; ec=$?; echo RM_EXIT=$ec");
-            ShellSession.ShellResult r = PrivilegeManager.Root.executeFs(StorageManagerActivity.this, script.toString(), 60);
-            boolean ok = r.isSuccess() && r.output() != null && r.output().contains("RM_EXIT=0");
-            if (!ok) {
-                String err = r.error() == null ? "" : r.error().trim();
-                if (err.isEmpty() && r.output() != null) err = r.output().trim();
-                Extensions.showMessage(StorageManagerActivity.this, err.isEmpty() ? getString(R.string.storage_cleared_x, 0, 1) : err);
-            }
+            PrivilegeManager.Root.executeFs(StorageManagerActivity.this, script.toString(), 30);
         } catch (Exception ignored) {
         }
     }
@@ -539,7 +566,7 @@ public class StorageManagerActivity extends BaseActivity {
             Map<String, Long> buckets = new HashMap<>();
             String[] names = new String[]{"Images", "Videos", "Audio", "Documents", "Archives", "APKs", "Other"};
             for (String n : names) buckets.put(n, 0L);
-            PriorityQueue<FileRow> top = new PriorityQueue<>(40, Comparator.comparingLong(a -> a.size));
+            PriorityQueue<FileRow> top = new PriorityQueue<>(100, Comparator.comparingLong(a -> a.size));
             long totalFiles = 0;
             try {
                 File rootDir = Environment.getExternalStorageDirectory();
@@ -566,7 +593,7 @@ public class StorageManagerActivity extends BaseActivity {
                                 String bucket = bucketFor(kid.getName());
                                 buckets.put(bucket, buckets.get(bucket) + len);
                                 if (len > 1024 * 1024) {
-                                    if (top.size() < 40) {
+                                    if (top.size() < 100) {
                                         top.offer(new FileRow(kid, len, bucket));
                                     } else if (len > top.peek().size) {
                                         top.poll();
@@ -609,12 +636,10 @@ public class StorageManagerActivity extends BaseActivity {
 
     private boolean isSymlink(File f) {
         try {
-            File canon;
             if (Build.VERSION.SDK_INT >= 26) {
-                canon = f.getCanonicalFile();
-            } else {
-                canon = new File(f.getCanonicalPath());
+                return java.nio.file.Files.isSymbolicLink(f.toPath());
             }
+            File canon = new File(f.getCanonicalPath());
             File parent = f.getAbsoluteFile().getParentFile();
             return parent != null && !canon.getParent().equals(parent.getCanonicalPath());
         } catch (Exception e) {
@@ -679,10 +704,16 @@ public class StorageManagerActivity extends BaseActivity {
     private void updateDeleteSelectedBtn() {
         if (deleteSelectedBtn == null) return;
         int count = 0;
+        long bytes = 0L;
         for (FileRow row : largeVisible) {
-            if (row.checked) count++;
+            if (row.checked) {
+                count++;
+                bytes += row.size;
+            }
         }
-        deleteSelectedBtn.setText(count == 0 ? getString(R.string.storage_delete_selected) : getString(R.string.storage_delete_selected_n, count));
+        deleteSelectedBtn.setText(count == 0
+                ? getString(R.string.storage_delete_selected)
+                : getString(R.string.storage_delete_selected_n, count) + " (" + FileSize.getHumanReadableFileSize(bytes) + ")");
         deleteSelectedBtn.setEnabled(count > 0);
     }
 
@@ -1024,7 +1055,10 @@ public class StorageManagerActivity extends BaseActivity {
                 sub.setTextColor(onVariant);
                 text.addView(sub);
                 line.addView(text);
-                box.setOnCheckedChangeListener((b, checked) -> row.checked = checked);
+                box.setOnCheckedChangeListener((b, checked) -> {
+                    row.checked = checked;
+                    updateCacheActionButtons();
+                });
                 return line;
             }
         };
@@ -1042,13 +1076,59 @@ public class StorageManagerActivity extends BaseActivity {
         }
     }
 
+    private void toggleSelectAllCaches() {
+        if (cacheRows.isEmpty()) return;
+        boolean allChecked = true;
+        for (CacheRow row : cacheRows) {
+            if (!row.checked) {
+                allChecked = false;
+                break;
+            }
+        }
+        boolean next = !allChecked;
+        for (CacheRow row : cacheRows) {
+            row.checked = next;
+        }
+        if (cacheAdapter != null) cacheAdapter.notifyDataSetChanged();
+        updateCacheActionButtons();
+    }
+
+    private void updateCacheActionButtons() {
+        boolean busy = loadingCaches || clearingCaches;
+        if (loadCacheBtn != null) loadCacheBtn.setEnabled(!busy);
+        boolean hasRows = !cacheRows.isEmpty();
+        if (selectAllCacheBtn != null) selectAllCacheBtn.setEnabled(!busy && hasRows);
+        if (clearAllBtn != null) clearAllBtn.setEnabled(!busy && hasRows);
+        int selectedCount = 0;
+        long selectedBytes = 0L;
+        for (CacheRow row : cacheRows) {
+            if (row.checked) {
+                selectedCount++;
+                selectedBytes += row.cacheBytes;
+            }
+        }
+        if (clearSelBtn != null) {
+            clearSelBtn.setText(selectedCount == 0
+                    ? getString(R.string.storage_clear_selected)
+                    : getString(R.string.storage_clear_selected) + " (" + selectedCount + " · " + FileSize.getHumanReadableFileSize(selectedBytes) + ")");
+            clearSelBtn.setEnabled(!busy && selectedCount > 0);
+        }
+    }
+
     private void loadCaches() {
+        if (loadingCaches || clearingCaches) return;
+        loadingCaches = true;
+        updateCacheActionButtons();
         cacheStatus.setText(getString(R.string.storage_loading_caches));
+        if (cacheBar != null) {
+            cacheBar.setVisibility(View.VISIBLE);
+            cacheBar.setIndeterminate(true);
+        }
         AppExecutors.io().execute(() -> {
             List<CacheRow> rows = new ArrayList<>();
-            boolean rootReady = PrivilegeManager.Permissions.isRootShellReady(StorageManagerActivity.this);
-            Map<String, Long> rootSizes = rootReady ? readCacheSizesViaRoot() : new HashMap<>();
             boolean statsReady = Build.VERSION.SDK_INT >= 26 && PrivilegeManager.Permissions.hasUsageAccess(StorageManagerActivity.this);
+            boolean rootReady = !statsReady && PrivilegeManager.Permissions.isRootShellReady(StorageManagerActivity.this);
+            Map<String, Long> rootSizes = rootReady ? readCacheSizesViaRoot() : new HashMap<>();
             PackageManager pm = getPackageManager();
             List<ApplicationInfo> apps;
             try {
@@ -1063,8 +1143,7 @@ public class StorageManagerActivity extends BaseActivity {
                 } else if (rootSizes.containsKey(app.packageName)) {
                     cache = rootSizes.get(app.packageName);
                 }
-                if (cache < 0) continue;
-                if (cache == 0 && !statsReady) continue;
+                if (cache <= 0) continue;
                 String label;
                 try {
                     label = String.valueOf(pm.getApplicationLabel(app));
@@ -1075,6 +1154,11 @@ public class StorageManagerActivity extends BaseActivity {
             }
             rows.sort((a, b) -> Long.compare(b.cacheBytes, a.cacheBytes));
             handler.post(() -> {
+                loadingCaches = false;
+                if (cacheBar != null && !clearingCaches) {
+                    cacheBar.setIndeterminate(false);
+                    cacheBar.setVisibility(View.GONE);
+                }
                 cacheRows.clear();
                 cacheRows.addAll(rows);
                 cacheAdapter.notifyDataSetChanged();
@@ -1083,16 +1167,23 @@ public class StorageManagerActivity extends BaseActivity {
                 if (rows.isEmpty()) {
                     if (Build.VERSION.SDK_INT >= 26 && !PrivilegeManager.Permissions.hasUsageAccess(StorageManagerActivity.this) && !rootReady) {
                         cacheStatus.setText(getString(R.string.storage_grant_usage));
-                        MaterialButton grant = new MaterialButton(StorageManagerActivity.this);
-                        grant.setText(getString(R.string.storage_grant_usage_btn));
-                        grant.setOnClickListener(v -> PrivilegeManager.Permissions.ensureUsageAccess(StorageManagerActivity.this));
-                        ((ViewGroup) cacheList.getParent()).addView(grant, ((ViewGroup) cacheList.getParent()).indexOfChild(cacheList));
+                        if (grantUsageBtn == null) {
+                            grantUsageBtn = new MaterialButton(StorageManagerActivity.this);
+                            grantUsageBtn.setText(getString(R.string.storage_grant_usage_btn));
+                            grantUsageBtn.setOnClickListener(v -> PrivilegeManager.Permissions.ensureUsageAccess(StorageManagerActivity.this));
+                            ViewGroup parent = (ViewGroup) cacheList.getParent();
+                            parent.addView(grantUsageBtn, parent.indexOfChild(cacheList));
+                        }
+                        grantUsageBtn.setVisibility(View.VISIBLE);
                     } else {
+                        if (grantUsageBtn != null) grantUsageBtn.setVisibility(View.GONE);
                         cacheStatus.setText(getString(R.string.storage_no_caches));
                     }
                 } else {
+                    if (grantUsageBtn != null) grantUsageBtn.setVisibility(View.GONE);
                     cacheStatus.setText(getString(R.string.storage_apps_cache, rows.size(), FileSize.getHumanReadableFileSize(total)));
                 }
+                updateCacheActionButtons();
             });
         });
     }
@@ -1147,6 +1238,7 @@ public class StorageManagerActivity extends BaseActivity {
     }
 
     private void clearCaches(boolean selectedOnly) {
+        if (clearingCaches) return;
         List<String> targets = new ArrayList<>();
         for (CacheRow r : cacheRows) {
             if (!selectedOnly || r.checked) targets.add(r.packageName);
@@ -1167,81 +1259,104 @@ public class StorageManagerActivity extends BaseActivity {
         new MaterialAlertDialogBuilder(this)
                 .setTitle(selectedOnly ? getString(R.string.storage_clear_sel) : getString(R.string.storage_clear_all_caches))
                 .setMessage(getString(R.string.storage_apps_n, targets.size()))
-                .setPositiveButton(getString(R.string.clear), (d, w) -> AppExecutors.io().execute(() -> {
-                    int ok = 0;
-                    List<String> failures = new ArrayList<>();
-                    String firstError = "";
-                    for (String pkg : targets) {
-                        try {
-                            String[] dirs = new String[]{
-                                    "/data/data/" + pkg + "/cache",
-                                    "/data/data/" + pkg + "/code_cache",
-                                    "/data/user_de/0/" + pkg + "/cache",
-                                    "/data/media/0/Android/data/" + pkg + "/cache"
-                            };
-                            StringBuilder script = new StringBuilder("rm -rf");
-                            for (String dir : dirs) {
-                                script.append(' ').append(ShellQuote.escapeShellArg(dir));
-                            }
-                            script.append(" 2>/dev/null; ec=$?; ");
-                            for (String dir : dirs) {
-                                script.append("if [ -e ").append(ShellQuote.escapeShellArg(dir)).append(" ] || [ -L ").append(ShellQuote.escapeShellArg(dir)).append(" ]; then echo LEFT: ").append(ShellQuote.escapeShellArg(dir)).append("; fi; ");
-                            }
-                            script.append("echo RM_EXIT=$ec");
-                            ShellSession.ShellResult r = PrivilegeManager.Root.executeFs(StorageManagerActivity.this, script.toString(), 60);
-                            boolean clearedOk = r.isSuccess() && r.output() != null && r.output().contains("RM_EXIT=0") && !r.output().contains("LEFT:");
-                            if (clearedOk) {
-                                ok++;
-                            } else {
-                                failures.add(pkg);
-                                if (firstError.isEmpty()) {
-                                    String err = r.error() == null ? "" : r.error().trim();
-                                    if (err.isEmpty() && r.output() != null) err = r.output().trim();
-                                    if (!err.isEmpty()) firstError = err.length() > 300 ? err.substring(0, 300) : err;
+                .setPositiveButton(getString(R.string.clear), (d, w) -> {
+                    clearingCaches = true;
+                    updateCacheActionButtons();
+                    if (cacheBar != null) {
+                        cacheBar.setVisibility(View.VISIBLE);
+                        cacheBar.setIndeterminate(false);
+                        cacheBar.setMax(targets.size());
+                        cacheBar.setProgress(0);
+                    }
+                    cacheStatus.setText("0 / " + targets.size());
+                    AppExecutors.io().execute(() -> {
+                        int ok = 0;
+                        int processed = 0;
+                        List<String> failures = new ArrayList<>();
+                        String firstError = "";
+                        final int batchSize = 25;
+                        for (int start = 0; start < targets.size(); start += batchSize) {
+                            int end = Math.min(start + batchSize, targets.size());
+                            List<String> batch = targets.subList(start, end);
+                            StringBuilder script = new StringBuilder();
+                            for (String pkg : batch) {
+                                String[] dirs = new String[]{
+                                        "/data/data/" + pkg + "/cache",
+                                        "/data/data/" + pkg + "/code_cache",
+                                        "/data/user_de/0/" + pkg + "/cache",
+                                        "/data/user_de/0/" + pkg + "/code_cache",
+                                        "/data/media/0/Android/data/" + pkg + "/cache"
+                                };
+                                script.append("pkg_fail=0; ");
+                                for (String dir : dirs) {
+                                    String q = ShellQuote.escapeShellArg(dir);
+                                    script.append("if [ -d ").append(q).append(" ]; then find ").append(q)
+                                            .append(" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + 2>/dev/null || pkg_fail=1; fi; ");
                                 }
+                                script.append("if [ $pkg_fail -eq 0 ]; then echo OK:").append(pkg)
+                                        .append("; else echo FAIL:").append(pkg).append("; fi\n");
                             }
-                        } catch (Exception e) {
-                            failures.add(pkg);
-                            if (firstError.isEmpty() && e.getMessage() != null) firstError = e.getMessage();
+                            try {
+                                ShellSession.ShellResult r = PrivilegeManager.Root.executeFs(StorageManagerActivity.this, script.toString(), 90);
+                                String out = r.output() == null ? "" : r.output();
+                                if (r.isSuccess() && out.contains("OK:")) {
+                                    for (String pkg : batch) {
+                                        if (out.contains("OK:" + pkg)) {
+                                            ok++;
+                                        } else {
+                                            failures.add(pkg);
+                                        }
+                                    }
+                                } else {
+                                    failures.addAll(batch);
+                                    if (firstError.isEmpty()) {
+                                        String err = r.error() == null ? "" : r.error().trim();
+                                        if (err.isEmpty()) err = out.trim();
+                                        if (!err.isEmpty()) firstError = err.length() > 300 ? err.substring(0, 300) : err;
+                                    }
+                                }
+                            } catch (Exception e) {
+                                failures.addAll(batch);
+                                if (firstError.isEmpty() && e.getMessage() != null) firstError = e.getMessage();
+                            }
+                            processed = end;
+                            final int prog = processed;
+                            handler.post(() -> {
+                                if (cacheBar != null) cacheBar.setProgress(prog);
+                                cacheStatus.setText(prog + " / " + targets.size());
+                            });
                         }
-                    }
-                    try {
-                        PrivilegeManager.Root.execute(StorageManagerActivity.this, "pm trim-caches 9223372036854775807", 90);
-                    } catch (Exception ignored) {
-                    }
-                    if (!failures.isEmpty()) {
                         try {
-                            ShellSession.ShellResult diag = PrivilegeManager.Root.executeFs(StorageManagerActivity.this, "id; ls -ld " + ShellQuote.escapeShellArg("/data/data/" + failures.get(0) + "/cache") + " 2>&1", 15);
-                            String extra = diag.output() == null ? "" : diag.output().trim();
-                            String derr = diag.error() == null ? "" : diag.error().trim();
-                            if (!derr.isEmpty()) extra = (extra + " " + derr).trim();
-                            if (!extra.isEmpty()) firstError = (firstError + "\n" + extra).trim();
+                            PrivilegeManager.Root.execute(StorageManagerActivity.this, "pm trim-caches 9223372036854775807", 90);
                         } catch (Exception ignored) {
                         }
-                    }
-                    int done = ok;
-                    int total = targets.size();
-                    List<String> failedPkgs = new ArrayList<>(failures);
-                    String errText = firstError;
-                    handler.post(() -> {
-                        Extensions.showMessage(StorageManagerActivity.this, getString(R.string.storage_cleared_x, done, total));
-                        if (!failedPkgs.isEmpty()) {
-                            StringBuilder names = new StringBuilder();
-                            int shown = Math.min(failedPkgs.size(), 5);
-                            for (int i = 0; i < shown; i++) {
-                                if (i > 0) names.append(", ");
-                                names.append(failedPkgs.get(i));
+                        int done = ok;
+                        int total = targets.size();
+                        List<String> failedPkgs = new ArrayList<>(failures);
+                        String errText = firstError;
+                        handler.post(() -> {
+                            clearingCaches = false;
+                            if (cacheBar != null) cacheBar.setVisibility(View.GONE);
+                            updateCacheActionButtons();
+                            Extensions.showMessage(StorageManagerActivity.this, getString(R.string.storage_cleared_x, done, total));
+                            if (!failedPkgs.isEmpty()) {
+                                StringBuilder names = new StringBuilder();
+                                int shown = Math.min(failedPkgs.size(), 5);
+                                for (int i = 0; i < shown; i++) {
+                                    if (i > 0) names.append(", ");
+                                    names.append(failedPkgs.get(i));
+                                }
+                                new MaterialAlertDialogBuilder(StorageManagerActivity.this)
+                                        .setTitle(getString(R.string.storage_some_not_cleared))
+                                        .setMessage(getString(R.string.storage_apps_failed, failedPkgs.size(), names.length() == 0 ? "" : ": " + names, errText.isEmpty() ? "" : "\n\n" + errText))
+                                        .setPositiveButton(android.R.string.ok, null)
+                                        .show();
                             }
-                            new MaterialAlertDialogBuilder(StorageManagerActivity.this)
-                                    .setTitle(getString(R.string.storage_some_not_cleared))
-                                    .setMessage(getString(R.string.storage_apps_failed, failedPkgs.size(), names.length() == 0 ? "" : ": " + names, errText.isEmpty() ? "" : "\n\n" + errText))
-                                    .setPositiveButton(android.R.string.ok, null)
-                                    .show();
-                        }
-                        loadCaches();
-                        refreshVolumes();
+                            loadCaches();
+                            refreshVolumes();
+                        });
                     });
-                }))
+                })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }

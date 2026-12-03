@@ -219,12 +219,12 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 			"[" +
 			"{\"id\":\"panel_btn_select_all\",\"title\":\"Select All\",\"disabled\":false}," +
 			"{\"id\":\"panel_btn_copy\",\"title\":\"Copy\",\"disabled\":false}," +
+			"{\"id\":\"panel_btn_cut\",\"title\":\"Cut\",\"disabled\":false}," +
 			"{\"id\":\"panel_btn_paste\",\"title\":\"Paste\",\"disabled\":false}," +
 			"{\"id\":\"id_btn\",\"title\":\"ID\",\"disabled\":false}," +
 			"{\"id\":\"goto_id_btn\",\"title\":\"Goto ID\",\"disabled\":false}," +
 			"{\"id\":\"goto_btn\",\"title\":\"Go To\",\"disabled\":false}," +
 			"{\"id\":\"translate_btn\",\"title\":\"Translate\",\"disabled\":false}," +
-			"{\"id\":\"panel_btn_cut\",\"title\":\"Cut\",\"disabled\":false}," +
 			"{\"id\":\"comment_btn\",\"title\":\"Toggle comment\",\"disabled\":false}," +
 			"{\"id\":\"openLink_btn\",\"title\":\"Open link\",\"disabled\":false}," +
 			"{\"id\":\"share_btn\",\"title\":\"Share\",\"disabled\":false}," +
@@ -232,12 +232,22 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 			"{\"id\":\"delete_btn\",\"title\":\"Delete\",\"disabled\":false}," +
 			"{\"id\":\"customize_btn\",\"title\":\"Customize\",\"disabled\":false}" +
 			"]";
-			prefs.edit().putString("menu_order", jsonConfig).apply();
+			prefs.edit()
+					.putString("menu_order", jsonConfig)
+					.putBoolean("menu_order_cut_promoted_v1", true)
+					.apply();
 		}
 		
 		// 4. Parse the JSON (only using IDs as before)
 		try {
 			JSONArray jsonArray = new JSONArray(jsonConfig);
+			if (!prefs.getBoolean("menu_order_cut_promoted_v1", false)) {
+				jsonArray = promoteCutButtonOnce(jsonArray);
+				prefs.edit()
+						.putString("menu_order", jsonArray.toString())
+						.putBoolean("menu_order_cut_promoted_v1", true)
+						.apply();
+			}
 			menuItems.clear();
 			
 			for (int i = 0; i < jsonArray.length(); i++) {
@@ -270,19 +280,63 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 			menuItems.clear();
 			menuItems.add("panel_btn_select_all");
 			menuItems.add("panel_btn_copy");
+			menuItems.add("panel_btn_cut");
 			menuItems.add("panel_btn_paste");
 			menuItems.add("id_btn");
 			menuItems.add("goto_id_btn");
 			menuItems.add("goto_btn");
 			menuItems.add("translate_btn");
-			menuItems.add("panel_btn_cut");
 			menuItems.add("comment_btn");
 			menuItems.add("openLink_btn");
 			menuItems.add("share_btn");
 			menuItems.add("panel_btn_long_select");
 			menuItems.add("delete_btn");
-			menuItems.add("id_btn");
-			menuItems.add("goto_id_btn");
+		}
+	}
+
+	private JSONArray promoteCutButtonOnce(JSONArray jsonArray) {
+		try {
+			if (isMenuIdDisabled(jsonArray, "panel_btn_cut")) {
+				return jsonArray;
+			}
+			JSONObject cutObj = null;
+			List<JSONObject> rest = new ArrayList<>();
+			for (int i = 0; i < jsonArray.length(); i++) {
+				JSONObject item = jsonArray.getJSONObject(i);
+				if ("panel_btn_cut".equals(item.optString("id"))) {
+					if (cutObj == null) cutObj = item;
+				} else {
+					rest.add(item);
+				}
+			}
+			if (cutObj == null) {
+				cutObj = new JSONObject();
+				cutObj.put("id", "panel_btn_cut");
+				cutObj.put("title", "Cut");
+				cutObj.put("disabled", false);
+			}
+			int insertAt = -1;
+			for (int i = 0; i < rest.size(); i++) {
+				if ("panel_btn_copy".equals(rest.get(i).optString("id"))) {
+					insertAt = i + 1;
+					break;
+				}
+			}
+			if (insertAt == -1) {
+				for (int i = 0; i < rest.size(); i++) {
+					if ("panel_btn_paste".equals(rest.get(i).optString("id"))) {
+						insertAt = i;
+						break;
+					}
+				}
+			}
+			if (insertAt == -1) insertAt = 0;
+			rest.add(insertAt, cutObj);
+			JSONArray updated = new JSONArray();
+			for (JSONObject obj : rest) updated.put(obj);
+			return updated;
+		} catch (Exception ignored) {
+			return jsonArray;
 		}
 	}
 	

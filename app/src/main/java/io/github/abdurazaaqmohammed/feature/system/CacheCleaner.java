@@ -41,12 +41,12 @@ public class CacheCleaner {
     private static final String[] STORAGE_WORDS = new String[]{
             "storage", "almacenamiento", "stockage", "speicher", "armazenamento",
             "archiviazione", "spazio", "хранилище", "память", "depolama", "saklama",
-            "kullanım", "تخزين", "مساحة", "存储", "儲存", "저장", "ストレージ", "ที่เก็บ", "penyimpanan"
+            "kullanım", "تخزين", "مساحة", "存储", "储存", "占用空间", "儲存", "저장", "ストレージ", "ที่เก็บ", "penyimpanan"
     };
     private static final String[] CLEAR_WORDS = new String[]{
             "clear", "borrar", "vaciar", "vider", "effacer", "supprimer", "leeren",
             "löschen", "limpar", "apagar", "cancella", "svuota", "elimina",
-            "очистить", "стереть", "temizle", "sil", "مسح", "清除", "清理",
+            "очистить", "стереть", "temizle", "sil", "مسح", "清除", "清理", "删除",
             "지우기", "삭제", "消去", "クリア", "ล้าง", "xóa", "hapus"
     };
     private static final String[] CACHE_WORDS = new String[]{
@@ -72,8 +72,8 @@ public class CacheCleaner {
     private static final int STATE_FIND = 0;
     private static final int STATE_AFTER_CLEAR = 1;
     private static final int STATE_BACKING_OUT = 2;
-    private static final long APP_TIMEOUT = 25000L;
-    private static final long ACTION_COOLDOWN = 700L;
+    private static final long APP_TIMEOUT = 12000L;
+    private static final long ACTION_COOLDOWN = 400L;
 
     public static boolean isServiceEnabled(Context context) {
         try {
@@ -274,7 +274,11 @@ public class CacheCleaner {
                         }
                         if (cb != null && item != null) cb.onAppCleared(item.packageName);
                         backOutThenNext();
-                    }, 1500);
+                    }, 700);
+                    return;
+                }
+                if (hasDisabledClearCache(root)) {
+                    skipCurrent("already_empty");
                     return;
                 }
                 AccessibilityNodeInfo storage = findStorage(root);
@@ -360,6 +364,31 @@ public class CacheCleaner {
             return clickable;
         }
         return null;
+    }
+
+    private static boolean hasDisabledClearCache(AccessibilityNodeInfo root) {
+        List<AccessibilityNodeInfo> all = new ArrayList<>();
+        collectTextNodes(root, all);
+        for (AccessibilityNodeInfo node : all) {
+            String text = nodeText(node).toLowerCase(Locale.ROOT);
+            if (text.isEmpty()) continue;
+            if (!containsAny(text, CLEAR_WORDS)) continue;
+            if (!containsAny(text, CACHE_WORDS)) continue;
+            if (containsAny(text, KEEP_WORDS)) continue;
+            AccessibilityNodeInfo clickable = clickableAncestor(node);
+            if (clickable == null) {
+                try {
+                    if (!node.isEnabled()) return true;
+                } catch (Exception ignored) {
+                }
+                continue;
+            }
+            try {
+                if (!clickable.isEnabled()) return true;
+            } catch (Exception ignored) {
+            }
+        }
+        return false;
     }
 
     private static void collectTextNodes(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out) {
