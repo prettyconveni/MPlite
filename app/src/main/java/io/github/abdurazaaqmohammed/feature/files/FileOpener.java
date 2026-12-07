@@ -13,8 +13,11 @@ import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
 
 import io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper;
 import io.github.abdurazaaqmohammed.util.misc.ColorUtil;
+import io.github.abdurazaaqmohammed.ui.common.ArchivePasswordPrompt;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
+import io.github.abdurazaaqmohammed.util.misc.PackageMetaCache;
 import io.github.abdurazaaqmohammed.feature.apk.InstallUtil;
 import io.github.abdurazaaqmohammed.feature.apk.MergeUtil;
 import io.github.abdurazaaqmohammed.util.misc.StickerUtil;
@@ -85,7 +88,6 @@ import io.github.abdurazaaqmohammed.feature.payload.PayloadParser;
 import org.apache.commons.io.FilenameUtils;
 import org.w3c.dom.Document;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.File;
@@ -93,7 +95,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.util.ArrayDeque;
 import java.io.RandomAccessFile;
 import java.util.ArrayList;
@@ -104,7 +105,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -123,6 +123,7 @@ import io.github.abdurazaaqmohammed.ui.main.FileOperationsHelper;
 import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
 import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
 import io.github.abdurazaaqmohammed.feature.apk.ArscEditorPlusActivity;
+import io.github.abdurazaaqmohammed.feature.translation.ArscTranslationActivity;
 import io.github.abdurazaaqmohammed.feature.apk.ArscEditorActivity;
 import io.github.abdurazaaqmohammed.ui.editor.CompareDexActivity;
 import io.github.abdurazaaqmohammed.ui.editor.HexEditorActivity;
@@ -318,7 +319,9 @@ public class FileOpener {
         // A drawable XML is a picture, not a document. Offer the rendered
         // preview wherever an XML file can be opened (archive entries keep
         // their full res/ path, loose files are sniffed by root tag).
-        if (lower.endsWith(".xml") && isDrawableXml(file, zipFile, zipEntryPath)) {
+        if (lower.endsWith(".xml") && (zipFile != null && zipEntryPath != null
+                ? ApkDrawableRenderer.isDrawableXmlEntry(zipFile, zipEntryPath)
+                : (file != null && ApkDrawableRenderer.isDrawableXmlFile(null, file.getAbsolutePath())))) {
             actionIds.add(BUILTIN_DRAWABLE);
             actionNames.add(context.getString(R.string.drawable_preview));
             actionIcons.add(R.drawable.image_24px);
@@ -396,6 +399,7 @@ public class FileOpener {
             actionNames.clear();
             actionIcons.clear();
             for (OpenWithOrder.Option opt : visibleOptions) {
+                if (OpenWithOrder.BUILTIN_DEX_COMPARE.equals(opt.id) && !isCompareDiffName(fileName)) continue;
                 actionIds.add(opt.id);
                 actionNames.add(context.getString(opt.labelRes));
                 actionIcons.add(opt.iconRes);
@@ -446,20 +450,17 @@ public class FileOpener {
         actualView.setTextSize(12);
         content.addView(reportedView);
         content.addView(actualView);
-        SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(context);
-        SwitchMaterial useActualSwitch =
-                new SwitchMaterial(context);
-        useActualSwitch.setText(R.string.use_actual_mime);
-        useActualSwitch.setChecked(settings.getBoolean("fix_mime_type", false));
-        useActualSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
-                settings.edit().putBoolean("fix_mime_type", isChecked).apply());
-        content.addView(useActualSwitch);
-        content.addView(gridView);
+        String initialReported = null;
         try {
-            reportedView.setText(context.getString(R.string.reported_mime) + ": "
-                    + MimeUtil.getReportedMimeType(context, file));
+            initialReported = MimeUtil.getReportedMimeType(context, file);
+            reportedView.setText(context.getString(R.string.reported_mime) + ": " + initialReported);
         } catch (Exception ignored) {
         }
+        SwitchMaterial useActualSwitch = new SwitchMaterial(context);
+        useActualSwitch.setText(R.string.use_actual_mime);
+        useActualSwitch.setChecked(MimeUtil.shouldAutoDetectMime(initialReported, fileName));
+        content.addView(useActualSwitch);
+        content.addView(gridView);
         AppExecutors.io().execute(() -> {
             String real = MimeUtil.getRealMimeType(file);
             context.handler.post(() -> {
@@ -529,16 +530,29 @@ public class FileOpener {
     private static final String BUILTIN_SQLITE = OpenWithOrder.BUILTIN_SQLITE;
     private static final String BUILTIN_ARM64 = OpenWithOrder.BUILTIN_ARM64;
     private static final String BUILTIN_BOOT = OpenWithOrder.BUILTIN_BOOT;
+    private static final String BUILTIN_DEX_COMPARE = OpenWithOrder.BUILTIN_DEX_COMPARE;
 
-    private static boolean isDrawableXml(File file, File zipFile, String zipEntryPath) {
-        if (zipEntryPath != null) {
-            return zipFile != null
-                    ? ApkDrawableRenderer.isDrawableXmlEntry(zipFile, zipEntryPath)
-                    : ApkDrawableRenderer.isDrawableXmlPath(zipEntryPath);
+    public static boolean isCompareDiffName(String fileName) {
+        if (fileName == null) return false;
+        String lower = fileName.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".mtcr") || lower.endsWith(".dexdiff");
+    }
+
+    private static boolean isCompareDiffContent(File file) {
+        if (file == null || !file.isFile() || !appReadable(file)) return false;
+        try {
+            return ArchiveBrowseUtil.isZipLike(file)
+                    && MimeUtil.MIME_DEX_COMPARE.equals(MimeUtil.getRealMimeType(file));
+        } catch (Exception ignored) {
+            return false;
         }
-        if (file == null) return false;
-        if (ApkDrawableRenderer.isDrawableXmlPath(file.getAbsolutePath())) return true;
-        return ApkDrawableRenderer.isDrawableXmlFile(null, file.getAbsolutePath());
+    }
+
+    private void openCompareDex(File file) {
+        withReadableCopy(file, readable -> {
+            context.startActivity(CompareDexActivity.intentForDiffFile(context, readable));
+            notifyFileOpened(readable);
+        });
     }
 
     private static String builtinDefaultKey(String fileName) {
@@ -723,6 +737,10 @@ public class FileOpener {
                 if (file == null) return;
                 withReadableCopy(file, readable -> showShellScriptDialog(readable, file, fileName));
                 notifyFileOpened(file);
+                break;
+            case BUILTIN_DEX_COMPARE:
+                if (file == null) return;
+                openCompareDex(file);
                 return;
             default:
                 return;
@@ -775,6 +793,10 @@ public class FileOpener {
         String key = builtinDefaultKey(fileName);
         String def = PreferenceManager.getDefaultSharedPreferences(context).getString(key, null);
         if (def == null) return false;
+        if (isCompareDiffName(fileName) && BUILTIN_ARCHIVE.equals(def)) {
+            PreferenceManager.getDefaultSharedPreferences(context).edit().remove(key).apply();
+            return false;
+        }
         switch (def) {
             case BUILTIN_TEXT:
             case BUILTIN_ARCHIVE:
@@ -795,6 +817,7 @@ public class FileOpener {
             case "builtin_linux_script":
             case BUILTIN_ARM64:
             case BUILTIN_BOOT:
+            case BUILTIN_DEX_COMPARE:
                 runBuiltinTool(def, file, fileName, zipFile, zipEntryPath);
                 return true;
             default:
@@ -949,6 +972,9 @@ public class FileOpener {
             }
         }
         if (!anyDefault) return false;
+        if (isCompareDiffName(fileName)) {
+            return prefs.contains(defaultAppKey(MimeUtil.MIME_DEX_COMPARE));
+        }
         String byName = MimeUtil.getMimeTypeFromExtension(MimeUtil.logicalDisplayName(fileName));
         if (byName != null && prefs.contains(defaultAppKey(byName))) return true;
         if (prefs.contains(defaultAppKey("application/octet-stream"))) return true;
@@ -1048,23 +1074,26 @@ public class FileOpener {
         }
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         PackageManager pm = context.getPackageManager();
-        List<ResolveInfo> apps = pm.queryIntentActivities(
-                new Intent(Intent.ACTION_VIEW).setDataAndType(uri, chosenMime),
-                PackageManager.MATCH_DEFAULT_ONLY);
-        if (apps.isEmpty()) {
-            Extensions.showMessage(context, R.string.no_apps_found);
-            return;
-        }
-        apps.sort((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(
-                String.valueOf(a.loadLabel(pm)), String.valueOf(b.loadLabel(pm))));
+        List<ResolveInfo> apps = new ArrayList<>();
+
+        LinearLayout wrapper = new LinearLayout(context);
+        wrapper.setOrientation(LinearLayout.VERTICAL);
+        android.widget.ProgressBar loadingBar = new android.widget.ProgressBar(context);
+        int pad = (int) (16 * context.getResources().getDisplayMetrics().density + 0.5f);
+        loadingBar.setPadding(0, pad, 0, pad);
+        wrapper.addView(loadingBar);
+
         RecyclerView list = new RecyclerView(context);
         list.setLayoutManager(new LinearLayoutManager(context));
+        list.setVisibility(View.GONE);
+        wrapper.addView(list);
+
         AlertDialog dialog = dialogUtil.getDialogBuilder()
                 .setTitle(context.rss.getString(R.string.open_with) + ": " + fileName + " (" + chosenMime + ")")
-                .setView(list)
+                .setView(wrapper)
                 .setNegativeButton(android.R.string.cancel, null)
                 .create();
-        list.setAdapter(new RecyclerView.Adapter<>() {
+        RecyclerView.Adapter<RecyclerView.ViewHolder> adapter = new RecyclerView.Adapter<>() {
             @NonNull
             @Override
             public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -1072,15 +1101,15 @@ public class FileOpener {
                 row.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                int pad = (int) (12 * context.getResources().getDisplayMetrics().density + 0.5f);
-                row.setPadding(pad, pad, pad, pad);
+                int rowPad = (int) (12 * context.getResources().getDisplayMetrics().density + 0.5f);
+                row.setPadding(rowPad, rowPad, rowPad, rowPad);
                 ImageView icon = new ImageView(context);
                 int s = (int) (40 * context.getResources().getDisplayMetrics().density + 0.5f);
                 icon.setLayoutParams(new LinearLayout.LayoutParams(s, s));
                 LinearLayout texts = new LinearLayout(context);
                 texts.setOrientation(LinearLayout.VERTICAL);
                 LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                tp.leftMargin = pad;
+                tp.leftMargin = rowPad;
                 TextView name = new TextView(context);
                 name.setTextSize(15);
                 TextView sub = new TextView(context);
@@ -1101,11 +1130,27 @@ public class FileOpener {
                 ImageView icon = (ImageView) row.getChildAt(0);
                 TextView name = (TextView) texts.getChildAt(0);
                 TextView sub = (TextView) texts.getChildAt(1);
-                try {
-                    icon.setImageDrawable(info.loadIcon(pm));
-                } catch (Exception ignored) {
+                String compKey = PackageMetaCache.componentKey(
+                        info.activityInfo.packageName, info.activityInfo.name);
+                android.graphics.drawable.Drawable cachedIcon = PackageMetaCache.peekIcon(compKey);
+                if (cachedIcon != null) {
+                    icon.setTag(null);
+                    icon.setImageDrawable(cachedIcon);
+                } else {
+                    icon.setTag(compKey);
+                    icon.setImageResource(R.drawable.apk_document_24px);
+                    AppExecutors.io().execute(() -> {
+                        android.graphics.drawable.Drawable loaded = PackageMetaCache.getOrLoadIcon(pm, info);
+                        if (loaded != null) {
+                            AppExecutors.runOnUiIfAlive(context, () -> {
+                                if (compKey.equals(icon.getTag())) {
+                                    icon.setImageDrawable(loaded);
+                                }
+                            });
+                        }
+                    });
                 }
-                String label = String.valueOf(info.loadLabel(pm));
+                String label = PackageMetaCache.getOrLoadLabel(pm, info);
                 name.setText(label);
                 String currentDef = prefs.getString(defaultAppKey(chosenMime), null);
                 boolean isDef = currentDef != null && currentDef.equals(
@@ -1147,8 +1192,36 @@ public class FileOpener {
             public int getItemCount() {
                 return apps.size();
             }
-        });
+        };
+        list.setAdapter(adapter);
         dialogUtil.styleAlertDialog(dialog);
+
+        AppExecutors.io().execute(() -> {
+            List<ResolveInfo> queried = pm.queryIntentActivities(
+                    new Intent(Intent.ACTION_VIEW).setDataAndType(uri, chosenMime),
+                    PackageManager.MATCH_DEFAULT_ONLY);
+            List<ResolveInfo> sorted = queried == null ? new ArrayList<>() : new ArrayList<>(queried);
+            for (ResolveInfo info : sorted) {
+                PackageMetaCache.getOrLoadLabel(pm, info);
+                PackageMetaCache.getOrLoadIcon(pm, info);
+            }
+            sorted.sort((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(
+                    PackageMetaCache.getOrLoadLabel(pm, a),
+                    PackageMetaCache.getOrLoadLabel(pm, b)));
+            AppExecutors.runOnUiIfAlive(context, () -> {
+                if (!dialog.isShowing()) return;
+                loadingBar.setVisibility(View.GONE);
+                if (sorted.isEmpty()) {
+                    dialog.dismiss();
+                    Extensions.showMessage(context, R.string.no_apps_found);
+                    return;
+                }
+                list.setVisibility(View.VISIBLE);
+                apps.clear();
+                apps.addAll(sorted);
+                adapter.notifyDataSetChanged();
+            });
+        });
     }
 
     private void showFontPreview(File file, String fileName) {
@@ -1239,13 +1312,17 @@ public class FileOpener {
     }
 
 
-    private boolean isValidElfFile(File file) {
+    private int detectElfMachine(File file) {
         try (RandomAccessFile raf = new RandomAccessFile(file, "r");
-             ElfParser ignored = new ElfParser(raf)) {
-            return true;
+             ElfParser elf = new ElfParser(raf)) {
+            return elf.machine;
         } catch (Exception ignored) {
-            return false;
+            return -1;
         }
+    }
+
+    private boolean isValidElfFile(File file) {
+        return detectElfMachine(file) >= 0;
     }
 
     private void openElfFileDefault(File file, String fileName, File originalFile) {
@@ -1259,63 +1336,70 @@ public class FileOpener {
     /** Upper bound of dialog.elf.extra options appended to the dialog. */
     private static final int MAX_ELF_HOOK_OPTIONS = 16;
 
+    private void appendBuiltinElfOptions(List<String> labels, List<Runnable> actions,
+                                         File file, String fileName, File originalFile) {
+        labels.add(context.getString(R.string.hex_editor));
+        actions.add(() -> openHexEditorWithOriginal(file, originalFile));
+        labels.add(context.getString(R.string.text_editor));
+        actions.add(() -> openTextEditorWithOriginal(file, originalFile));
+        labels.add(context.getString(R.string.open_with));
+        actions.add(() -> showOpenWithDialog(file, fileName, null, null, originalFile));
+    }
+
     private void showElfOptionsDialog(File file, String fileName, File originalFile) {
-        final boolean hasDisassembler = isValidElfFile(file);
-        List<String> optionsList = new ArrayList<>();
-        if (hasDisassembler) {
-            optionsList.add("ARM64 Disassembler");
-        }
-        optionsList.add(context.getString(R.string.hex_editor));
-        optionsList.add(context.getString(R.string.text_editor));
-        optionsList.add(context.getString(R.string.open_with));
-        final int builtinCount = optionsList.size();
+        final List<String> optionsList = new ArrayList<>();
+        final List<Runnable> optionActions = new ArrayList<>();
+        appendBuiltinElfOptions(optionsList, optionActions, file, fileName, originalFile);
 
-        // dialog.elf.extra hooks, appended after the built-in options. The
-        // parent registry applies order/hiding and filters disabled packages;
-        // only dedup and the dialog-friendliness cap are added here.
-        List<ExternalActions.Entry> elfHooks = new ArrayList<>();
-        try {
-            Set<String> seenHookIds = new HashSet<>();
-            for (ExternalActions.Entry e : HookRegistry.visibleEntries(context,
-                    PluginContracts.HOOK_ELF_DIALOG_EXTRA)) {
-                if (e == null || e.id == null || e.plugin == null) continue;
-                if (!seenHookIds.add(e.id)) continue;
-                if (elfHooks.size() >= MAX_ELF_HOOK_OPTIONS) break;
-                elfHooks.add(e);
-                optionsList.add(e.title == null || e.title.isEmpty() ? e.id : e.title);
-            }
-        } catch (Exception ignored) {
-        }
-
-        String[] options = optionsList.toArray(new String[0]);
+        ArrayAdapter<String> listAdapter = new ArrayAdapter<>(
+                context, android.R.layout.simple_list_item_1, optionsList);
 
         AlertDialog dialog = dialogUtil.getDialogBuilder()
                 .setTitle("ELF: " + fileName)
-                .setItems(options, (d, which) -> {
-                    if (which >= builtinCount) {
-                        int hookIndex = which - builtinCount;
-                        if (hookIndex >= 0 && hookIndex < elfHooks.size()) {
-                            runElfHookAction(elfHooks.get(hookIndex), file);
-                        }
-                        return;
-                    }
-                    int action = which;
-                    if (hasDisassembler) {
-                        if (action == 0) {
-                            openArm64Disassembler(file, originalFile);
-                            return;
-                        }
-                        action--;
-                    }
-                    switch (action) {
-                        case 0 -> openHexEditorWithOriginal(file, originalFile);
-                        case 1 -> openTextEditorWithOriginal(file, originalFile);
-                        case 2 -> showOpenWithDialog(file, fileName, null, null, originalFile);
+                .setAdapter(listAdapter, (d, which) -> {
+                    if (which >= 0 && which < optionActions.size()) {
+                        optionActions.get(which).run();
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .create();
         dialogUtil.styleAlertDialog(dialog);
+
+        final Context appCtx = context.getApplicationContext();
+        AppExecutors.io().execute(() -> {
+            int machine = detectElfMachine(file);
+            boolean elf = machine >= 0;
+            List<ExternalActions.Entry> freshHooks = new ArrayList<>();
+            try {
+                Set<String> seenHookIds = new HashSet<>();
+                for (ExternalActions.Entry e : HookRegistry.visibleEntries(appCtx,
+                        PluginContracts.HOOK_ELF_DIALOG_EXTRA)) {
+                    if (e == null || e.id == null || e.plugin == null) continue;
+                    if (!seenHookIds.add(e.id)) continue;
+                    if (freshHooks.size() >= MAX_ELF_HOOK_OPTIONS) break;
+                    freshHooks.add(e);
+                }
+            } catch (Exception ignored) {
+            }
+            AppExecutors.runOnUiIfAlive(context, () -> {
+                if (!dialog.isShowing()) return;
+                optionsList.clear();
+                optionActions.clear();
+                if (elf) {
+                    String disasmLabel = machine == 0x28
+                            ? "ARM32 Disassembler"
+                            : (machine == 0xB7 ? "ARM64 Disassembler" : "Native Disassembler");
+                    optionsList.add(disasmLabel);
+                    optionActions.add(() -> openArm64Disassembler(file, originalFile));
+                }
+                appendBuiltinElfOptions(optionsList, optionActions, file, fileName, originalFile);
+                for (ExternalActions.Entry e : freshHooks) {
+                    optionsList.add(e.title == null || e.title.isEmpty() ? e.id : e.title);
+                    optionActions.add(() -> runElfHookAction(e, file));
+                }
+                listAdapter.notifyDataSetChanged();
+            });
+        });
     }
 
     /**
@@ -1658,8 +1742,8 @@ public class FileOpener {
     public void showShellScriptDialog(File readable, File original, String fileName) {
         boolean rootAvailable = false;
         try {
-            RootManager rm = RootManager.getInstance(context);
-            rootAvailable = rm.isRootAvailable() || rm.isRootMode();
+            rootAvailable = PrivilegeManager.Root.isRootMode(context)
+                    || PrivilegeManager.Root.isRootAvailable(context);
         } catch (Exception ignored) {
         }
         LinearLayout root = new LinearLayout(context);
@@ -1685,10 +1769,12 @@ public class FileOpener {
         dialogUtil.styleAlertDialog(dialogUtil.getDialogBuilder()
                 .setTitle(context.getString(R.string.sh_select_action) + ": " + fileName)
                 .setView(root)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setNeutralButton(R.string.command_shell, (dialog, which) -> {
+                .setNegativeButton(R.string.edit, (dialog, which) ->
+                        openTextEditorWithOriginal(readable, original))
+                .setPositiveButton(R.string.command_shell, (dialog, which) -> {
                     Intent intent = new Intent(context, CommandShellActivity.class);
                     intent.putExtra("script_path", readable.getAbsolutePath());
+                    intent.putExtra("run_as_root", runAsRootBox != null && runAsRootBox.isChecked());
                     context.startActivity(intent);
                 })
                 .setPositiveButton(R.string.sh_execute, (dialog, which) -> executeShellScript(
@@ -1699,8 +1785,8 @@ public class FileOpener {
     private void executeShellScript(File readable, File original, String fileName, boolean asRoot) {
         boolean rootAvailable = false;
         try {
-            RootManager rm = RootManager.getInstance(context);
-            rootAvailable = rm.isRootAvailable() || rm.isRootMode();
+            rootAvailable = PrivilegeManager.Root.isRootMode(context)
+                    || PrivilegeManager.Root.isRootAvailable(context);
         } catch (Exception ignored) {
         }
         if (asRoot && !rootAvailable) {
@@ -1855,7 +1941,7 @@ public class FileOpener {
                 openWithDefaultOrDialog(file, fileName);
             }
         } else if (("payload.bin".equalsIgnoreCase(fileName) || fileName.endsWith(".bin") || fileName.endsWith(".payload")) && PayloadParser.isPayload(file)) {
-            PayloadDialog.showForPayload(context, file, pane1);
+            openArchiveOrDefault(file, fileName);
         } else if(HashUtil.isChecksumFile(fileName)) {
             // Entry names resolve next to the manifest: when the manifest was
             // staged from an elevated folder, keep the original parent as the
@@ -1920,17 +2006,15 @@ public class FileOpener {
                 withReadableCopy(file, readable -> showPdfViewer(readable, fileName));
             } else if (FileUtils.matchExt(ext, FileUtils.HTML_EXTS)) {
                 withReadableCopy(file, readable -> showHtmlViewer(readable, fileName));
-            } else if (fileName.endsWith(".mtcr") || fileName.endsWith(".dexdiff")) {
-                withReadableCopy(file, readable -> {
-                    Intent intent = new Intent(context, CompareDexActivity.class)
-                            .putExtra(CompareDexActivity.EXTRA_MTCR_FILE, readable.getAbsolutePath());
-                    context.startActivity(intent);
-                });
+            } else if (isCompareDiffName(fileName)) {
+                openCompareDex(file);
             } else if (fileName.equals("libapp.so") || fileName.equals("libflutter.so")) {
                 withReadableCopy(file, readable -> FlutterToolsDialog.showForLibrary(context, readable, fileName));
             } else if (ext.equals(".db") || ext.equals(".sqlite") || ext.equals(".sqlite3") || ext.equals(".db3")
                     || isDatabaseFile(file, fileName)) {
                 openSqliteViewer(file);
+            } else if (isCompareDiffContent(file)) {
+                openCompareDex(file);
             } else if (ArchiveBrowseUtil.isBrowsable(file)) {
                 // Unhandled extension but the bytes are an archive (zip/7z/rar/
                 // tar/gz/...): an .epub lands here. The user's default app wins
@@ -2009,7 +2093,7 @@ public class FileOpener {
     private File stageZipEntry(ZipEntryInfo zipEntry) throws IOException {
         if (zipEntry == null || zipEntry.isDirectory() || zipEntry.getFullPath() == null) throw new IOException(context.getString(R.string.cannot_open_item));
         File out = new File(context.getCacheDir(), "zip_entry_" + System.currentTimeMillis() + "_" + zipEntry.getName().replaceAll("[^a-zA-Z0-9._-]", "_"));
-        ArchiveBrowseUtil.extractEntry(zipEntry.getZipFile(), zipEntry.getFullPath(), out);
+        ArchivePasswordPrompt.extractEntry(context, zipEntry.getZipFile(), zipEntry.getFullPath(), out);
         return out;
     }
 
@@ -2031,7 +2115,9 @@ public class FileOpener {
                     }
                 });
             } catch (Exception e) {
-                context.handler.post(() -> new ErrorUtil(context).showError(e));
+                if (!TransferCancelledException.isCancellation(e)) {
+                    context.handler.post(() -> new ErrorUtil(context).showError(e));
+                }
             }
         });
     }
@@ -2041,19 +2127,26 @@ public class FileOpener {
         AppExecutors.io().execute(() -> {
             ArrayList<Uri> uris = new ArrayList<>();
             IOException failure = null;
+            boolean cancelled = false;
             for (ZipEntryInfo entry : entries) {
                 if (entry == null || entry.isDirectory()) continue;
                 try {
                     File staged = stageZipEntry(entry);
                     uris.add(FileProvider.getUriForFile(context, context.getPackageName() + ".provider", staged));
                 } catch (IOException e) {
+                    if (TransferCancelledException.isCancellation(e)) {
+                        cancelled = true;
+                        break;
+                    }
                     if (failure == null) failure = e;
                 }
             }
             final IOException finalFailure = failure;
+            final boolean wasCancelled = cancelled;
             context.handler.post(() -> {
                 try {
                     if (uris.isEmpty()) {
+                        if (wasCancelled) return;
                         if (finalFailure != null) new ErrorUtil(context).showError(finalFailure);
                         else Extensions.showMessage(context, R.string.cannot_open_item);
                         return;
@@ -2579,9 +2672,11 @@ public class FileOpener {
     }
 
     private static boolean appReadable(File file) {
+        if (file == null) return false;
         try {
-            if (PrivilegeManager.Shizuku.isAndroidDataPath(file))
+            if (PrivilegeManager.Shizuku.isAndroidDataPath(file) || file.getClass() != File.class) {
                 return new File(file.getAbsolutePath()).canRead();
+            }
             return true;
         } catch (Exception e) {
             return true;
@@ -2601,6 +2696,7 @@ public class FileOpener {
                 try {
                     File staged = PrivilegeManager.Staging.stageForRead(context, file.getAbsolutePath());
                     context.handler.post(() -> {
+                        if (context.isFinishing() || context.isDestroyed()) return;
                         try {
                             cb.onReady(staged);
                         } catch (Exception e) {
@@ -2608,7 +2704,10 @@ public class FileOpener {
                         }
                     });
                 } catch (Exception e) {
-                    context.handler.post(() -> new ErrorUtil(context).showError(e));
+                    context.handler.post(() -> {
+                        if (context.isFinishing() || context.isDestroyed()) return;
+                        new ErrorUtil(context).showError(e);
+                    });
                 }
             });
             return;
@@ -2638,11 +2737,22 @@ public class FileOpener {
             Extensions.showMessage(context, R.string.cannot_open_permission_denied);
             return;
         }
-        Extensions.showMessage(context, R.string.reading_with_elevated_access);
+        // Copying through the privileged backend can take a while for large
+        // files, but finishes near-instantly for small ones. Show the notice
+        // only when staging is still running after a short delay, and retract
+        // it as soon as the copy settles.
+        Runnable stagedNotice = () -> {
+            if (!context.isFinishing() && !context.isDestroyed()) {
+                Extensions.showMessage(context, R.string.reading_with_elevated_access);
+            }
+        };
+        context.handler.postDelayed(stagedNotice, 600);
         AppExecutors.io().execute(() -> {
             try {
                 File staged = PrivilegeManager.Staging.stageForRead(context, file.getAbsolutePath());
+                context.handler.removeCallbacks(stagedNotice);
                 context.handler.post(() -> {
+                    if (context.isFinishing() || context.isDestroyed()) return;
                     try {
                         cb.onReady(staged);
                     } catch (Exception e) {
@@ -2650,9 +2760,28 @@ public class FileOpener {
                     }
                 });
             } catch (Exception e) {
-                context.handler.post(() -> new ErrorUtil(context).showError(e));
+                context.handler.removeCallbacks(stagedNotice);
+                context.handler.post(() -> {
+                    if (context.isFinishing() || context.isDestroyed()) return;
+                    new ErrorUtil(context).showError(e);
+                });
             }
         });
+    }
+
+    /** True when staging this file routes through Shizuku rather than root. */
+    private boolean stagedViaShizuku(File original) {
+        try {
+            return PrivilegeManager.active(context) == PrivilegeManager.Backend.SHIZUKU
+                    && PrivilegeManager.Files.needsElevated(context, original.getAbsolutePath());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private int stagedOpenedMessage(File original) {
+        if (SafFs.isSaf(original)) return R.string.opened_from_provider;
+        return stagedViaShizuku(original) ? R.string.opened_with_shizuku : R.string.opened_with_root;
     }
 
     private Intent rootAwareEditorIntent(File readable, File original) {
@@ -2662,8 +2791,7 @@ public class FileOpener {
             i.putExtra("rootOriginalPath", original.getAbsolutePath());
             // The editor saves through PrivilegeManager.Staging.writeBack, which streams a
             // provider path back into its document; say so instead of "root".
-            Extensions.showMessage(context, SafFs.isSaf(original)
-                    ? R.string.opened_from_provider : R.string.opened_with_root);
+            Extensions.showMessage(context, stagedOpenedMessage(original));
         }
         return i;
     }
@@ -2704,7 +2832,7 @@ public class FileOpener {
         }
         if (!readable.getAbsolutePath().equals(orig.getAbsolutePath())) {
             i.putExtra("rootOriginalPath", orig.getAbsolutePath());
-            Extensions.showMessage(context, R.string.opened_with_root);
+            Extensions.showMessage(context, stagedOpenedMessage(orig));
         }
         context.startActivity(i);
         notifyFileOpened(readable);
@@ -2744,7 +2872,7 @@ public class FileOpener {
             }
             if (!readable.getAbsolutePath().equals(file.getAbsolutePath())) {
                 i.putExtra("rootOriginalPath", file.getAbsolutePath());
-                Extensions.showMessage(context, R.string.opened_with_root);
+                Extensions.showMessage(context, stagedOpenedMessage(file));
             }
             context.startActivity(i);
             notifyFileOpened(readable);
@@ -2901,6 +3029,15 @@ public class FileOpener {
                 .setTitle(R.string.open_with)
                 .setSingleChoiceItems(options, -1, (dialog, which) -> {
                     dialog.dismiss();
+                    if (ArscEditorPlusActivity.MODE_TRANSLATE.equals(modes[which])) {
+                        Intent arscIntent = new Intent(context, ArscTranslationActivity.class)
+                                .putExtra("path", arscFile.getAbsolutePath())
+                                .putExtra("apkPath", apkFile == null ? null : apkFile.getAbsolutePath())
+                                .putExtra("zipEntryPath", entryPath);
+                        if (apkFile != null) context.startActivityForResult(arscIntent, 757);
+                        else context.startActivity(arscIntent);
+                        return;
+                    }
                     Class<?> target = ArscEditorPlusActivity.MODE_EDITOR.equals(modes[which])
                             ? ArscEditorActivity.class
                             : ArscEditorPlusActivity.class;

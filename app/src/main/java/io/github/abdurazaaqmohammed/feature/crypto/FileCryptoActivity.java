@@ -32,6 +32,7 @@ import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -41,8 +42,13 @@ import java.util.Collections;
 import java.util.List;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.data.prefs.MinimizedEditors;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
+import io.github.abdurazaaqmohammed.ui.editor.EditorLongPressHints;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.util.misc.PackageMetaCache;
 
 /** Content-first decryption and file analysis workspace. */
 public class FileCryptoActivity extends BaseActivity {
@@ -66,20 +72,84 @@ public class FileCryptoActivity extends BaseActivity {
 
     private final List<FileCryptoEngine.Finding> findings = new ArrayList<>();
     private File source;
+    private String sourceLabel = "";
     private FileCryptoEngine.Finding selected;
     private FileCryptoEngine.Result lastResult;
     private File lastOutput;
     private android.content.SharedPreferences prefs;
+    private MaterialToolbar toolbar;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("file_crypto_ui", MODE_PRIVATE);
         buildUi();
+        EditorLongPressHints.showMinimizeOnlyHint(this, "file_crypto", R.string.file_crypto_title);
+        ParkedCryptoState parked = takeParkedState(ParkedCryptoState.class);
+        if (parked != null && parked.source != null) {
+            source = parked.source;
+            sourceLabel = parked.sourceLabel != null ? parked.sourceLabel : "";
+            findings.clear();
+            findings.addAll(parked.findings);
+            selected = parked.selected;
+            adapter.clear();
+            for (FileCryptoEngine.Finding f : findings) {
+                adapter.add(f.shortLabel() + "\n" + FileCryptoEngine.formatSize(f.size)
+                        + "  ·  " + f.path);
+            }
+            adapter.notifyDataSetChanged();
+            sourceInfo.setText(getString(R.string.crypto_source) + ": " + source.getName() + "\n"
+                    + source.getAbsolutePath() + (sourceLabel.isEmpty() ? "" : "\n" + sourceLabel));
+            if (parked.statusText != null) statusText.setText(parked.statusText);
+            if (parked.detailText != null) detailText.setText(parked.detailText);
+            return;
+        }
         String requested = getIntent().getStringExtra(EXTRA_PATH);
         if (requested != null && !requested.isEmpty()) {
             File requestedFile = new File(requested);
             if (requestedFile.exists()) setSource(requestedFile, "");
+        }
+    }
+
+    @Override
+    protected String getMinimizeTitle() {
+        return MinimizedEditors.composeLabel(this, R.string.file_crypto_title,
+                source != null ? source.getName() : null);
+    }
+
+    @Override
+    public MinimizedEditors.ParkedState createParkedStateForMinimize() {
+        return new ParkedCryptoState(
+                source,
+                sourceLabel,
+                new ArrayList<>(findings),
+                selected,
+                statusText != null ? statusText.getText() : null,
+                detailText != null ? detailText.getText() : null);
+    }
+
+    private static final class ParkedCryptoState implements MinimizedEditors.ParkedState {
+        final File source;
+        final String sourceLabel;
+        final List<FileCryptoEngine.Finding> findings;
+        final FileCryptoEngine.Finding selected;
+        final CharSequence statusText;
+        final CharSequence detailText;
+
+        ParkedCryptoState(File source, String sourceLabel, List<FileCryptoEngine.Finding> findings,
+                          FileCryptoEngine.Finding selected, CharSequence statusText,
+                          CharSequence detailText) {
+            this.source = source;
+            this.sourceLabel = sourceLabel;
+            this.findings = findings;
+            this.selected = selected;
+            this.statusText = statusText;
+            this.detailText = detailText;
+        }
+
+        @Override
+        public void discard() {
+            findings.clear();
         }
     }
 
@@ -99,13 +169,14 @@ public class FileCryptoActivity extends BaseActivity {
         root.setBackgroundColor(color(com.google.android.material.R.attr.colorSurface));
         setContentView(root);
 
-        MaterialToolbar toolbar = new MaterialToolbar(this);
+        toolbar = new MaterialToolbar(this);
         toolbar.setTitle(R.string.file_crypto_title);
         toolbar.setSubtitle(R.string.file_crypto_subtitle);
         toolbar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material);
         toolbar.setNavigationOnClickListener(v -> finish());
         toolbar.getMenu().add(0, 1, 0, R.string.crypto_copy_report);
         toolbar.getMenu().add(0, 2, 1, R.string.crypto_smart_analysis);
+        toolbar.getMenu().add(0, 3, 2, R.string.minimize);
         toolbar.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 1) {
                 copyReport();
@@ -115,8 +186,14 @@ public class FileCryptoActivity extends BaseActivity {
                 askAi();
                 return true;
             }
+            if (item.getItemId() == 3) {
+                MinimizedEditors.minimize(this, getMinimizeTitle());
+                return true;
+            }
             return false;
         });
+        PopupMenus.installOverflowButtonLongClick(toolbar,
+                () -> MinimizedEditors.minimize(this, getMinimizeTitle()));
         root.addView(toolbar);
 
         ScrollView scroll = new ScrollView(this);
@@ -297,10 +374,9 @@ public class FileCryptoActivity extends BaseActivity {
     }
 
     private MaterialButton button(String text) {
-        MaterialButton b = new MaterialButton(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextSize(12f);
+        MaterialButton b = io.github.abdurazaaqmohammed.ui.common.util.UiButtons.create(
+                this, text, io.github.abdurazaaqmohammed.ui.common.util.UiButtons.Variant.TONAL);
+        io.github.abdurazaaqmohammed.ui.common.util.UiButtons.configureCompactPill(b);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, dp(6), 0);
@@ -400,30 +476,70 @@ public class FileCryptoActivity extends BaseActivity {
     }
 
     private void pickInstalledApp() {
-        PackageManager pm = getPackageManager();
-        List<ApplicationInfo> apps = pm.getInstalledApplications(0);
-        List<ApplicationInfo> usable = new ArrayList<>();
-        for (ApplicationInfo info : apps) {
-            if (info.sourceDir != null && new File(info.sourceDir).isFile()) usable.add(info);
-        }
-        Collections.sort(usable, (a, b) -> pm.getApplicationLabel(a).toString()
-                .compareToIgnoreCase(pm.getApplicationLabel(b).toString()));
-        String[] labels = new String[usable.size()];
-        for (int i = 0; i < usable.size(); i++) {
-            labels[i] = pm.getApplicationLabel(usable.get(i)) + "\n" + usable.get(i).packageName;
-        }
-        new AlertDialog.Builder(this)
+        final List<ApplicationInfo> usable = new ArrayList<>();
+        final List<String> labels = new ArrayList<>();
+
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        ProgressBar spinner = new ProgressBar(this);
+        int pad = dp(16);
+        spinner.setPadding(0, pad, 0, pad);
+        container.addView(spinner);
+
+        ListView appListView = new ListView(this);
+        appListView.setVisibility(View.GONE);
+        ArrayAdapter<String> appAdapter = new ArrayAdapter<>(
+                this, android.R.layout.simple_list_item_1, labels);
+        appListView.setAdapter(appAdapter);
+        container.addView(appListView);
+
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.crypto_pick_app_title)
-                .setItems(labels, (d, which) -> {
-                    ApplicationInfo info = usable.get(which);
-                    setSource(new File(info.sourceDir), info.packageName);
-                })
+                .setView(container)
                 .setNegativeButton(R.string.cancel, null)
-                .show();
+                .create();
+        appListView.setOnItemClickListener((parent, view, which, id) -> {
+            if (which >= 0 && which < usable.size()) {
+                ApplicationInfo info = usable.get(which);
+                setSource(new File(info.sourceDir), info.packageName);
+            }
+            dialog.dismiss();
+        });
+        dialog.show();
+
+        final android.content.Context appCtx = getApplicationContext();
+        AppExecutors.io().execute(() -> {
+            PackageManager pm = appCtx.getPackageManager();
+            List<ApplicationInfo> apps = PackageMetaCache.getInstalledApplications(appCtx);
+            List<ApplicationInfo> freshUsable = new ArrayList<>();
+            for (ApplicationInfo info : apps) {
+                if (info.sourceDir != null && new File(info.sourceDir).isFile()) {
+                    PackageMetaCache.getOrLoadLabel(pm, info);
+                    freshUsable.add(info);
+                }
+            }
+            Collections.sort(freshUsable, (a, b) -> PackageMetaCache.getOrLoadLabel(pm, a)
+                    .compareToIgnoreCase(PackageMetaCache.getOrLoadLabel(pm, b)));
+            List<String> freshLabels = new ArrayList<>(freshUsable.size());
+            for (ApplicationInfo info : freshUsable) {
+                freshLabels.add(PackageMetaCache.getOrLoadLabel(pm, info) + "\n" + info.packageName);
+            }
+            AppExecutors.runOnUiIfAlive(FileCryptoActivity.this, () -> {
+                if (!dialog.isShowing()) return;
+                spinner.setVisibility(View.GONE);
+                appListView.setVisibility(View.VISIBLE);
+                usable.clear();
+                usable.addAll(freshUsable);
+                labels.clear();
+                labels.addAll(freshLabels);
+                appAdapter.notifyDataSetChanged();
+            });
+        });
     }
 
     private void setSource(File file, String label) {
         source = file;
+        sourceLabel = label != null ? label : "";
         selected = null;
         lastResult = null;
         findings.clear();
@@ -575,7 +691,7 @@ public class FileCryptoActivity extends BaseActivity {
                     } else {
                         statusText.setText(r.needsKey ? R.string.crypto_decode_requires_key
                                 : R.string.crypto_decode_no_valid);
-                        new AlertDialog.Builder(this)
+                        new MaterialAlertDialogBuilder(this)
                                 .setTitle(R.string.crypto_decode_result_title)
                                 .setMessage(getString(R.string.crypto_decode_failed_note, r.message))
                                 .setPositiveButton(android.R.string.ok, null)
@@ -652,7 +768,7 @@ public class FileCryptoActivity extends BaseActivity {
                         fOk, fFail, fKey, outDir.getAbsolutePath()));
                 StringBuilder sb = new StringBuilder();
                 for (String line : lines) sb.append(line).append('\n');
-                new AlertDialog.Builder(this)
+                new MaterialAlertDialogBuilder(this)
                         .setTitle(R.string.crypto_batch_results_title)
                         .setMessage(sb.length() == 0 ? getString(R.string.crypto_no_results) : sb.toString())
                         .setPositiveButton(android.R.string.ok, null)
@@ -722,7 +838,7 @@ public class FileCryptoActivity extends BaseActivity {
         scroll.addView(body);
         box.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(340)));
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
                 .setTitle(title)
                 .setView(box)
                 .setPositiveButton(R.string.close, null)
@@ -734,6 +850,7 @@ public class FileCryptoActivity extends BaseActivity {
                 })
                 .create();
         dialog.show();
+        DialogUtil.keepButtonsHorizontal(dialog);
     }
 
     private void saveLastResult() {
@@ -819,7 +936,7 @@ public class FileCryptoActivity extends BaseActivity {
                 progress.setVisibility(View.GONE);
                 String successMsg = getString(R.string.crypto_extract_success, extracted, outDir.getAbsolutePath());
                 statusText.setText(err.isEmpty() ? successMsg : getString(R.string.crypto_extract_failed, err));
-                new AlertDialog.Builder(this)
+                new MaterialAlertDialogBuilder(this)
                         .setTitle(R.string.crypto_extract_title)
                         .setMessage(err.isEmpty() ? successMsg : err)
                         .setPositiveButton(android.R.string.ok, null)
@@ -849,7 +966,7 @@ public class FileCryptoActivity extends BaseActivity {
         cm.setPrimaryClip(ClipData.newPlainText("crypto-analysis", reportText));
         toast(getString(R.string.crypto_analysis_copied));
 
-        new AlertDialog.Builder(this)
+        AlertDialog reportDialog = new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.crypto_analysis_dialog_title)
                 .setMessage(reportText)
                 .setPositiveButton(android.R.string.copy, (d, w) -> {
@@ -857,7 +974,9 @@ public class FileCryptoActivity extends BaseActivity {
                     toast(getString(R.string.crypto_analysis_copied));
                 })
                 .setNegativeButton(android.R.string.ok, null)
-                .show();
+                .create();
+        reportDialog.show();
+        DialogUtil.keepButtonsHorizontal(reportDialog);
     }
 
     private void copyReport() {

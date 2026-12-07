@@ -7,8 +7,11 @@ import io.github.abdurazaaqmohammed.feature.apk.DexMergeUtil;
 import io.github.abdurazaaqmohammed.feature.apk.DexRepairEngine;
 import io.github.abdurazaaqmohammed.feature.apk.DexStringDecryptor;
 import io.github.abdurazaaqmohammed.feature.apk.DexStringUtil;
+import io.github.abdurazaaqmohammed.ui.common.ArchivePasswordPrompt;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import java.util.concurrent.atomic.AtomicBoolean;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
 
@@ -89,6 +92,7 @@ import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 import modder.hub.dexeditor.activity.DexEditorActivity;
+import io.github.abdurazaaqmohammed.feature.translation.ArscTranslationActivity;
 import modder.hub.dexeditor.activity.TranslationModeActivity;
 
 import io.github.abdurazaaqmohammed.data.DexWorkspaceStore;
@@ -141,6 +145,15 @@ public class DexTools {
                 .setTitle(context.getString(R.string.open_with))
                 .setSingleChoiceItems(options, -1, (dialog, which) -> {
                     dialog.dismiss();
+                    if (ArscEditorPlusActivity.MODE_TRANSLATE.equals(modes[which])) {
+                        Intent arscIntent = new Intent(context, ArscTranslationActivity.class)
+                                .putExtra("path", arscFile.getAbsolutePath())
+                                .putExtra("apkPath", zipFile == null ? null : zipFile.getAbsolutePath())
+                                .putExtra("zipEntryPath", entryPath);
+                        if (zipFile != null) context.startActivityForResult(arscIntent, 757);
+                        else context.startActivity(arscIntent);
+                        return;
+                    }
                     // Simple MT-style "ARSC Editor" lives in its own activity;
                     // Plus / Translation / Querier stay in ArscEditorPlusActivity.
                     Class<?> target = ArscEditorPlusActivity.MODE_EDITOR.equals(modes[which])
@@ -232,10 +245,6 @@ public class DexTools {
                 return;
             }
             List<String> dexNames = new ArrayList<>(dexFiles);
-            MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context);
-            builder.setTitle(context.rss.getString(R.string.fo_multidex));
-            CharSequence[] fileNames = new CharSequence[dexNames.size()];
-            for (int j = 0; j < dexNames.size(); j++) fileNames[j] = dexNames.get(j);
             boolean[] selectedItems = new boolean[dexNames.size()];
             String classesNo = dexFile == null ? "" : dexFile.getName().replace("classes", "").replace(".dex", "");
             try {
@@ -243,89 +252,44 @@ public class DexTools {
                 if (initialIndex >= 0 && initialIndex < selectedItems.length) selectedItems[initialIndex] = true;
             } catch (NumberFormatException ignored) {}
 
-            builder.setMultiChoiceItems(fileNames, selectedItems, (dialog, which, isChecked) -> selectedItems[which] = isChecked);
-            builder.setNeutralButton(context.rss.getString(android.R.string.selectAll), null)
-                    .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                        List<String> selectedNames = new ArrayList<>();
-                        for (int k = 0; k < selectedItems.length; k++) {
-                            if (selectedItems[k]) selectedNames.add(dexNames.get(k));
-                        }
-                        if (selectedNames.isEmpty()) return;
-                        proceedWithDexToJava(zipFile, session, selectedNames, entryPath);
-                    });
-            builder.setNegativeButton(android.R.string.cancel, null);
-            AlertDialog dialog = builder.create();
-            dialog.setOnShowListener(dialogInterface -> {
-                Button invertButton = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
-                invertButton.setOnClickListener(v -> {
-                    String buttonText = invertButton.getText().toString();
-                    if (buttonText.equals(context.rss.getString(android.R.string.selectAll))) {
-                        for (int i1 = 0; i1 < selectedItems.length; i1++) {
-                            selectedItems[i1] = true;
-                            dialog.getListView().setItemChecked(i1, true);
-                        }
-                        invertButton.setText(R.string.invert_selection);
-                    } else {
-                        for (int i1 = 0; i1 < selectedItems.length; i1++) {
-                            selectedItems[i1] = !selectedItems[i1];
-                            dialog.getListView().setItemChecked(i1, selectedItems[i1]);
-                        }
-                    }
-                });
+            showMultiDexPickerDialog(dexNames, selectedItems, null, sel -> {
+                List<String> selectedNames = new ArrayList<>();
+                for (int k = 0; k < sel.length; k++) {
+                    if (sel[k]) selectedNames.add(dexNames.get(k));
+                }
+                if (!selectedNames.isEmpty()) {
+                    proceedWithDexToJava(zipFile, session, selectedNames, entryPath);
+                }
             });
-            dialogUtil.styleAlertDialog(dialog);
         } else {
             File parent = dexFile.getParentFile();
             File[] siblingDexes = parent != null ? parent.listFiles((dir, name) -> name.endsWith(".dex")) : null;
             if (siblingDexes != null && siblingDexes.length > 1) {
                 Arrays.sort(siblingDexes, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
-                CharSequence[] fileNames = new CharSequence[siblingDexes.length];
+                List<String> dexNames = new ArrayList<>(siblingDexes.length);
                 boolean[] selectedItems = new boolean[siblingDexes.length];
                 for (int j = 0; j < siblingDexes.length; j++) {
-                    fileNames[j] = siblingDexes[j].getName();
-                    if (siblingDexes[j].getName().equals(dexFile.getName())) {
+                    String name = siblingDexes[j].getName();
+                    dexNames.add(name);
+                    if (name.equals(dexFile.getName())) {
                         selectedItems[j] = true;
                     }
                 }
-                MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context);
-                builder.setTitle(context.rss.getString(R.string.fo_multidex));
-                builder.setMultiChoiceItems(fileNames, selectedItems, (dialog, which, isChecked) -> selectedItems[which] = isChecked);
-                builder.setNeutralButton(context.rss.getString(android.R.string.selectAll), null)
-                        .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                            List<File> chosenFiles = new ArrayList<>();
-                            ArrayList<String> chosenPaths = new ArrayList<>();
-                            for (int k = 0; k < selectedItems.length; k++) {
-                                if (selectedItems[k]) {
-                                    chosenFiles.add(siblingDexes[k]);
-                                    chosenPaths.add(siblingDexes[k].getAbsolutePath());
-                                }
-                            }
-                            if (chosenFiles.isEmpty()) return;
-                            String base = dexFile.getName().replaceFirst("\\.[^.]+$", "");
-                            JadxDecompileHelper.promptDecompileAction(context, chosenFiles, null, base,
-                                    () -> openDexPlusFiles(chosenPaths, null, null, null, true));
-                        });
-                builder.setNegativeButton(android.R.string.cancel, null);
-                AlertDialog dialog = builder.create();
-                dialog.setOnShowListener(dialogInterface -> {
-                    Button invertButton = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
-                    invertButton.setOnClickListener(v -> {
-                        String buttonText = invertButton.getText().toString();
-                        if (buttonText.equals(context.rss.getString(android.R.string.selectAll))) {
-                            for (int i1 = 0; i1 < selectedItems.length; i1++) {
-                                selectedItems[i1] = true;
-                                dialog.getListView().setItemChecked(i1, true);
-                            }
-                            invertButton.setText(R.string.invert_selection);
-                        } else {
-                            for (int i1 = 0; i1 < selectedItems.length; i1++) {
-                                selectedItems[i1] = !selectedItems[i1];
-                                dialog.getListView().setItemChecked(i1, selectedItems[i1]);
-                            }
+                showMultiDexPickerDialog(dexNames, selectedItems, null, sel -> {
+                    List<File> chosenFiles = new ArrayList<>();
+                    ArrayList<String> chosenPaths = new ArrayList<>();
+                    for (int k = 0; k < sel.length; k++) {
+                        if (sel[k]) {
+                            chosenFiles.add(siblingDexes[k]);
+                            chosenPaths.add(siblingDexes[k].getAbsolutePath());
                         }
-                    });
+                    }
+                    if (!chosenFiles.isEmpty()) {
+                        String base = dexFile.getName().replaceFirst("\\.[^.]+$", "");
+                        JadxDecompileHelper.promptDecompileAction(context, chosenFiles, null, base,
+                                () -> openDexPlusFiles(chosenPaths, null, null, null, true));
+                    }
                 });
-                dialogUtil.styleAlertDialog(dialog);
             } else {
                 List<File> single = new ArrayList<>();
                 single.add(dexFile);
@@ -585,51 +549,47 @@ public class DexTools {
             proceedWithSelectedDex(zipFile, session, dexFiles, openTab);
             return;
         }
-        File tempFolder = session.outputDir;
         List<String> dexNames = new ArrayList<>(dexFiles);
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context);
-        builder.setTitle(context.rss.getString(R.string.fo_multidex));
-        CharSequence[] fileNames = new CharSequence[dexNames.size()];
-        for (int j = 0; j < dexNames.size(); j++) fileNames[j] = dexNames.get(j);
         boolean[] selectedItems = new boolean[dexNames.size()];
         String classesNo = preselected == null ? "" : preselected.replace("classes", "").replace(".dex", "");
         try {
             int initialIndex = TextUtils.isEmpty(classesNo) ? 0 : (Integer.parseInt(classesNo) - 1);
             if (initialIndex >= 0 && initialIndex < selectedItems.length) selectedItems[initialIndex] = true;
         } catch (NumberFormatException ignored) { }
-        builder.setMultiChoiceItems(fileNames, selectedItems, (dialog, which, isChecked) -> selectedItems[which] = isChecked);
-        builder.setNeutralButton(context.rss.getString(android.R.string.selectAll), null).setPositiveButton(android.R.string.ok, (dialog, which) -> {
-            List<String> selectedNames = new ArrayList<>();
-            for (int k = 0; k < selectedItems.length; k++) {
-                if (selectedItems[k]) selectedNames.add(dexNames.get(k));
-            }
-            if (selectedNames.isEmpty()) return;
-            proceedWithSelectedDex(zipFile, session, selectedNames, openTab);
-        });
-        builder.setNegativeButton(android.R.string.cancel, null);
-        AlertDialog dialog = builder.create();
-        dialog.setOnShowListener(dialogInterface -> {
-            Button invertButton = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
-            invertButton.setOnClickListener(v -> {
-                String buttonText = invertButton.getText().toString();
-                if (buttonText.equals(context.rss.getString(android.R.string.selectAll))) {
-                    for (int i1 = 0; i1 < selectedItems.length; i1++) {
-                        selectedItems[i1] = true;
-                        dialog.getListView().setItemChecked(i1, true);
-                    }
-                    invertButton.setText(R.string.invert_selection);
-                } else {
-                    for (int i1 = 0; i1 < selectedItems.length; i1++) {
-                        selectedItems[i1] = !selectedItems[i1];
-                        dialog.getListView().setItemChecked(i1, selectedItems[i1]);
-                    }
-                }
-            });
-        });
+
         DexWorkspaceStore.Lease selectionLease = DexWorkspaceStore.retain(session.outputDir);
-        dialog.setOnDismissListener(d -> selectionLease.close());
-        dialog.show();
-        DialogUtil.keepButtonsHorizontal(dialog);
+        showMultiDexPickerDialog(dexNames, selectedItems, selectionLease::close, sel -> {
+            List<String> selectedNames = new ArrayList<>();
+            for (int k = 0; k < sel.length; k++) {
+                if (sel[k]) selectedNames.add(dexNames.get(k));
+            }
+            if (!selectedNames.isEmpty()) {
+                proceedWithSelectedDex(zipFile, session, selectedNames, openTab);
+            }
+        });
+    }
+
+    private void showMultiDexPickerDialog(
+            List<String> names,
+            boolean[] selectedItems,
+            Runnable onDismiss,
+            java.util.function.Consumer<boolean[]> onConfirm) {
+        LinearLayout panel = UiButtons.createMultiChoicePanel(
+                context,
+                names,
+                selectedItems,
+                context.rss.getString(android.R.string.selectAll),
+                context.rss.getString(R.string.invert_selection));
+        AlertDialog dialog = new MaterialAlertDialogBuilder(context)
+                .setTitle(context.rss.getString(R.string.fo_multidex))
+                .setView(panel)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, which) -> onConfirm.accept(selectedItems))
+                .create();
+        if (onDismiss != null) {
+            dialog.setOnDismissListener(d -> onDismiss.run());
+        }
+        dialogUtil.styleAlertDialog(dialog);
     }
 
     private void proceedWithSelectedDex(File zipFile, DexPreExtract session, List<String> selectedNames) {
@@ -923,20 +883,19 @@ public class DexTools {
         if(zipEntry.isDirectory()) context.loadZipFolderInPane(zipFile, fullPath, pane1, false);
         else {
             final String name = zipEntry.getName();
-            final boolean isPayloadCandidate = "payload.bin".equalsIgnoreCase(name)
-                    || name.endsWith(".payload")
-                    || (name.endsWith(".bin") && (fullPath.toLowerCase(java.util.Locale.ROOT).contains("payload") || name.toLowerCase(java.util.Locale.ROOT).contains("payload")));
-            final ProgressManager[] pmHolder = new ProgressManager[1];
-            if (isPayloadCandidate) {
-                AppExecutors.runOnUiIfAlive(context, () -> {
-                    ProgressManager pm = new ProgressManager(context, true);
-                    pm.setText(context.getString(R.string.extracting) + " " + name + "...");
-                    pm.show();
-                    pmHolder[0] = pm;
-                });
-            }
             AppExecutors.io().execute(() -> {
                 try {
+                    if (ArchiveBrowseUtil.isZipLike(zipFile) && ArchiveBrowseUtil.isPayloadFileName(name)) {
+                        boolean isPayload = false;
+                        try (InputStream in = io.github.abdurazaaqmohammed.util.archive.ZipCompat.openEntry(zipFile, fullPath)) {
+                            isPayload = io.github.abdurazaaqmohammed.feature.payload.PayloadParser.isPayload(in);
+                        } catch (Exception ignored) {
+                        }
+                        if (isPayload) {
+                            context.handler.post(() -> context.loadZipFolderInPane(zipFile, fullPath, pane1, true));
+                            return;
+                        }
+                    }
                     String outputDir = context.getCacheDir() + File.separator + UUID.randomUUID();
                     File tempFolder = new File(outputDir);
                     tempFolder.mkdir();
@@ -944,16 +903,7 @@ public class DexTools {
                     tempFile.createNewFile();
                     // One generic stage covers every browsable archive format; the
                     // special cases below work on the staged copy.
-                    ArchiveBrowseUtil.extractEntry(zipFile, fullPath, tempFile);
-                    if (isPayloadCandidate) {
-                        AppExecutors.runOnUiIfAlive(context, () -> {
-                            if (pmHolder[0] != null) pmHolder[0].dismiss();
-                        });
-                        if (io.github.abdurazaaqmohammed.feature.payload.PayloadParser.isPayload(tempFile)) {
-                            context.handler.post(() -> io.github.abdurazaaqmohammed.feature.payload.PayloadDialog.showForPayload(context, tempFile, pane1));
-                            return;
-                        }
-                    }
+                    ArchivePasswordPrompt.extractEntry(context, zipFile, fullPath, tempFile);
                     if (name.toLowerCase(java.util.Locale.ROOT).endsWith(".sh")) {
                         tempFile.setExecutable(true, false);
                         tempFile.setReadable(true, false);
@@ -1005,17 +955,17 @@ public class DexTools {
                         // archive entries instead of falling through to open-with.
                         context.handler.post(() -> new ChecksumDialogs(context, dialogUtil)
                                 .showZipChecksumVerifyDialog(zipFile, fullPath));
+                    } else if (io.github.abdurazaaqmohammed.feature.files.FileOpener.isCompareDiffName(name)) {
+                        context.handler.post(() -> context.startActivity(
+                                io.github.abdurazaaqmohammed.ui.editor.CompareDexActivity.intentForDiffFile(context, tempFile)));
                     } else {
                         openWith.open(tempFile, name, zipFile, fullPath);
                     }
                     }));
                 } catch (Exception e) {
-                    if (isPayloadCandidate) {
-                        AppExecutors.runOnUiIfAlive(context, () -> {
-                            if (pmHolder[0] != null) pmHolder[0].dismiss();
-                        });
+                    if (!TransferCancelledException.isCancellation(e)) {
+                        new ErrorUtil(context).showError(e);
                     }
-                    new ErrorUtil(context).showError(e);
                 }
             });
         }

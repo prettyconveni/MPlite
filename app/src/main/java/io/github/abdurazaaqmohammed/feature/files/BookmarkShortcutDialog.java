@@ -72,10 +72,10 @@ public final class BookmarkShortcutDialog {
 
     public BookmarkShortcutDialog(MainActivity activity, File file, String label) {
         this.activity = activity;
-        this.file = file;
+        this.file = SafFs.isSaf(file) ? SafFs.wrap(file) : file;
         this.label = label;
-        directory = file.isDirectory() || (!file.isFile() && !SafFs.isSaf(file));
-        spec = FileIconSpec.forPath(file.getPath(), directory, activity.theme);
+        directory = this.file.isDirectory() || (!this.file.isFile() && !SafFs.isSaf(this.file));
+        spec = FileIconSpec.forPath(this.file.getPath(), directory, activity.theme);
         foreground = spec.foreground();
         background = spec.background();
     }
@@ -266,6 +266,7 @@ public final class BookmarkShortcutDialog {
                         FilePickerDialog.Properties properties = new FilePickerDialog.Properties();
                         properties.root = Environment.getExternalStorageDirectory();
                         properties.extensions = new String[]{"png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif"};
+                        properties.preferenceKey = "shortcut_custom_image";
                         FilePickerDialog picker = new FilePickerDialog(activity, properties);
                         picker.setTitle(activity.getString(R.string.shortcut_choose_image));
                         picker.setDialogSelectionListener(paths -> {
@@ -357,13 +358,17 @@ public final class BookmarkShortcutDialog {
         return column;
     }
     private void button(LinearLayout content, int text, Runnable action) {
-        MaterialButton button = new MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        button.setText(text);
+        MaterialButton button = io.github.abdurazaaqmohammed.ui.common.util.UiButtons.create(
+                activity, text,
+                io.github.abdurazaaqmohammed.ui.common.util.UiButtons.Variant.OUTLINED);
         button.setOnClickListener(v -> {
             Haptics.perform(v, Haptics.Event.ACTION);
             action.run();
         });
-        content.addView(button, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(4);
+        content.addView(button, lp);
     }
     private int dp(int size) { return Math.round(size * activity.getResources().getDisplayMetrics().density); }
 }

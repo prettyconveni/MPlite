@@ -19,10 +19,10 @@ import java.util.List;
 public class ToolRegistrySidebarDefaultsTest {
 
     private static final List<String> HUB_ONLY = Arrays.asList(
-            "screen_ocr", "partition_dumper", "app_ops", "set_edit", "wifi", "frida_console", "free_style");
+            "screen_ocr", "partition_dumper", "app_ops", "set_edit", "wifi", "frida_console");
 
     @Test
-    public void sevenToolsAreNoLongerDefaultSidebarEntries() {
+    public void hubOnlyToolsAreNoLongerDefaultSidebarEntries() {
         for (String id : HUB_ONLY) {
             assertFalse("expected hub-only: " + id, ToolRegistry.isDefaultSidebarTool(id));
         }
@@ -36,7 +36,6 @@ public class ToolRegistrySidebarDefaultsTest {
         assertEquals("tools", sectionOf("set_edit"));
         assertEquals("plugins", sectionOf("wifi"));
         assertEquals("plugins", sectionOf("frida_console"));
-        assertEquals("plugins", sectionOf("free_style"));
     }
 
     private static String sectionOf(String id) {
@@ -50,18 +49,18 @@ public class ToolRegistrySidebarDefaultsTest {
     public void remainingDefaultToolsSectionIsUnchanged() {
         List<String> ids = ToolRegistry.sidebarIds("tools");
         assertEquals(Arrays.asList("tools", "extract", "documents", "recycle_bin",
-                "ftp_server", "network_client"), ids);
+                "ftp_server", "network_client", "command_shell", "web_preview_studio"), ids);
     }
 
     @Test
     public void remainingDefaultPluginsSectionIsUnchanged() {
         List<String> ids = ToolRegistry.sidebarIds("plugins");
-        assertEquals(Arrays.asList("mcp_server", "command_shell", "logcat", "layout", "color_picker"), ids);
+        assertEquals(Arrays.asList("mcp_server", "logcat", "layout", "color_picker"), ids);
     }
 
     @Test
     public void nonSidebarRegistryToolsStayOutOfBothSections() {
-        for (String id : Arrays.asList("storagemanager", "adb", "jiagu_dumper")) {
+        for (String id : Arrays.asList("storagemanager", "jiagu_dumper")) {
             assertFalse(ToolRegistry.isDefaultSidebarTool(id));
             assertFalse(ToolRegistry.isInSidebarSection(id, "tools"));
             assertFalse(ToolRegistry.isInSidebarSection(id, "plugins"));
@@ -73,7 +72,6 @@ public class ToolRegistrySidebarDefaultsTest {
         // Once explicitly added from the hub these land in the advanced
         // plugins section; the adapter picks that up from the null section.
         assertNull(ToolRegistry.sidebarSectionOf("storagemanager"));
-        assertNull(ToolRegistry.sidebarSectionOf("adb"));
         assertNull(ToolRegistry.sidebarSectionOf("jiagu_dumper"));
         assertEquals("tools", ToolRegistry.sidebarSectionOf("screen_ocr"));
         assertEquals("plugins", ToolRegistry.sidebarSectionOf("wifi"));
@@ -87,7 +85,6 @@ public class ToolRegistrySidebarDefaultsTest {
         assertEquals("partition_dumper", ToolRegistry.canonicalId("partitiondumper"));
         assertEquals("app_ops", ToolRegistry.canonicalId("app_ops"));
         assertEquals("set_edit", ToolRegistry.canonicalId("setedit"));
-        assertEquals("free_style", ToolRegistry.canonicalId("free_style"));
         assertEquals("screen_ocr", ToolRegistry.canonicalId("screen_ocr"));
     }
 

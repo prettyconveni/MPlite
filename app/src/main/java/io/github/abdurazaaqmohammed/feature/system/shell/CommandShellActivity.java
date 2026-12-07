@@ -40,18 +40,24 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.tabs.TabLayout;
 import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
@@ -60,6 +66,7 @@ import java.util.concurrent.Executors;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 
 /**
  * Full Command Shell Activity honoring Root and Shizuku modes,
@@ -82,9 +89,12 @@ public class CommandShellActivity extends BaseActivity {
     private MaterialButton historyBtn, bookmarksBtn, clearBtn, copyAllBtn, searchBtn;
     private MaterialCardView searchCard;
     private TextInputEditText searchWordEdit;
+    private TextInputLayout commandLayout;
     private TextInputEditText commandEdit;
+    private AppCompatImageButton clearCommandBtn;
     private AppCompatImageButton bookmarkStarBtn;
     private MaterialButton sendBtn;
+    private MaterialButton stopBtn;
     private RecyclerView commandsRv;
     private NestedScrollView outputVerticalScroll;
     private HorizontalScrollView outputHorizontalScroll;
@@ -115,19 +125,46 @@ public class CommandShellActivity extends BaseActivity {
     private final List<String> historyList = new ArrayList<>();
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService stdinExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private Process activeProcess = null;
-    private boolean isProcessRunning = false;
+    private volatile Process activeProcess = null;
+    private volatile OutputStream activeStdin = null;
+    private volatile boolean isProcessRunning = false;
+    private volatile boolean userStopped = false;
+    private Boolean intentRunAsRoot = null;
+    private long nextRunId = 0L;
+    private volatile long activeRunId = 0L;
+    private boolean hasPartialLine = false;
+    private boolean lastCharWasCr = false;
+
+    private final Object autoPromptLock = new Object();
+    private final Queue<String> autoOptionQueue = new ArrayDeque<>();
+    private final StringBuilder autoPromptBuffer = new StringBuilder();
+    private ShellScriptOptionHelper.ScriptMode activeScriptMode = ShellScriptOptionHelper.ScriptMode.NONE;
+    private long autoOutputSeq = 0L;
+    private Runnable pendingAutoPromptRunnable;
 
     @Override
     protected void onDestroy() {
         mainHandler.removeCallbacksAndMessages(null);
-        if (activeProcess != null) {
-            activeProcess.destroy();
-            activeProcess = null;
-        }
+        closeActiveProcessQuietly();
         executor.shutdownNow();
+        stdinExecutor.shutdownNow();
         super.onDestroy();
+    }
+
+    private void closeActiveProcessQuietly() {
+        clearAutoPromptState();
+        OutputStream os = activeStdin;
+        activeStdin = null;
+        if (os != null) {
+            try { os.close(); } catch (Throwable ignored) {}
+        }
+        Process p = activeProcess;
+        activeProcess = null;
+        if (p != null) {
+            try { p.destroyForcibly(); } catch (Throwable ignored) {}
+        }
     }
 
     @Override
@@ -144,11 +181,16 @@ public class CommandShellActivity extends BaseActivity {
         setupFilesTab();
 
         Intent intent = getIntent();
-        if (intent != null && intent.hasExtra("script_path")) {
-            String scriptPath = intent.getStringExtra("script_path");
-            if (scriptPath != null && !scriptPath.trim().isEmpty()) {
-                commandEdit.setText("sh " + scriptPath);
-                commandEdit.setSelection(commandEdit.getText().length());
+        if (intent != null) {
+            if (intent.hasExtra("run_as_root")) {
+                intentRunAsRoot = intent.getBooleanExtra("run_as_root", false);
+            }
+            if (intent.hasExtra("script_path")) {
+                String scriptPath = intent.getStringExtra("script_path");
+                if (scriptPath != null && !scriptPath.trim().isEmpty()) {
+                    commandEdit.setText("sh " + ShellQuote.escapeShellArg(scriptPath.trim()));
+                    commandEdit.setSelection(commandEdit.getText().length());
+                }
             }
         }
 
@@ -162,7 +204,7 @@ public class CommandShellActivity extends BaseActivity {
                 if (isProcessRunning) {
                     new MaterialAlertDialogBuilder(CommandShellActivity.this)
                             .setTitle(R.string.command_shell)
-                            .setMessage(R.string.clear_all_message)
+                            .setMessage(R.string.shell_stop_confirm)
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton(R.string.yes, (d, w) -> stopActiveProcess())
                             .show();
@@ -219,9 +261,12 @@ public class CommandShellActivity extends BaseActivity {
         searchCard = findViewById(R.id.search_card);
         searchWordEdit = findViewById(R.id.search_word);
 
+        commandLayout = findViewById(R.id.shell_command_layout);
         commandEdit = findViewById(R.id.shell_command);
+        clearCommandBtn = findViewById(R.id.clear_command);
         bookmarkStarBtn = findViewById(R.id.bookmark);
         sendBtn = findViewById(R.id.send);
+        stopBtn = findViewById(R.id.stop_process);
 
         commandsRv = findViewById(R.id.recycler_view_commands);
         commandsRv.setLayoutManager(new LinearLayoutManager(this));
@@ -299,16 +344,27 @@ public class CommandShellActivity extends BaseActivity {
             }
         });
 
+        clearCommandBtn.setOnClickListener(v -> {
+            commandEdit.setText("");
+            commandEdit.requestFocus();
+        });
+
         commandEdit.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override
             public void afterTextChanged(Editable s) {
                 String cmd = s != null ? s.toString() : "";
-                if (cmd.contains("\n")) {
-                    String clean = cmd.replace("\n", "").trim();
-                    commandEdit.setText(clean);
-                    if (!clean.isEmpty()) executeCommand(clean);
+                if (cmd.contains("\n") || cmd.contains("\r")) {
+                    String clean = cmd.replace("\r", "").replace("\n", "").trim();
+                    if (isProcessRunning) {
+                        commandEdit.setText("");
+                        sendInteractiveInput(clean);
+                    } else {
+                        commandEdit.setText(clean);
+                        commandEdit.setSelection(clean.length());
+                        if (!clean.isEmpty()) executeCommand(clean);
+                    }
                     return;
                 }
                 updateCommandBoxState(cmd);
@@ -325,7 +381,12 @@ public class CommandShellActivity extends BaseActivity {
         commandEdit.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
                 String cmd = getEnteredCommand();
-                if (!cmd.isEmpty() && !isProcessRunning) {
+                if (isProcessRunning) {
+                    commandEdit.setText("");
+                    sendInteractiveInput(cmd);
+                    return true;
+                }
+                if (!cmd.isEmpty()) {
                     executeCommand(cmd);
                     return true;
                 }
@@ -334,17 +395,20 @@ public class CommandShellActivity extends BaseActivity {
         });
 
         sendBtn.setOnClickListener(v -> {
+            String cmd = getEnteredCommand();
             if (isProcessRunning) {
-                stopActiveProcess();
+                commandEdit.setText("");
+                sendInteractiveInput(cmd);
                 return;
             }
-            String cmd = getEnteredCommand();
             if (cmd.isEmpty()) {
                 showExamplesDialog();
             } else {
                 executeCommand(cmd);
             }
         });
+
+        stopBtn.setOnClickListener(v -> stopActiveProcess());
     }
 
     private String getEnteredCommand() {
@@ -353,6 +417,18 @@ public class CommandShellActivity extends BaseActivity {
 
     private void updateCommandBoxState(String text) {
         String trimmed = text.trim();
+        stopBtn.setVisibility(isProcessRunning ? View.VISIBLE : View.GONE);
+        commandLayout.setHint(getString(
+                isProcessRunning ? R.string.command_input_hint : R.string.command_hint));
+
+        if (isProcessRunning) {
+            sendBtn.setIconResource(R.drawable.ic_send);
+            sendBtn.setContentDescription(getString(R.string.command_input_hint));
+            bookmarkStarBtn.setVisibility(View.GONE);
+            commandsRv.setVisibility(View.GONE);
+            return;
+        }
+
         if (trimmed.isEmpty()) {
             sendBtn.setIconResource(R.drawable.ic_help);
             sendBtn.setContentDescription(getString(R.string.examples));
@@ -366,11 +442,6 @@ public class CommandShellActivity extends BaseActivity {
             bookmarkStarBtn.setImageResource(isBookmarked ? R.drawable.ic_starred : R.drawable.ic_star);
             int primaryColor = MaterialColors.getColor(this, android.R.attr.colorPrimary, 0xFF00ADB5);
             ImageViewCompat.setImageTintList(bookmarkStarBtn, ColorStateList.valueOf(primaryColor));
-
-            if (isProcessRunning) {
-                commandsRv.setVisibility(View.GONE);
-                return;
-            }
 
             // Suggestions: only show while user is actively entering text and suggestions are not hidden
             List<CommandEntry> matches = ShellCommandsDb.searchCommands(trimmed);
@@ -438,6 +509,8 @@ public class CommandShellActivity extends BaseActivity {
     private void clearOutput() {
         outputLines.clear();
         filteredLines.clear();
+        hasPartialLine = false;
+        lastCharWasCr = false;
         terminalOutputTv.setText("");
         updateQuickButtonsState();
     }
@@ -531,6 +604,9 @@ public class CommandShellActivity extends BaseActivity {
     }
 
     private void executeCommand(String cmd) {
+        if (isProcessRunning) {
+            return;
+        }
         commandsRv.setVisibility(View.GONE);
         suggestionAdapter.setItems(Collections.emptyList());
         if (!historyList.contains(cmd)) {
@@ -545,28 +621,46 @@ public class CommandShellActivity extends BaseActivity {
             appendOutputLine("[Auto-translated] > " + nativeCmd);
         }
 
+        userStopped = false;
         isProcessRunning = true;
-        sendBtn.setIconResource(R.drawable.ic_cancel);
+        final long runId = ++nextRunId;
+        activeRunId = runId;
+        updateCommandBoxState(getEnteredCommand());
 
         executor.execute(() -> {
+            ShellScriptOptionHelper.LaunchPlan plan = ShellScriptOptionHelper.planCommand(nativeCmd);
+            configureAutoPromptState(runId, plan);
+            final String execCmd = plan.commandToRun;
+
             boolean rootAvailable = PrivilegeManager.Root.isRootAvailable(this);
             boolean rootMode = PrivilegeManager.Root.isRootMode(this);
             boolean shizukuAvailable = PrivilegeManager.shizuku().isAvailable();
             boolean shizukuMode = PrivilegeManager.Root.isShizukuMode(this);
+            boolean useRoot = intentRunAsRoot != null
+                    ? intentRunAsRoot
+                    : (rootMode || rootAvailable);
 
             try {
-                // If Root mode is enabled OR root is directly available, execute with Root su
-                if (rootMode || rootAvailable) {
-                    executeRootProcess(nativeCmd);
+                if (useRoot) {
+                    if (!rootAvailable && !rootMode) {
+                        appendOutputLine(getString(R.string.sh_root_unavailable));
+                        return;
+                    }
+                    executeRootProcess(execCmd);
                 } else if (shizukuMode || shizukuAvailable) {
-                    executeShizukuCommand(nativeCmd);
+                    executeShizukuCommand(execCmd);
                 } else {
-                    executeStandardProcess(nativeCmd);
+                    executeStandardProcess(execCmd);
                 }
             } catch (Exception e) {
-                appendOutputLine("Error: " + e.getMessage());
+                if (!userStopped && activeRunId == runId) {
+                    appendOutputLine("Error: " + e.getMessage());
+                }
             } finally {
+                clearAutoPromptState();
+                closeActiveProcessQuietly();
                 mainHandler.post(() -> {
+                    if (activeRunId != runId) return;
                     isProcessRunning = false;
                     commandsRv.setVisibility(View.GONE);
                     suggestionAdapter.setItems(Collections.emptyList());
@@ -583,27 +677,20 @@ public class CommandShellActivity extends BaseActivity {
         if (suBinary == null || suBinary.trim().isEmpty()) {
             suBinary = "su";
         }
-
-        ProcessBuilder pb = new ProcessBuilder(suBinary, "-c", cmd);
-        pb.redirectErrorStream(true);
-        activeProcess = pb.start();
-
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(activeProcess.getInputStream()))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                appendOutputLine(line);
-            }
-        }
-        int code = activeProcess.waitFor();
-        appendOutputLine("[Process completed with exit code " + code + "]");
+        ProcessBuilder pb = new ProcessBuilder(suBinary, "-c", "export MP_SHELL_INTERACTIVE=1; " + cmd);
+        runStreamingProcess(pb.start(), "Process");
     }
 
-    private void executeShizukuCommand(String cmd) {
+    private void executeShizukuCommand(String cmd) throws Exception {
+        Process proc = PrivilegeManager.shizuku().startProcess("export MP_SHELL_INTERACTIVE=1; " + cmd);
+        if (proc != null) {
+            runStreamingProcess(proc, "Shizuku");
+            return;
+        }
         ShellSession.Result result = PrivilegeManager.shizuku().exec(cmd, 300);
         if (result != null) {
             if (!TextUtils.isEmpty(result.stdout)) {
-                String[] lines = result.stdout.split("\n");
-                for (String l : lines) appendOutputLine(l);
+                appendOutputChunk(result.stdout);
             }
             if (!TextUtils.isEmpty(result.stderr)) {
                 String[] errs = result.stderr.split("\n");
@@ -617,26 +704,157 @@ public class CommandShellActivity extends BaseActivity {
 
     private void executeStandardProcess(String cmd) throws Exception {
         ProcessBuilder pb = new ProcessBuilder("sh", "-c", cmd);
-        pb.redirectErrorStream(true);
-        activeProcess = pb.start();
+        pb.environment().put("MP_SHELL_INTERACTIVE", "1");
+        runStreamingProcess(pb.start(), "Process");
+    }
 
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(activeProcess.getInputStream()))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                appendOutputLine(line);
+    private void runStreamingProcess(Process process, String label) throws Exception {
+        final long runId = activeRunId;
+        activeProcess = process;
+        activeStdin = process.getOutputStream();
+
+        Thread outThread = startStreamPump(process.getInputStream(), false, runId);
+        Thread errThread = startStreamPump(process.getErrorStream(), true, runId);
+        outThread.start();
+        errThread.start();
+
+        int code = process.waitFor();
+        try { outThread.join(1500); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+        try { errThread.join(1500); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+
+        if (!userStopped) {
+            appendOutputLine("[" + label + " completed with exit code " + code + "]");
+        }
+    }
+
+    private Thread startStreamPump(InputStream stream, boolean isStderr, long runId) {
+        return new Thread(() -> {
+            try (InputStreamReader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
+                char[] buf = new char[1024];
+                int n;
+                while ((n = reader.read(buf)) != -1) {
+                    String chunk = new String(buf, 0, n);
+                    if (isStderr) {
+                        appendStderrChunk(chunk);
+                    } else {
+                        appendOutputChunk(chunk);
+                    }
+                    onProcessOutputChunk(runId, chunk);
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    private void configureAutoPromptState(long runId, ShellScriptOptionHelper.LaunchPlan plan) {
+        synchronized (autoPromptLock) {
+            cancelPendingAutoPromptLocked();
+            autoOptionQueue.clear();
+            autoPromptBuffer.setLength(0);
+            autoOutputSeq++;
+            if (activeRunId != runId || plan == null || !plan.hasQueuedOptions()) {
+                activeScriptMode = ShellScriptOptionHelper.ScriptMode.NONE;
+                return;
+            }
+            activeScriptMode = plan.mode;
+            autoOptionQueue.addAll(plan.queuedOptions);
+        }
+    }
+
+    private void clearAutoPromptState() {
+        synchronized (autoPromptLock) {
+            cancelPendingAutoPromptLocked();
+            autoOptionQueue.clear();
+            autoPromptBuffer.setLength(0);
+            activeScriptMode = ShellScriptOptionHelper.ScriptMode.NONE;
+            autoOutputSeq++;
+        }
+    }
+
+    private void cancelPendingAutoPromptLocked() {
+        if (pendingAutoPromptRunnable != null) {
+            mainHandler.removeCallbacks(pendingAutoPromptRunnable);
+            pendingAutoPromptRunnable = null;
+        }
+    }
+
+    private void onProcessOutputChunk(long runId, String chunk) {
+        if (TextUtils.isEmpty(chunk)) return;
+        synchronized (autoPromptLock) {
+            if (activeRunId != runId || userStopped
+                    || activeScriptMode == ShellScriptOptionHelper.ScriptMode.NONE
+                    || activeScriptMode == ShellScriptOptionHelper.ScriptMode.CLI_ARGS
+                    || autoOptionQueue.isEmpty()) {
+                return;
+            }
+            String clean = ShellScriptOptionHelper.stripAnsi(chunk);
+            if (!clean.isEmpty()) {
+                autoPromptBuffer.append(clean);
+                if (autoPromptBuffer.length() > 512) {
+                    autoPromptBuffer.delete(0, autoPromptBuffer.length() - 512);
+                }
+            }
+            cancelPendingAutoPromptLocked();
+            final long token = ++autoOutputSeq;
+            long delayMs = ShellScriptOptionHelper.computePromptDelayMs(autoPromptBuffer.toString(), activeScriptMode);
+            if (delayMs >= 0L) {
+                Runnable check = () -> dispatchPendingOptionIfSettled(runId, token);
+                pendingAutoPromptRunnable = check;
+                mainHandler.postDelayed(check, delayMs);
             }
         }
-        int code = activeProcess.waitFor();
-        appendOutputLine("[Process completed with exit code " + code + "]");
+    }
+
+    private void dispatchPendingOptionIfSettled(long runId, long expectedToken) {
+        final String nextOption;
+        synchronized (autoPromptLock) {
+            if (activeRunId != runId || userStopped || autoOutputSeq != expectedToken || autoOptionQueue.isEmpty()) {
+                return;
+            }
+            Process p = activeProcess;
+            OutputStream os = activeStdin;
+            if (!isProcessRunning || p == null || !p.isAlive() || os == null) {
+                return;
+            }
+            nextOption = autoOptionQueue.poll();
+            autoPromptBuffer.setLength(0);
+            autoOutputSeq++;
+            pendingAutoPromptRunnable = null;
+        }
+        if (nextOption != null) {
+            sendStdinLine(nextOption, true);
+        }
+    }
+
+    private void sendInteractiveInput(String input) {
+        clearAutoPromptState();
+        sendStdinLine(input, false);
+    }
+
+    private void sendStdinLine(String input, boolean autoSelected) {
+        final OutputStream os = activeStdin;
+        if (!isProcessRunning || os == null) {
+            return;
+        }
+        final String line = input != null ? input : "";
+        appendOutputLine((autoSelected ? "> [auto] " : "> ") + line);
+        stdinExecutor.execute(() -> {
+            try {
+                os.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+                os.flush();
+            } catch (IOException e) {
+                if (isProcessRunning && !userStopped) {
+                    appendOutputLine("[stdin error: " + e.getMessage() + "]");
+                }
+            }
+        });
     }
 
     private void stopActiveProcess() {
-        if (activeProcess != null) {
-            try {
-                activeProcess.destroy();
-            } catch (Exception ignored) {}
-        }
+        userStopped = true;
         isProcessRunning = false;
+        clearAutoPromptState();
+        stdinExecutor.execute(this::closeActiveProcessQuietly);
         appendOutputLine("[Process stopped by user]");
         commandsRv.setVisibility(View.GONE);
         suggestionAdapter.setItems(Collections.emptyList());
@@ -646,18 +864,123 @@ public class CommandShellActivity extends BaseActivity {
     }
 
     private void appendOutputLine(String line) {
-        outputLines.add(line);
         mainHandler.post(() -> {
-            filteredLines.add(line);
-            CharSequence current = terminalOutputTv.getText();
-            if (TextUtils.isEmpty(current)) {
-                terminalOutputTv.setText(line);
-            } else {
-                terminalOutputTv.append("\n" + line);
+            hasPartialLine = false;
+            lastCharWasCr = false;
+            appendNewLineOnUi(line);
+            outputVerticalScroll.post(() -> outputVerticalScroll.fullScroll(View.FOCUS_DOWN));
+            updateQuickButtonsState();
+        });
+    }
+
+    private void appendStderrChunk(String chunk) {
+        if (TextUtils.isEmpty(chunk)) return;
+        mainHandler.post(() -> {
+            hasPartialLine = false;
+            lastCharWasCr = false;
+            String normalized = chunk.replace("\r\n", "\n").replace('\r', '\n');
+            String[] parts = normalized.split("\n", -1);
+            for (int i = 0; i < parts.length; i++) {
+                if (i == parts.length - 1 && parts[i].isEmpty()) break;
+                appendNewLineOnUi("[stderr] " + parts[i]);
             }
             outputVerticalScroll.post(() -> outputVerticalScroll.fullScroll(View.FOCUS_DOWN));
             updateQuickButtonsState();
         });
+    }
+
+    private void appendOutputChunk(String chunk) {
+        if (TextUtils.isEmpty(chunk)) return;
+        mainHandler.post(() -> {
+            int start = 0;
+            for (int i = 0; i < chunk.length(); i++) {
+                char ch = chunk.charAt(i);
+                if (ch == '\r') {
+                    if (i > start) {
+                        appendSegmentToPartialOnUi(chunk.substring(start, i));
+                    }
+                    flushPartialLineOnUi();
+                    lastCharWasCr = true;
+                    start = i + 1;
+                } else if (ch == '\n') {
+                    if (lastCharWasCr && i == start) {
+                        lastCharWasCr = false;
+                        start = i + 1;
+                        continue;
+                    }
+                    lastCharWasCr = false;
+                    if (i > start) {
+                        appendSegmentToPartialOnUi(chunk.substring(start, i));
+                    }
+                    flushPartialLineOnUi();
+                    start = i + 1;
+                } else {
+                    lastCharWasCr = false;
+                }
+            }
+            if (start < chunk.length()) {
+                appendSegmentToPartialOnUi(chunk.substring(start));
+            }
+            outputVerticalScroll.post(() -> outputVerticalScroll.fullScroll(View.FOCUS_DOWN));
+            updateQuickButtonsState();
+        });
+    }
+
+    private String currentSearchQuery() {
+        if (searchCard.getVisibility() != View.VISIBLE || searchWordEdit.getText() == null) return "";
+        return searchWordEdit.getText().toString().trim();
+    }
+
+    private boolean matchesCurrentFilter(String line, String query) {
+        return TextUtils.isEmpty(query)
+                || line.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT));
+    }
+
+    private void appendNewLineOnUi(String line) {
+        outputLines.add(line);
+        String query = currentSearchQuery();
+        if (matchesCurrentFilter(line, query)) {
+            filteredLines.add(line);
+            if (TextUtils.isEmpty(terminalOutputTv.getText()) && filteredLines.size() == 1) {
+                terminalOutputTv.setText(line);
+            } else {
+                terminalOutputTv.append("\n" + line);
+            }
+        }
+    }
+
+    private void appendSegmentToPartialOnUi(String seg) {
+        String query = currentSearchQuery();
+        if (!hasPartialLine) {
+            appendNewLineOnUi(seg);
+            hasPartialLine = true;
+            return;
+        }
+        int lastIdx = outputLines.size() - 1;
+        String updated = (lastIdx >= 0 ? outputLines.get(lastIdx) : "") + seg;
+        if (lastIdx >= 0) {
+            outputLines.set(lastIdx, updated);
+        } else {
+            outputLines.add(updated);
+        }
+        if (TextUtils.isEmpty(query)) {
+            if (!filteredLines.isEmpty()) {
+                filteredLines.set(filteredLines.size() - 1, updated);
+            } else {
+                filteredLines.add(updated);
+            }
+            terminalOutputTv.append(seg);
+        } else {
+            filterOutput(query);
+        }
+    }
+
+    private void flushPartialLineOnUi() {
+        if (!hasPartialLine) {
+            appendNewLineOnUi("");
+        } else {
+            hasPartialLine = false;
+        }
     }
 
     private void saveOutputLog() {
@@ -677,8 +1000,16 @@ public class CommandShellActivity extends BaseActivity {
     }
 
     private void showModeDialog() {
-        String currentMode = PrivilegeManager.Root.isRootMode(this) ? "Root (su)" :
-                (PrivilegeManager.Root.isShizukuMode(this) ? "Shizuku (rish)" : "Auto (Root if available, else Shizuku)");
+        String currentMode;
+        if (Boolean.TRUE.equals(intentRunAsRoot)) {
+            currentMode = "Root (su) [Run as root]";
+        } else if (Boolean.FALSE.equals(intentRunAsRoot)) {
+            currentMode = (PrivilegeManager.Root.isShizukuMode(this) || PrivilegeManager.shizuku().isAvailable())
+                    ? "Shizuku (rish) [Non-root]" : "Standard (sh) [Non-root]";
+        } else {
+            currentMode = PrivilegeManager.Root.isRootMode(this) ? "Root (su)" :
+                    (PrivilegeManager.Root.isShizukuMode(this) ? "Shizuku (rish)" : "Auto (Root if available, else Shizuku)");
+        }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.command_shell)
                 .setMessage(getString(R.string.shell_mode_status, currentMode) + "\n\n" +
@@ -877,7 +1208,7 @@ public class CommandShellActivity extends BaseActivity {
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(R.string.run_script, (d, w) -> {
                         tabLayout.selectTab(tabLayout.getTabAt(0));
-                        executeCommand("sh " + file.getAbsolutePath());
+                        executeCommand("sh " + ShellQuote.escapeShellArg(file.getAbsolutePath()));
                     })
                     .show();
         } else {
@@ -899,7 +1230,7 @@ public class CommandShellActivity extends BaseActivity {
             String path = uri.getPath();
             if (path != null) {
                 tabLayout.selectTab(tabLayout.getTabAt(0));
-                executeCommand("sh " + path);
+                executeCommand("sh " + ShellQuote.escapeShellArg(path));
             }
         }
     }

@@ -6,6 +6,8 @@ import io.github.abdurazaaqmohammed.feature.apk.SignWrapper;
 
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.ui.UiFields;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 
 import io.github.codehasan.colorpicker.extensions.Extensions;
 
@@ -68,10 +70,12 @@ import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 public class MergeUtil {
+    public static final String APK_COMPRESS_LEVEL_KEY = "apk_compress_level";
+
     public static CompressionLevel getPreferredCompressionLevel(Context context) {
         try {
             String s = PreferenceManager.getDefaultSharedPreferences(context)
-                    .getString("compressLevel", CompressionLevel.NORMAL.name());
+                    .getString(APK_COMPRESS_LEVEL_KEY, CompressionLevel.NORMAL.name());
             return CompressionLevel.valueOf(s);
         } catch (Exception e) {
             return CompressionLevel.NORMAL;
@@ -111,7 +115,15 @@ public class MergeUtil {
 
 
     public static TextInputLayout createCompressionDropdown(Context context) {
-        AutoCompleteTextView tv = new AutoCompleteTextView(context);
+        String hint;
+        try {
+            hint = context.getString(R.string.compression_level);
+        } catch (Exception ignored) {
+            hint = "Compression level";
+        }
+        TextInputLayout til = UiFields.dropdownBox(context, hint);
+        AutoCompleteTextView tv = new AutoCompleteTextView(til.getContext());
+        UiFields.ensureInputPadding(tv);
         tv.setInputType(InputType.TYPE_NULL);
         tv.setSingleLine(false);
         List<String> levels = new ArrayList<>();
@@ -119,7 +131,7 @@ public class MergeUtil {
         String current;
         try {
             current = PreferenceManager.getDefaultSharedPreferences(context)
-                    .getString("compressLevel", CompressionLevel.NORMAL.name());
+                    .getString(APK_COMPRESS_LEVEL_KEY, CompressionLevel.NORMAL.name());
         } catch (Exception e) {
             current = CompressionLevel.NORMAL.name();
         }
@@ -129,7 +141,7 @@ public class MergeUtil {
         tv.setOnItemClickListener((p, v, pos, id) -> {
             try {
                 PreferenceManager.getDefaultSharedPreferences(context).edit()
-                        .putString("compressLevel", levels.get(pos)).apply();
+                        .putString(APK_COMPRESS_LEVEL_KEY, levels.get(pos)).apply();
             } catch (Exception ignored) { }
         });
         tv.setKeyListener(null);
@@ -137,33 +149,17 @@ public class MergeUtil {
         tv.setCursorVisible(false);
         tv.setLongClickable(false);
         tv.setOnClickListener(v -> tv.showDropDown());
-//        tv.setOnFocusChangeListener((v, hasFocus) -> {
-//            if (hasFocus) {
-//                v.clearFocus();
-//                tv.showDropDown();
-//            }
-//        });
-        String hint = context.getString(R.string.compression_level);
-        TextInputLayout til = new TextInputLayout(context, null, com.google.android.material.R.attr.textInputOutlinedExposedDropdownMenuStyle);
-        til.setHint(hint);
-        til.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         til.addView(tv);
         return til;
     }
 
     /** Same dropdown wrapped in a labeled Material container for dialog rows. */
     public static TextInputLayout createCompressionDropdownLayout(Context context) {
-        TextInputLayout layout =
-                new TextInputLayout(context);
-        try {
-            layout.setHint(context.getString(R.string.compression_level));
-        } catch (Exception ignored) {
-            layout.setHint("Compression level");
-        }
-        layout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
-        layout.addView(createCompressionDropdown(context),
-                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextInputLayout layout = createCompressionDropdown(context);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = UiButtons.dp(context, 8);
+        layout.setLayoutParams(lp);
         return layout;
     }
 
@@ -380,8 +376,8 @@ public class MergeUtil {
         autosignBox.setChecked(autosignSaved);
         LinearLayout.LayoutParams signParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         signRow.addView(autosignBox, signParams);
-        MaterialButton signSettings = new MaterialButton(context);
-        signSettings.setText(R.string.sign_set);
+        MaterialButton signSettings = UiButtons.create(
+                context, R.string.sign_set, R.drawable.baseline_settings_24, UiButtons.Variant.OUTLINED);
         signSettings.setOnClickListener(context.uiHelper.showSignSettingsDialog());
         signRow.addView(signSettings);
         root.addView(signRow);

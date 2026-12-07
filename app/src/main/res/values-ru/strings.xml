@@ -172,7 +172,8 @@
         <item>@string/ftp_security_none</item>
         <item>@string/ftp_security_ftps_explicit</item>
         <item>@string/ftp_security_ftps_implicit</item>
-    </string-array>
+    <item>@string/ftp_security_sftp</item>
+</string-array>
     <string name="screen_capture_permission_needed_for_color_picker">Для выбора цвета требуется разрешение на захват экрана</string>
     <string name="tg">Обсуждение в Telegram</string>
     <string name="enter_name">Введите имя</string>
@@ -303,7 +304,7 @@
     <string name="permissions_updated">Разрешения обновлены</string>
     <string name="invert_selection">Инверсия</string>
     <string name="playback_error">Ошибка воспроизведения</string>
-    <string name="buffering">Буферизация: %1$d\%</string>
+    <string name="buffering">Буферизация: %1$d%%</string>
     <string name="search_ex_paths">Укажите список путей, которые нужно исключить из области поиска, по одному на строку, например:\ncom/gms/\nandroidx/\nВнимание! Список исключений действует только когда путь поиска пуст или равен \"/\"!</string>
     <string name="dex_editor_plus">Dex Editor Plus</string>
     <string name="match_case">Учитывать регистр</string>
@@ -2084,9 +2085,6 @@
     <string name="upper_case">Верхний регистр</string>
     <string name="hash_label">ХЕШ</string>
     <string name="icon_saved">Значок экспортирован в %1$s</string>
-    <string name="free_style">Свободный стиль</string>
-    <string name="select_images">Выбрать изображения</string>
-    <string name="collage_saved">Коллаж сохранён в %1$s</string>
     <string name="apply_crop">Применить обрезку</string>
     <string name="split_file">Разделить</string>
     <string name="merge_split_files">Объединить разделённые файлы</string>

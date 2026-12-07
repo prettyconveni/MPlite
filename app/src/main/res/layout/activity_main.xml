@@ -17,7 +17,8 @@
             <LinearLayout
                 android:id="@+id/topBar"
                 android:layout_width="match_parent"
-                android:layout_height="@dimen/mp_toolbar_height"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/mp_toolbar_height"
                 android:orientation="horizontal"
                 android:paddingStart="@dimen/mp_content_padding"
                 android:paddingEnd="@dimen/mp_content_padding"
@@ -80,7 +81,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:layout_below="@id/topBar"
-                android:layout_above="@id/bottomBar"
+                android:layout_above="@id/bottomBarContainer"
                 android:baselineAligned="false"
                 android:orientation="horizontal">
 
@@ -188,7 +189,7 @@
             <com.google.android.material.floatingactionbutton.FloatingActionButton
                 android:id="@+id/build"
                 android:visibility="gone"
-                android:layout_above="@id/bottomBar"
+                android:layout_above="@id/bottomBarContainer"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:contentDescription="@string/compile"
@@ -205,7 +206,7 @@
                 android:orientation="vertical"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_above="@id/bottomBar"
+                android:layout_above="@id/bottomBarContainer"
                 android:layout_alignParentEnd="true"
                 android:layout_marginEnd="16dp"
                 android:layout_marginBottom="16dp"
@@ -231,20 +232,48 @@
                     app:elevation="8dp" />
             </LinearLayout>
 
+            <LinearLayout
+                android:id="@+id/bottomBarContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_alignParentBottom="true"
+                android:background="?attr/colorSurface"
+                android:elevation="@dimen/mp_elevation"
+                android:orientation="vertical">
+
                 <LinearLayout
-                    android:id="@+id/bottomBar"
+                    android:id="@+id/bottomBarExtraRow"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:minHeight="48dp"
+                    android:minHeight="44dp"
                     android:orientation="horizontal"
                     android:paddingStart="12dp"
                     android:paddingEnd="12dp"
                     android:paddingTop="4dp"
-                    android:paddingBottom="4dp"
-                    android:background="?attr/colorSurface"
-                    android:elevation="@dimen/mp_elevation"
+                    android:paddingBottom="2dp"
                     android:gravity="center"
-                    android:layout_alignParentBottom="true">
+                    android:visibility="gone" />
+
+                <io.github.abdurazaaqmohammed.ui.main.BottomBarGestureScrollView
+                    android:id="@+id/bottomBarScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipToPadding="false"
+                    android:fillViewport="true"
+                    android:overScrollMode="never"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/bottomBar"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:orientation="horizontal"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="4dp"
+                        android:gravity="center">
 
                     <ImageView
                         android:id="@+id/backButton"
@@ -310,6 +339,8 @@
                         android:contentDescription="@string/parent_dir"
                         android:padding="8dp"
                         android:layout_gravity="center"/>
+                    </LinearLayout>
+                </io.github.abdurazaaqmohammed.ui.main.BottomBarGestureScrollView>
             </LinearLayout>
 
         </RelativeLayout>
@@ -325,48 +356,52 @@
             app:behavior_hideable="true"
             app:behavior_peekHeight="0dp">
 
-            <LinearLayout
+            <io.github.abdurazaaqmohammed.ui.common.views.ResponsiveButtonBar
                 android:id="@+id/bookmarksBatchBar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="?attr/colorSurfaceVariant"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
+                android:paddingStart="12dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="8dp"
                 android:visibility="gone">
 
-                <Button
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/batchCopy"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="0dp"
+                    style="@style/Widget.MPManager.Button.Tonal"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
+                    app:icon="@drawable/ic_copy"
+                    app:iconSize="16dp"
                     android:text="@android:string/copy" />
 
-                <Button
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/batchMove"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="0dp"
+                    style="@style/Widget.MPManager.Button.Tonal"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:text="@string/move" />
 
-                <Button
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/batchDelete"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="0dp"
+                    style="@style/Widget.MPManager.Button.Outlined"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
+                    android:textColor="?attr/colorError"
+                    app:icon="@drawable/baseline_delete_24"
+                    app:iconSize="16dp"
+                    app:iconTint="?attr/colorError"
+                    app:strokeColor="?attr/colorError"
                     android:text="@string/delete" />
 
-                <Button
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/batchCancel"
-                    style="@style/Widget.Material3.Button.TextButton"
+                    style="@style/Widget.MPManager.Button.Text"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@android:string/cancel" />
-            </LinearLayout>
+            </io.github.abdurazaaqmohammed.ui.common.views.ResponsiveButtonBar>
 
             <FrameLayout
                 android:layout_width="match_parent"
@@ -400,18 +435,18 @@
 
                     <ImageButton
                         android:id="@+id/bookmarksReorderButton"
+                        style="@style/Widget.MPManager.IconButton"
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="@string/reorder_bookmarks"
                         android:src="@drawable/edit_24px"
                         app:tint="?attr/colorOnSurface" />
 
                     <ImageButton
                         android:id="@+id/bookmarksMenuButton"
+                        style="@style/Widget.MPManager.IconButton"
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="@string/more"
                         android:src="@drawable/baseline_more_vert_24"
                         app:tint="?attr/colorOnSurface" />
@@ -424,13 +459,13 @@
                 android:layout_height="0dp"
                 android:layout_weight="1" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/bookmarksCloseButton"
+                style="@style/Widget.MPManager.Button.Outlined"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_margin="8dp"
-                android:text="@string/close"
-                style="@style/Widget.Material3.Button.OutlinedButton" />
+                android:text="@string/close" />
         </LinearLayout>
 
     </androidx.coordinatorlayout.widget.CoordinatorLayout>
@@ -475,9 +510,9 @@
 
             <ImageButton
                 android:id="@+id/sidebarOrganizeButton"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                style="@style/Widget.MPManager.IconButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:contentDescription="@string/organize_sidebar"
                 android:src="@drawable/edit_24px"
                 app:tint="?attr/colorOnSurface" />
@@ -505,7 +540,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:paddingHorizontal="8dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
                 android:paddingTop="4dp"
                 android:paddingBottom="8dp" />
         </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
@@ -514,7 +550,8 @@
             android:id="@+id/sidebarSettingsCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="8dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
             android:layout_marginBottom="4dp"
             app:cardBackgroundColor="?attr/colorSurfaceContainer"
             app:cardCornerRadius="12dp"
@@ -611,21 +648,19 @@
 
             <ImageButton
                 android:id="@+id/rightMenuRefreshButton"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                style="@style/Widget.MPManager.IconButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:contentDescription="@string/menu_refresh"
-                android:padding="6dp"
                 android:src="@drawable/baseline_refresh_24"
                 app:tint="?attr/colorOnSurface" />
 
             <ImageButton
                 android:id="@+id/rightMenuEditButton"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                style="@style/Widget.MPManager.IconButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:contentDescription="@string/edit"
-                android:padding="6dp"
                 android:src="@drawable/edit_24px"
                 app:tint="?attr/colorOnSurface" />
         </LinearLayout>

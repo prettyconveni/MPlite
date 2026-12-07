@@ -246,7 +246,7 @@ public class APKExtractorActivity extends BaseActivity {
     public Runnable showFinishedDialog(String outputPath, ProgressManager pm) {
         return () -> {
             if(pm != null) pm.dismiss();
-            if (!errorOccurred)
+            if (!errorOccurred && AppExecutors.isActivityAlive(this))
                 styleAlertDialog(new MaterialAlertDialogBuilder(this)
                         .setTitle(R.string.info)
                         .setMessage(rss.getString(R.string.success_saved, outputPath))
@@ -306,7 +306,7 @@ public class APKExtractorActivity extends BaseActivity {
         systemAppInfoList = Collections.synchronizedList(new ArrayList<>());
         setupAppLists();
         paintCachedApps();
-        handler.postDelayed(this::loadApps, 350);
+        toolbar.post(this::loadApps);
         if (!LegacyUtils.supportsWriteExternalStorage) {
             getWindow().setStatusBarContrastEnforced(true);
             getWindow().setNavigationBarContrastEnforced(true);
@@ -401,10 +401,10 @@ public class APKExtractorActivity extends BaseActivity {
                     List<String> levels = new ArrayList<>();
                     for (CompressionLevel cl : CompressionLevel.values()) levels.add(cl.name());
                     SharedPreferences defSettings = PreferenceManager.getDefaultSharedPreferences(this);
-                    compressTv.setText(defSettings.getString("compressLevel", CompressionLevel.NORMAL.name()), false);
+                    compressTv.setText(defSettings.getString(MergeUtil.APK_COMPRESS_LEVEL_KEY, CompressionLevel.NORMAL.name()), false);
                     compressTv.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_dropdown_item_1line, levels));
                     compressTv.setOnItemClickListener((p, v2, pos, id) ->
-                            defSettings.edit().putString("compressLevel", levels.get(pos)).apply());
+                            defSettings.edit().putString(MergeUtil.APK_COMPRESS_LEVEL_KEY, levels.get(pos)).apply());
                 }
             } catch (Exception ignored) { }
 
@@ -589,7 +589,7 @@ public class APKExtractorActivity extends BaseActivity {
             Collections.sort(freshSystem, comparator);
             int mode = sortMode;
 
-            handler.post(() -> {
+            AppExecutors.runOnUiIfAlive(this, () -> {
                 findViewById(R.id.progressBar).setVisibility(View.GONE);
 
                 userAppInfoList.clear();
@@ -625,7 +625,7 @@ public class APKExtractorActivity extends BaseActivity {
                 });
             });
             } catch (Exception e) {
-                handler.post(() -> {
+                AppExecutors.runOnUiIfAlive(this, () -> {
                     findViewById(R.id.progressBar).setVisibility(View.GONE);
                     loadingApps = false;
                     ((SwipeRefreshLayout) findViewById(R.id.swipeRefreshUser)).setRefreshing(false);
@@ -1248,7 +1248,7 @@ public class APKExtractorActivity extends BaseActivity {
             }
             bpm.dismiss();
             int total = targets.size();
-            handler.post(() -> {
+            AppExecutors.runOnUiIfAlive(this, () -> {
                 if (failed.isEmpty()) Extensions.showMessage(this, getString(R.string.batch_done_x, total));
                 else Extensions.showMessage(this, getString(R.string.batch_failed_x, failed.size(), TextUtils.join(", ", failed)));
                 refreshApps();
@@ -1286,7 +1286,7 @@ public class APKExtractorActivity extends BaseActivity {
                             String destName = nameToSaveFile + " v" + ai.versionName + ' ' + thing;
                             pm.setText(rss.getString(R.string.extracting, destName));
                             inputSource.write(FileUtils.getUnusedFile(appFolder, destName));
-                            if (i == itemsToProcessSize-1) handler.post(showFinishedDialog(singleItem ? path + File.separator + destName : path, pm));
+                            if (i == itemsToProcessSize-1) AppExecutors.runOnUiIfAlive(this, showFinishedDialog(singleItem ? path + File.separator + destName : path, pm));
                         } catch (Exception e) {
                             pm.dismiss();
                             new ErrorUtil(APKExtractorActivity.this).showError(e);
@@ -1315,7 +1315,7 @@ public class APKExtractorActivity extends BaseActivity {
                                     ozf.addStream(is, zp);
                                 }
                             }
-                            if (j == itemsToProcessSize-1) handler.post(showFinishedDialog(singleItem ? path + File.separator + destName : path, pm));
+                            if (j == itemsToProcessSize-1) AppExecutors.runOnUiIfAlive(this, showFinishedDialog(singleItem ? path + File.separator + destName : path, pm));
                         } catch (Exception e) {
                             pm.dismiss();
                             new ErrorUtil(APKExtractorActivity.this).showError(e);
@@ -1337,7 +1337,7 @@ public class APKExtractorActivity extends BaseActivity {
                             pm.setText(rss.getString(R.string.extracting, destName));
                             zf.getEntrySource(am).write(FileUtils.getUnusedFile(appFolder, destName));
                             if (i == itemsToProcessSize-1) {
-                                handler.post(showFinishedDialog(singleItem ? path + File.separator + destName : path, pm));
+                                AppExecutors.runOnUiIfAlive(this, showFinishedDialog(singleItem ? path + File.separator + destName : path, pm));
                             }
                         } catch (Exception e) {
                             pm.dismiss();
@@ -1362,7 +1362,7 @@ public class APKExtractorActivity extends BaseActivity {
                             new ErrorUtil(APKExtractorActivity.this).showError(e);
                         }
                     }
-                    handler.post(showFinishedDialog(path, pm));
+                    AppExecutors.runOnUiIfAlive(this, showFinishedDialog(path, pm));
                 });
                 break;
 
@@ -1392,7 +1392,7 @@ public class APKExtractorActivity extends BaseActivity {
                             new ErrorUtil(APKExtractorActivity.this).showError(e);
                         }
                     }
-                    handler.post(showFinishedDialog(path, pm));
+                    AppExecutors.runOnUiIfAlive(this, showFinishedDialog(path, pm));
                 });
                 break;
 
@@ -1415,7 +1415,7 @@ public class APKExtractorActivity extends BaseActivity {
                             new ErrorUtil(APKExtractorActivity.this).showError(e);
                         }
                     }
-                    handler.post(showFinishedDialog(path, pm));
+                    AppExecutors.runOnUiIfAlive(this, showFinishedDialog(path, pm));
                 });
                 break;
             case 8:
@@ -1466,7 +1466,7 @@ public class APKExtractorActivity extends BaseActivity {
         // Also scan Extracted APKs folder to populate corner status badges
         try {
             Map<String, List<ExtractedApksIndex.Entry>> extractedIndex = ExtractedApksIndex.scanExtractedFolder(this);
-            handler.post(() -> {
+            AppExecutors.runOnUiIfAlive(this, () -> {
                 if (appAdapter[0] != null) appAdapter[0].setExtractedIndex(extractedIndex);
                 if (appAdapter[1] != null) appAdapter[1].setExtractedIndex(extractedIndex);
             });
@@ -1573,7 +1573,7 @@ public class APKExtractorActivity extends BaseActivity {
                 pm.dismiss();
                 if (split && antisplit && signApk && PreferenceManager.getDefaultSharedPreferences(this).getBoolean("autosign", true)) {
                     File toSign = finalOutput;
-                    handler.post(() -> SignWrapper.requireAuth(this, sw -> {
+                    AppExecutors.runOnUiIfAlive(this, () -> SignWrapper.requireAuth(this, sw -> {
                         ProgressManager signPm = new ProgressManager(this, true);
                         signPm.setText(getString(R.string.signing, toSign.getName()));
                         signPm.show();
@@ -1581,14 +1581,14 @@ public class APKExtractorActivity extends BaseActivity {
                             try {
                                 sw.signApk(toSign);
                                 signPm.dismiss();
-                                if (showFinishedDialog) handler.post(showFinishedDialog(toSign.getPath(), null));
+                                if (showFinishedDialog) AppExecutors.runOnUiIfAlive(this, showFinishedDialog(toSign.getPath(), null));
                             } catch (Exception e) {
                                 signPm.dismiss();
                                 new ErrorUtil(this).showError(e);
                             }
                         });
                     }));
-                } else if (showFinishedDialog) handler.post(showFinishedDialog(finalOutput.getPath(), null));
+                } else if (showFinishedDialog) AppExecutors.runOnUiIfAlive(this, showFinishedDialog(finalOutput.getPath(), null));
             } catch (Exception e) {
                 pm.dismiss();
                 new ErrorUtil(APKExtractorActivity.this).showError(e);
@@ -1643,7 +1643,7 @@ public class APKExtractorActivity extends BaseActivity {
 
             if (fileUris.isEmpty()) return;
             if (!mergedFiles.isEmpty() && signApk && PreferenceManager.getDefaultSharedPreferences(this).getBoolean("autosign", true)) {
-                handler.post(() -> SignWrapper.requireAuth(this, sw -> {
+                AppExecutors.runOnUiIfAlive(this, () -> SignWrapper.requireAuth(this, sw -> {
                     ProgressManager signPm = new ProgressManager(this, true);
                     signPm.show();
                     AppExecutors.io().execute(() -> {
@@ -1653,14 +1653,16 @@ public class APKExtractorActivity extends BaseActivity {
                                 sw.signApk(f);
                             }
                             signPm.dismiss();
-                            handler.post(() -> fireMultipleShareIntent(fileUris));
+                            AppExecutors.runOnUiIfAlive(this, () -> fireMultipleShareIntent(fileUris));
                         } catch (Exception e) {
                             signPm.dismiss();
                             new ErrorUtil(this).showError(e);
                         }
                     });
                 }));
-            } else fireMultipleShareIntent(fileUris);
+            } else {
+                AppExecutors.runOnUiIfAlive(this, () -> fireMultipleShareIntent(fileUris));
+            }
 
         });
     }
@@ -1722,7 +1724,7 @@ public class APKExtractorActivity extends BaseActivity {
                 boolean merged = split && antisplit && toShare[0] != null;
                 if (merged && signApk && PreferenceManager.getDefaultSharedPreferences(this).getBoolean("autosign", true)) {
                     File toSign = toShare[0];
-                    handler.post(() -> SignWrapper.requireAuth(this, sw -> {
+                    AppExecutors.runOnUiIfAlive(this, () -> SignWrapper.requireAuth(this, sw -> {
                         ProgressManager signPm = new ProgressManager(this, true);
                         signPm.setText(getString(R.string.signing, toSign.getName()));
                         signPm.show();
@@ -1730,14 +1732,16 @@ public class APKExtractorActivity extends BaseActivity {
                             try {
                                 sw.signApk(toSign);
                                 signPm.dismiss();
-                                handler.post(() -> fireSingleShareIntent(fileUris, shareMultiple, toSign));
+                                AppExecutors.runOnUiIfAlive(this, () -> fireSingleShareIntent(fileUris, shareMultiple, toSign));
                             } catch (Exception e) {
                                 signPm.dismiss();
                                 new ErrorUtil(this).showError(e);
                             }
                         });
                     }));
-                } else fireSingleShareIntent(fileUris, shareMultiple, toShare[0]);
+                } else if (shareMultiple || toShare[0] != null) {
+                    AppExecutors.runOnUiIfAlive(this, () -> fireSingleShareIntent(fileUris, shareMultiple, toShare[0]));
+                }
             } catch (Exception e) {
                 pm.dismiss();
                 new ErrorUtil(APKExtractorActivity.this).showError(e);

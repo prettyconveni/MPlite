@@ -7,7 +7,6 @@ import android.content.Context;
 import android.webkit.MimeTypeMap;
 
 import androidx.core.content.FileProvider;
-import androidx.preference.PreferenceManager;
 
 import org.apache.commons.io.FilenameUtils;
 
@@ -20,6 +19,8 @@ import java.util.Locale;
 import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
 
 public class MimeUtil {
+
+    public static final String MIME_DEX_COMPARE = "application/vnd.mp.dex-compare";
 
     /**
      * Preference key for the user's external default app (Open with →
@@ -232,30 +233,52 @@ public class MimeUtil {
         return guessFromExtension(ext);
     }
 
+    /**
+     * Returns true when extension is absent/unresolved or reported MIME is missing/generic,
+     * so magic-byte detection should run automatically.
+     */
+    public static boolean shouldAutoDetectMime(String reportedMime, String fileName) {
+        String effectiveName = logicalDisplayName(fileName);
+        if (effectiveName != null && FilenameUtils.getExtension(effectiveName).isEmpty()) {
+            return true;
+        }
+        if (reportedMime == null) return true;
+        String trimmed = reportedMime.trim();
+        return trimmed.isEmpty()
+                || "application/octet-stream".equalsIgnoreCase(trimmed)
+                || "*/*".equals(trimmed);
+    }
+
     public static String getMimeTypeForAction(Context context, File file) {
         String reported = getReportedMimeType(context, file);
-        if (!PreferenceManager.getDefaultSharedPreferences(context).getBoolean("fix_mime_type", false))
+        if (!shouldAutoDetectMime(reported, file != null ? file.getName() : null)) {
             return reported;
+        }
         String real = getRealMimeType(file);
         return real != null ? real : reported;
     }
 
     /**
      * MIME to dispatch on, with the logical (clicked) name overriding the
-     * physical file name for reported probing; the real-bytes probe below is
-     * unchanged, so a genuinely different payload still wins under the
-     * fix_mime_type setting.
+     * physical file name for reported probing; falls back to byte sniffing when
+     * the file has no extension or the reported MIME is missing/generic.
      */
     public static String getMimeTypeForAction(Context context, File file, String logicalName) {
         String reported = getReportedMimeType(context, file, logicalName);
-        if (!PreferenceManager.getDefaultSharedPreferences(context).getBoolean("fix_mime_type", false))
+        String nameForCheck = logicalName != null ? logicalName : (file != null ? file.getName() : null);
+        if (!shouldAutoDetectMime(reported, nameForCheck)) {
             return reported;
+        }
         String real = getRealMimeType(file);
         return real != null ? real : reported;
     }
 
     private static String detectZipMimeType(File file, String ext) {
+        if ("mtcr".equals(ext) || "dexdiff".equals(ext)) return MIME_DEX_COMPARE;
         try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(file)) {
+            if (isDexCompareZip(zf)) {
+                return MIME_DEX_COMPARE;
+            }
             if (zf.getEntry("AndroidManifest.xml") != null || zf.getEntry("classes.dex") != null) {
                 return "application/vnd.android.package-archive";
             }
@@ -430,8 +453,30 @@ public class MimeUtil {
             case "odp" -> "application/vnd.oasis.opendocument.presentation";
             case "epub" -> "application/epub+zip";
             case "ipa" -> "application/octet-stream";
+            case "mtcr", "dexdiff" -> MIME_DEX_COMPARE;
             default -> "application/zip";
         };
+    }
+
+    private static boolean isDexCompareZip(java.util.zip.ZipFile zf) {
+        try {
+            java.util.zip.ZipEntry info = zf.getEntry("info.json");
+            if (info == null || info.getSize() <= 0 || info.getSize() > 4096) return false;
+            try (InputStream is = zf.getInputStream(info)) {
+                byte[] buf = new byte[(int) info.getSize()];
+                int n = 0;
+                while (n < buf.length) {
+                    int r = is.read(buf, n, buf.length - n);
+                    if (r <= 0) break;
+                    n += r;
+                }
+                String txt = new String(buf, 0, n, StandardCharsets.UTF_8);
+                if (txt.contains("\"file1\"") && txt.contains("\"file2\"")) return true;
+                return hasEntryPrefix(zf, "a/", 4096) && hasEntryPrefix(zf, "b/", 4096);
+            }
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private static String guessFromExtension(String fileNameOrExt) {
@@ -481,6 +526,7 @@ public class MimeUtil {
                 case "sh" -> "text/x-shellscript";
                 case "smali" -> "text/x-smali";
                 case "so" -> "application/x-sharedlib";
+                case "mtcr", "dexdiff" -> MIME_DEX_COMPARE;
                 default -> null;
             };
             if (mapped != null) return mapped;

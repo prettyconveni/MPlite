@@ -1,6 +1,10 @@
 package io.github.abdurazaaqmohammed.ui.main;
 
+import io.github.abdurazaaqmohammed.ui.common.ArchivePasswordPrompt;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
+import io.github.abdurazaaqmohammed.ui.common.views.ResponsiveButtonBar;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 
 import io.github.abdurazaaqmohammed.util.archive.ArchiveBrowseUtil;
@@ -135,10 +139,8 @@ public class ChecksumDialogs {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
         inputRow.addView(input, inputParams);
 
-        MaterialButton pasteBtn = new MaterialButton(
-                context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        pasteBtn.setText(android.R.string.paste);
-        pasteBtn.setTextSize(12);
+        MaterialButton pasteBtn = UiButtons.create(context, android.R.string.paste, UiButtons.Variant.OUTLINED);
+        UiButtons.configureCompactPill(pasteBtn);
         LinearLayout.LayoutParams pasteParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         pasteParams.setMarginStart(dp(6));
@@ -161,10 +163,8 @@ public class ChecksumDialogs {
         container.addView(inputRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        MaterialButton verifyBtn = new MaterialButton(
-                context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        verifyBtn.setText(R.string.verify);
-        verifyBtn.setTextSize(12);
+        MaterialButton verifyBtn = UiButtons.create(context, R.string.verify, UiButtons.Variant.TONAL);
+        UiButtons.configureCompactPill(verifyBtn);
         LinearLayout.LayoutParams btnParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         btnParams.topMargin = dp(4);
@@ -211,13 +211,21 @@ public class ChecksumDialogs {
         for (String algo : HashUtil.ALGORITHMS) views.put(algo, addChecksumRow(container, algo));
         AppExecutors.io().execute(() -> {
             try {
-                Map<String, String> hashes = HashUtil.hashAll(file);
+                Map<String, String> hashes = null;
+                if (file != null && !SafFs.isSafPath(file.getAbsolutePath())
+                        && PrivilegeManager.Native.hasNativeBinary(context)) {
+                    hashes = PrivilegeManager.Native.hashAll(context, file.getAbsolutePath());
+                }
+                if (hashes == null || hashes.isEmpty()) {
+                    hashes = HashUtil.hashAll(file);
+                }
+                final Map<String, String> resolvedHashes = hashes;
                 if (out != null) {
                     out.clear();
-                    out.putAll(hashes);
+                    out.putAll(resolvedHashes);
                 }
                 context.handler.post(() -> {
-                    for (Map.Entry<String, String> e : hashes.entrySet()) {
+                    for (Map.Entry<String, String> e : resolvedHashes.entrySet()) {
                         TextView tv = views.get(e.getKey());
                         if (tv != null) tv.setText(e.getValue());
                     }
@@ -248,7 +256,7 @@ public class ChecksumDialogs {
             File tmpFile = null;
             try {
                 tmpFile = File.createTempFile("zip_entry_", ".tmp", context.getCacheDir());
-                ArchiveBrowseUtil.extractEntry(zipFile, entryPath, tmpFile);
+                ArchivePasswordPrompt.extractEntry(context, zipFile, entryPath, tmpFile);
                 Map<String, String> hashes = HashUtil.hashAll(tmpFile);
                 if (out != null) {
                     out.clear();
@@ -264,7 +272,9 @@ public class ChecksumDialogs {
                 context.handler.post(() -> {
                     for (TextView tv : views.values()) tv.setText("—");
                 });
-                new ErrorUtil(context).showError(e);
+                if (!TransferCancelledException.isCancellation(e)) {
+                    new ErrorUtil(context).showError(e);
+                }
             } finally {
                 if (tmpFile != null) tmpFile.delete();
             }
@@ -322,10 +332,8 @@ public class ChecksumDialogs {
         LinearLayout container = view.findViewById(R.id.checksumContainer);
         addCrc32Row(container, entry.computeCrc32());
         addChecksumFileHeader(container, "Full checksums (on-demand)");
-        MaterialButton calcBtn = new MaterialButton(
-                context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        calcBtn.setText(context.getString(R.string.compute));
-        calcBtn.setTextSize(12);
+        MaterialButton calcBtn = UiButtons.create(context, context.getString(R.string.compute), UiButtons.Variant.TONAL);
+        UiButtons.configureCompactPill(calcBtn);
         LinearLayout.LayoutParams btnParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         btnParams.topMargin = dp(4);
@@ -346,24 +354,18 @@ public class ChecksumDialogs {
     /** Buttons that write a conventional .sfv (CRC32) / .md5 manifest for the
      *  checked files into their common folder. */
     private void addGenerateSection(LinearLayout container, List<File> files) {
-        LinearLayout row = new LinearLayout(context);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        ResponsiveButtonBar row = new ResponsiveButtonBar(context);
         row.setPadding(0, dp(8), 0, 0);
-        MaterialButton sfvBtn = new MaterialButton(
-                context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        sfvBtn.setText(R.string.checksum_generate_sfv);
-        sfvBtn.setTextSize(12);
+        MaterialButton sfvBtn = UiButtons.create(context, R.string.checksum_generate_sfv, UiButtons.Variant.OUTLINED);
+        UiButtons.configureCompactPill(sfvBtn);
         sfvBtn.setOnClickListener(v -> generateChecksumFile(files, true));
-        MaterialButton md5Btn = new MaterialButton(
-                context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        md5Btn.setText(R.string.checksum_generate_md5);
-        md5Btn.setTextSize(12);
+        MaterialButton md5Btn = UiButtons.create(context, R.string.checksum_generate_md5, UiButtons.Variant.OUTLINED);
+        UiButtons.configureCompactPill(md5Btn);
         md5Btn.setOnClickListener(v -> generateChecksumFile(files, false));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMarginEnd(dp(6));
-        row.addView(sfvBtn, lp);
-        row.addView(md5Btn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        container.addView(row);
+        row.addView(sfvBtn);
+        row.addView(md5Btn);
+        container.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     /**
@@ -573,7 +575,7 @@ public class ChecksumDialogs {
                             ? manifestEntryPath.substring(0, manifestEntryPath.lastIndexOf('/')) : "";
                     File tmp = File.createTempFile("manifest_", ".tmp", context.getCacheDir());
                     try {
-                        ArchiveBrowseUtil.extractEntry(archive, manifestEntryPath, tmp);
+                        ArchivePasswordPrompt.extractEntry(context, archive, manifestEntryPath, tmp);
                         List<HashUtil.ManifestEntry> entries;
                         try (BufferedReader br = HashUtil.openManifestReader(new FileInputStream(tmp))) {
                             entries = HashUtil.parseManifest(algorithm, br);
@@ -582,7 +584,7 @@ public class ChecksumDialogs {
                             String zipPath = base.isEmpty() ? rel : base + "/" + rel;
                             final File f = File.createTempFile("zipchk_", ".bin", context.getCacheDir());
                             try {
-                                ArchiveBrowseUtil.extractEntry(archive, zipPath, f);
+                                ArchivePasswordPrompt.extractEntry(context, archive, zipPath, f);
                             } catch (Exception e) {
                                 //noinspection ResultOfMethodCallIgnored
                                 f.delete();
@@ -606,7 +608,9 @@ public class ChecksumDialogs {
                 });
             } catch (Exception e) {
                 pm.dismiss();
-                new ErrorUtil(context).showError(e);
+                if (!TransferCancelledException.isCancellation(e)) {
+                    new ErrorUtil(context).showError(e);
+                }
             }
         });
     }

@@ -39,6 +39,8 @@ import io.github.abdurazaaqmohammed.feature.webpreview.model.WebProjectType;
 import io.github.abdurazaaqmohammed.feature.webpreview.tools.ErudaDevToolsController;
 import io.github.abdurazaaqmohammed.feature.webpreview.ui.LiveReloadActivity;
 import io.github.abdurazaaqmohammed.feature.webpreview.ui.WebPreviewUiHelper;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.abdurazaaqmohammed.util.io.SafFile;
 import io.github.abdurazaaqmohammed.util.io.SafFs;
 
@@ -58,6 +60,7 @@ public final class LiveCodingWorkspace {
     private static final int MENU_PROJECT_INFO = 3;
     private static final int MENU_SAVE_ALL = 4;
     private static final int MENU_STUDIO = 5;
+    private static final int MENU_MINIMIZE = 6;
     private static final int MENU_HELP = 10;
 
     private final LiveReloadActivity activity;
@@ -177,7 +180,7 @@ public final class LiveCodingWorkspace {
         }
         if (stateManager.hasUnsavedChanges() && !stateManager.isReadOnlyProject()) {
             int dirtyCount = stateManager.getUnsavedCount();
-            new MaterialAlertDialogBuilder(activity)
+            DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(activity)
                     .setTitle(R.string.wp_lc_unsaved_dialog_title)
                     .setMessage(activity.getString(R.string.wp_lc_unsaved_dialog_msg, dirtyCount))
                     .setPositiveButton(R.string.wp_lc_save_all, (d, w) -> {
@@ -185,8 +188,7 @@ public final class LiveCodingWorkspace {
                         activity.finish();
                     })
                     .setNegativeButton(R.string.wp_lc_discard, (d, w) -> activity.finish())
-                    .setNeutralButton(android.R.string.cancel, null)
-                    .show();
+                    .setNeutralButton(android.R.string.cancel, null));
             return true;
         }
         return false;
@@ -213,6 +215,8 @@ public final class LiveCodingWorkspace {
                 .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         toolbar.getMenu().add(0, MENU_STUDIO, 5, R.string.web_preview_studio_title)
                 .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+        toolbar.getMenu().add(0, MENU_MINIMIZE, 6, R.string.minimize)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
 
         toolbar.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
@@ -225,9 +229,14 @@ public final class LiveCodingWorkspace {
                     WebPreviewManager.launchTool(activity, WebPreviewManager.ToolTarget.STUDIO, stateManager.getProject());
                     return true;
                 }
+                case MENU_MINIMIZE -> {
+                    activity.minimizeFromWorkspace();
+                    return true;
+                }
                 default -> { return false; }
             }
         });
+        PopupMenus.installOverflowButtonLongClick(toolbar, activity::minimizeFromWorkspace);
 
         liveSyncBtn.setOnClickListener(v -> {
             boolean next = !stateManager.isLiveSyncEnabled();
@@ -341,7 +350,7 @@ public final class LiveCodingWorkspace {
             public void onTabCloseRequested(String relPath) {
                 WorkspaceStateManager.FileBufferState buf = stateManager.getBuffer(relPath);
                 if (buf != null && buf.dirty && !stateManager.isReadOnlyProject()) {
-                    new MaterialAlertDialogBuilder(activity)
+                    DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(activity)
                             .setTitle(R.string.wp_lc_unsaved_dialog_title)
                             .setMessage(activity.getString(R.string.wp_lc_close_tab_unsaved, buf.displayName))
                             .setPositiveButton(R.string.wp_lc_save_file, (d, w) -> {
@@ -352,8 +361,7 @@ public final class LiveCodingWorkspace {
                                 stateManager.discardBuffer(relPath);
                                 closeTabNow(relPath);
                             })
-                            .setNeutralButton(android.R.string.cancel, null)
-                            .show();
+                            .setNeutralButton(android.R.string.cancel, null));
                 } else {
                     closeTabNow(relPath);
                 }
@@ -747,7 +755,7 @@ public final class LiveCodingWorkspace {
 
     private void runWithUnsavedGuard(Runnable proceedAction) {
         if (stateManager.hasUnsavedChanges() && !stateManager.isReadOnlyProject()) {
-            new MaterialAlertDialogBuilder(activity)
+            DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(activity)
                     .setTitle(R.string.wp_lc_unsaved_dialog_title)
                     .setMessage(activity.getString(R.string.wp_lc_unsaved_dialog_msg, stateManager.getUnsavedCount()))
                     .setPositiveButton(R.string.wp_lc_save_all, (d, w) -> {
@@ -755,8 +763,7 @@ public final class LiveCodingWorkspace {
                         proceedAction.run();
                     })
                     .setNegativeButton(R.string.wp_lc_discard, (d, w) -> proceedAction.run())
-                    .setNeutralButton(android.R.string.cancel, null)
-                    .show();
+                    .setNeutralButton(android.R.string.cancel, null));
         } else {
             proceedAction.run();
         }
@@ -985,5 +992,11 @@ public final class LiveCodingWorkspace {
             case SVG -> "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">\n  <circle cx=\"50\" cy=\"50\" r=\"40\" fill=\"#7C3AED\" />\n</svg>\n";
             default -> "";
         };
+    }
+
+    @Nullable
+    public String getActiveProjectName() {
+        WebProject project = stateManager.getProject();
+        return project != null ? project.displayName : null;
     }
 }

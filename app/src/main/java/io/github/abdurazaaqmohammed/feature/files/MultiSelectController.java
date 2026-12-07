@@ -2,42 +2,40 @@ package io.github.abdurazaaqmohammed.feature.files;
 
 import android.animation.Animator;
 import android.animation.ObjectAnimator;
-import android.content.res.Resources;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RotateDrawable;
-import android.os.Build;
 import android.util.TypedValue;
-import android.view.View;
-import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
-import android.widget.ImageButton;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
 
-import androidx.annotation.RequiresApi;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.drawable.DrawableCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
-import io.github.abdurazaaqmohammed.ui.main.MainActivity;
-import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
-import io.github.abdurazaaqmohammed.utils.LegacyUtils;
-import io.github.codehasan.colorpicker.extensions.Extensions;
-
 import java.util.ArrayList;
 import java.util.List;
 
+import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.ui.main.MainActivity;
+import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
+
 /**
- * Bottom-bar multi-select mode UI extracted from MainActivity.
+ * Multi-select state controller and action dispatcher for {@link MainActivity}.
+ * Selection bottom-bar buttons and layout modes are bound independently by
+ * {@link io.github.abdurazaaqmohammed.ui.main.BottomBarViewBinder}.
  */
 public class MultiSelectController {
 
+    public static final int ADD_ROTATION_MAX_LEVEL = 10000;
+    private static final int ADD_ROTATION_DURATION_MS = 500;
+
     private final MainActivity activity;
     private boolean multiSelectUIActive;
-    private final ImageButton[] multiSelectButtons = new ImageButton[4];
-    private RotateDrawable addButtonRotateDrawable;
-    private Animator addButtonRotationAnimator;
+    private int uiGeneration;
+    private int addRotationLevel;
+    private Animator addRotationAnimator;
 
     public MultiSelectController(MainActivity activity) {
         this.activity = activity;
@@ -55,97 +53,117 @@ public class MultiSelectController {
     public void setMultiSelectModeUI(boolean enabled) {
         if (multiSelectUIActive == enabled) return;
         multiSelectUIActive = enabled;
+        final int generation = ++uiGeneration;
         activity.handler.post(() -> {
-            LinearLayout bottomBar = activity.findViewById(R.id.bottomBar);
-            int[] defaultIds = {R.id.backButton, R.id.forwardButton, R.id.syncPaneButton, R.id.upButton};
-            ImageView addButton = activity.findViewById(R.id.addButton);
-            if (enabled) {
-                if (multiSelectButtons[0] == null) buildMultiSelectButtons();
-                for (int id : defaultIds) activity.findViewById(id).setVisibility(View.GONE);
-                addButton.setVisibility(View.VISIBLE);
-                addButton.setContentDescription(activity.rss.getString(R.string.exit));
-                if (LegacyUtils.aboveSdk20) animateAddButtonRotation(10000);
-                else addButton.animate().rotation(45f).setDuration(500).setInterpolator(new DecelerateInterpolator()).start();
-                int addIndex = bottomBar.indexOfChild(addButton);
-                bottomBar.addView(multiSelectButtons[0], addIndex);
-                bottomBar.addView(multiSelectButtons[1], addIndex + 1);
-                addIndex = bottomBar.indexOfChild(addButton);
-                bottomBar.addView(multiSelectButtons[2], addIndex + 1);
-                bottomBar.addView(multiSelectButtons[3], addIndex + 2);
-                for (ImageButton button : multiSelectButtons) {
-                    button.setOnTouchListener(activity.bottomBarTouchListener());
-                }
-            } else {
-                for (ImageButton button : multiSelectButtons) bottomBar.removeView(button);
-                for (int id : defaultIds) activity.findViewById(id).setVisibility(View.VISIBLE);
-                addButton.setVisibility(View.VISIBLE);
-                addButton.setContentDescription(activity.rss.getString(R.string.newFileOrFolder));
-                if (LegacyUtils.aboveSdk20) animateAddButtonRotation(0);
-                else addButton.animate().rotation(0f).setDuration(500).setInterpolator(new DecelerateInterpolator()).start();
-            }
+            if (generation != uiGeneration) return;
+            activity.refreshBottomBar();
         });
     }
 
-    @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
-    private RotateDrawable getAddButtonRotateDrawable() {
-        if (addButtonRotateDrawable == null) {
-            ImageView addButton = activity.findViewById(R.id.addButton);
-            addButtonRotateDrawable = new RotateDrawable();
-            addButtonRotateDrawable.setDrawable(addButton.getDrawable());
-            addButtonRotateDrawable.setFromDegrees(0f);
-            addButtonRotateDrawable.setToDegrees(45f);
-            addButtonRotateDrawable.setLevel(0);
-            addButton.setImageDrawable(addButtonRotateDrawable);
+    /**
+     * Applies the classic plus-to-X transition to the currently bound bottom-bar
+     * button. The binder calls this for {@code nav:add} (target 0) and for
+     * {@code sel:exit} (target {@link #ADD_ROTATION_MAX_LEVEL}) so the animation
+     * survives rebinding and follows whichever button the user configured.
+     *
+     * <p>Progress is kept on the controller rather than on the view: a rebuild
+     * mid-animation re-wraps the drawable at the same level and animates only
+     * the remaining distance, so no frame or layout is lost.</p>
+     */
+    public void bindAddRotation(ImageView target, int targetLevel) {
+        if (target == null) return;
+        cancelAddRotation();
+        int fromLevel = clampRotationLevel(addRotationLevel);
+        int toLevel = clampRotationLevel(targetLevel);
+
+        RotateDrawable rotate = new RotateDrawable();
+        Drawable plus = plusDrawable();
+        if (plus == null) {
+            Drawable current = target.getDrawable();
+            plus = current instanceof RotateDrawable wrapper ? wrapper.getDrawable() : current;
         }
-        return addButtonRotateDrawable;
+        if (plus == null) return;
+        rotate.setDrawable(plus);
+        rotate.setFromDegrees(0f);
+        rotate.setToDegrees(45f);
+        rotate.setLevel(fromLevel);
+        target.setImageDrawable(rotate);
+        addRotationLevel = fromLevel;
+        if (fromLevel == toLevel) return;
+
+        int remaining = Math.max(1, ADD_ROTATION_DURATION_MS
+                * Math.abs(toLevel - fromLevel) / ADD_ROTATION_MAX_LEVEL);
+        ObjectAnimator animator = ObjectAnimator.ofInt(rotate, "level", fromLevel, toLevel);
+        animator.setDuration(remaining);
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(animation ->
+                addRotationLevel = (int) animation.getAnimatedValue());
+        animator.start();
+        addRotationAnimator = animator;
     }
 
-    @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
-    private void animateAddButtonRotation(int targetLevel) {
-        if (addButtonRotationAnimator != null) addButtonRotationAnimator.cancel();
-        RotateDrawable rd = getAddButtonRotateDrawable();
-        addButtonRotationAnimator = ObjectAnimator.ofInt(rd, "level", rd.getLevel(), targetLevel);
-        addButtonRotationAnimator.setDuration(500);
-        addButtonRotationAnimator.setInterpolator(new DecelerateInterpolator());
-        addButtonRotationAnimator.start();
+    /** Drops a pending rotation when the active bar has neither Add nor Exit. */
+    public void resetAddRotation() {
+        cancelAddRotation();
+        addRotationLevel = 0;
     }
 
-    private void buildMultiSelectButtons() {
-        int[] icons = {R.drawable.baseline_select_all_24, R.drawable.tab_inactive_24px, R.drawable.flip_24px, R.drawable.baseline_info_24};
-        View.OnClickListener[] listeners = {
-                v -> { for (MainFilesArrayAdapter a : activeMultiSelectAdapters()) a.selectAll(); },
-                v -> { for (MainFilesArrayAdapter a : activeMultiSelectAdapters()) a.invertSelection(); },
-                v -> { for (MainFilesArrayAdapter a : activeMultiSelectAdapters()) a.selectSameType(); },
-                v -> new MaterialAlertDialogBuilder(activity)
-                        .setTitle(R.string.multi_select)
-                        .setMessage(activity.getString(R.string.multiselect_hint))
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show()
-        };
-        CharSequence[] cds = {activity.rss.getString(android.R.string.selectAll), activity.rss.getString(R.string.invert_selection), activity.rss.getString(R.string.select_same_type), activity.rss.getString(R.string.multi_select)};
-        TypedValue tv = new TypedValue();
-        Resources.Theme t = activity.getTheme();
-        t.resolveAttribute(com.google.android.material.R.attr.colorOnSurface, tv, true);
-        int color = tv.data;
-        t.resolveAttribute(android.R.attr.selectableItemBackground, tv, true);
-        int bg = tv.resourceId;
-        View.OnLongClickListener ocl = v -> {
-            Extensions.showMessage(activity, v.getContentDescription());
-            return false;
-        };
-        int ay = (int) (8 * activity.rss.getDisplayMetrics().density + 0.5f);
-        for (int i = 0; i < multiSelectButtons.length; i++) {
-            ImageButton button = new ImageButton(activity);
-            button.setImageResource(icons[i]);
-            button.setBackgroundResource(bg);
-            DrawableCompat.setTint(button.getDrawable(), color);
-            button.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            button.setPadding(ay, ay, ay, ay);
-            button.setOnClickListener(listeners[i]);
-            button.setContentDescription(cds[i]);
-            button.setOnLongClickListener(ocl);
-            multiSelectButtons[i] = button;
+    private void cancelAddRotation() {
+        if (addRotationAnimator != null) {
+            addRotationAnimator.cancel();
+            addRotationAnimator = null;
         }
+    }
+
+    private Drawable plusDrawable() {
+        Drawable plus = ContextCompat.getDrawable(activity, R.drawable.add_24px);
+        if (plus == null) return null;
+        plus = plus.mutate();
+        DrawableCompat.setTint(plus, onSurfaceColor());
+        return plus;
+    }
+
+    private int onSurfaceColor() {
+        TypedValue value = new TypedValue();
+        activity.getTheme().resolveAttribute(
+                com.google.android.material.R.attr.colorOnSurface, value, true);
+        return value.data;
+    }
+
+    private static int clampRotationLevel(int level) {
+        return Math.max(0, Math.min(ADD_ROTATION_MAX_LEVEL, level));
+    }
+
+    /** Runs a built-in {@code sel:*} selection bar action and returns true if recognized. */
+    public boolean executeSelectionAction(String actionId) {
+        if (actionId == null) return false;
+        switch (actionId) {
+            case "select_all":
+                for (MainFilesArrayAdapter adapter : activeMultiSelectAdapters()) adapter.selectAll();
+                return true;
+            case "invert":
+                for (MainFilesArrayAdapter adapter : activeMultiSelectAdapters()) adapter.invertSelection();
+                return true;
+            case "same_type":
+                for (MainFilesArrayAdapter adapter : activeMultiSelectAdapters()) adapter.selectSameType();
+                return true;
+            case "help":
+                showHelp();
+                return true;
+            case "exit":
+                exitAll();
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void showHelp() {
+        new MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.multi_select)
+                .setMessage(activity.getString(R.string.multiselect_hint))
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
     }
 
     private MainFilesArrayAdapter getMainFilesAdapter(int pane) {
@@ -171,8 +189,9 @@ public class MultiSelectController {
         List<MainFilesArrayAdapter> out = new ArrayList<>();
         for (int id : new int[]{R.id.listViewPane1, R.id.listViewPane2}) {
             RecyclerView pane = activity.findViewById(id);
-            if (pane.getAdapter() instanceof MainFilesArrayAdapter adapter && adapter.isMultiSelectMode())
+            if (pane != null && pane.getAdapter() instanceof MainFilesArrayAdapter adapter && adapter.isMultiSelectMode()) {
                 out.add(adapter);
+            }
         }
         return out;
     }

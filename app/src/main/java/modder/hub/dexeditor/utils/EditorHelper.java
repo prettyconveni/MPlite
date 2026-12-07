@@ -1,6 +1,7 @@
 package modder.hub.dexeditor.utils;
 
 import android.app.Activity;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 
@@ -26,6 +27,7 @@ public class EditorHelper {
     }
 
     public static void cutLine(CodeEditor editor) {
+        if (editor == null || !editor.isEditable()) return;
         int line = editor.getCursor().getLeftLine();
         String text = editor.getText().getLineString(line);
         Context context = editor.getContext();
@@ -37,6 +39,7 @@ public class EditorHelper {
     }
 
     public static void deleteLine(CodeEditor editor) {
+        if (editor == null || !editor.isEditable()) return;
         int line = editor.getCursor().getLeftLine();
         editor.getText().delete(line, 0, line, editor.getText().getColumnCount(line));
         if (line < editor.getText().getLineCount() - 1) {
@@ -45,17 +48,34 @@ public class EditorHelper {
     }
 
     public static void emptyLine(CodeEditor editor) {
+        if (editor == null || !editor.isEditable()) return;
         int line = editor.getCursor().getLeftLine();
         editor.getText().delete(line, 0, line, editor.getText().getColumnCount(line));
     }
 
+    /** Replaces the current line with the primary clipboard text, if any. */
+    public static void replaceLine(CodeEditor editor) {
+        if (editor == null || !editor.isEditable()) return;
+        Context context = editor.getContext();
+        ClipboardManager clipboard = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard == null || !clipboard.hasPrimaryClip() || clipboard.getPrimaryClip().getItemCount() == 0) {
+            return;
+        }
+        CharSequence clip = clipboard.getPrimaryClip().getItemAt(0).getText();
+        if (clip == null) return;
+        int line = editor.getCursor().getLeftLine();
+        editor.getText().replace(line, 0, line, editor.getText().getColumnCount(line), clip);
+    }
+
     public static void duplicateLine(CodeEditor editor) {
+        if (editor == null || !editor.isEditable()) return;
         int line = editor.getCursor().getLeftLine();
         String text = editor.getText().getLineString(line);
         editor.getText().insert(line, editor.getText().getColumnCount(line), "\n" + text);
     }
 
     public static void convertSelectedTextCase(CodeEditor editor, boolean toUpper) {
+        if (editor == null || !editor.isEditable()) return;
         if (editor.getCursor().isSelected()) {
             int start = editor.getCursor().getLeft();
             int end = editor.getCursor().getRight();
@@ -65,6 +85,7 @@ public class EditorHelper {
     }
 
     public static void indent(CodeEditor editor, boolean indent) {
+        if (editor == null || !editor.isEditable()) return;
         if (editor.getCursor().isSelected()) {
             int startLine = editor.getCursor().getLeftLine();
             int endLine = editor.getCursor().getRightLine();
@@ -99,11 +120,24 @@ public class EditorHelper {
 
     private static final java.util.Map<CodeEditor, Runnable> pendingScans = new java.util.WeakHashMap<>();
 
+    /** Reads the unified word-wrap toggle with legacy key fallback. */
+    public static boolean isWordWrapEnabled(SharedPreferences prefs) {
+        return prefs != null && prefs.getBoolean("wrap_text", prefs.getBoolean("pref_word_wrap", false));
+    }
+
     /**
      * Applies unified editor preferences across all CodeEditor instances in MP-Manager
      * (Smali EditorFragment, TextEditor UnifiedEditorFragment, etc.).
      */
     public static void applyCommonEditorPreferences(CodeEditor editor, SharedPreferences prefs) {
+        applyCommonEditorPreferences(editor, prefs, true);
+    }
+
+    /**
+     * Applies unified editor preferences while allowing large-file hosts to manage
+     * word-wrap once on their own without briefly enabling wrap on the main thread.
+     */
+    public static void applyCommonEditorPreferences(CodeEditor editor, SharedPreferences prefs, boolean applyWordWrap) {
         if (editor == null || prefs == null) return;
 
         // 1. Line spacing
@@ -127,9 +161,11 @@ public class EditorHelper {
         editor.setPinLineNumber(pinLineNum);
 
         // 5. Word wrap & anti-word-breaking with two-way key sync
-        boolean wordWrap = prefs.getBoolean("wrap_text", prefs.getBoolean("pref_word_wrap", false));
+        boolean wordWrap = isWordWrapEnabled(prefs);
         boolean antiWordBreak = prefs.getBoolean("pref_wrap_without_splitting_words", true);
-        editor.setWordwrap(wordWrap, antiWordBreak, true);
+        if (applyWordWrap) {
+            editor.setWordwrap(wordWrap, antiWordBreak, true);
+        }
         if (prefs.getBoolean("wrap_text", false) != prefs.getBoolean("pref_word_wrap", false)) {
             prefs.edit().putBoolean("wrap_text", wordWrap).putBoolean("pref_word_wrap", wordWrap).apply();
         }
@@ -200,11 +236,12 @@ public class EditorHelper {
                     int lineCount = text.getLineCount();
                     int foundCount = 0;
                     final int MAX_HINTS = 500;
+                    final int MAX_LINE_SCAN_CHARS = 16384;
 
                     for (int line = 0; line < lineCount && foundCount < MAX_HINTS; line++) {
                         String lineStr = text.getLineString(line);
                         if (lineStr == null) continue;
-                        int len = lineStr.length();
+                        int len = Math.min(lineStr.length(), MAX_LINE_SCAN_CHARS);
                         for (int col = 0; col < len && foundCount < MAX_HINTS; col++) {
                             char c = lineStr.charAt(col);
                             String label = getInvisibleCharLabel(c);

@@ -6,15 +6,13 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
 import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
@@ -50,6 +48,8 @@ public class MainSettingsActivity extends BaseActivity {
     private BottomNavigationView nav;
     private MultiRootView viewFinder;
     private final List<View> pages = new ArrayList<>();
+    private final View[] inflatedPages = new View[PAGE_LAYOUTS.length];
+    private final boolean[] pageAttached = new boolean[PAGE_LAYOUTS.length];
     private boolean syncingFromPager;
 
     private Consumer<ActivityResult> pendingExternalSetting;
@@ -68,29 +68,22 @@ public class MainSettingsActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        View content = getWindow().getDecorView().findViewById(android.R.id.content);
-        if (content != null) {
-            ViewCompat.setOnApplyWindowInsetsListener(content, (v, insets) -> {
-                Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars()
-                        | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
-                v.setPadding(sys.left, sys.top, sys.right, 0);
-                return insets;
-            });
-            ViewCompat.requestApplyInsets(content);
-        }
         setContentView(R.layout.dialog_settings);
 
         MaterialToolbar toolbar = findViewById(R.id.settingsToolbar);
         toolbar.setNavigationOnClickListener(v -> finish());
 
         pager = findViewById(R.id.settingsPager);
-        LayoutInflater inflater = getLayoutInflater();
-        for (int layout : PAGE_LAYOUTS) {
-            pages.add(inflater.inflate(layout, pager, false));
+        for (int i = 0; i < PAGE_LAYOUTS.length; i++) {
+            FrameLayout placeholder = new FrameLayout(this);
+            placeholder.setLayoutParams(new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            pages.add(placeholder);
         }
         pager.setAdapter(new PagesAdapter());
-        // Each page is one statically wired view, so no page may ever be
-        // recycled and rebound: keep every page attached.
+        // Each page is one statically wired container, so no page may ever be
+        // recycled and rebound: keep every container attached while inflating
+        // page XML lazily (visible tab immediately, remaining tabs staggered).
         pager.setOffscreenPageLimit(PAGE_LAYOUTS.length - 1);
 
         nav = findViewById(R.id.settingsBottomNav);
@@ -103,6 +96,7 @@ public class MainSettingsActivity extends BaseActivity {
             if (syncingFromPager) return true;
             for (int i = 0; i < nav.getMenu().size(); i++) {
                 if (nav.getMenu().getItem(i).getItemId() == item.getItemId()) {
+                    ensurePageAttached(i);
                     pager.setCurrentItem(i, true);
                     break;
                 }
@@ -113,43 +107,98 @@ public class MainSettingsActivity extends BaseActivity {
             @Override
             public void onPageSelected(int position) {
                 if (position < 0 || position >= nav.getMenu().size()) return;
+                ensurePageAttached(position);
                 syncingFromPager = true;
                 nav.getMenu().getItem(position).setChecked(true);
                 syncingFromPager = false;
             }
         });
 
+        MainActivity host = resolveHost();
+        viewFinder = new MultiRootView(pages);
+        controller = new SettingsController(this, host, this::launchExternalSetting);
+
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
         // "_v2": the tab order changed once, so old saved indices are stale.
         int last = prefs.getInt("main_settings_tab_v2", DEFAULT_TAB);
-        pager.setCurrentItem(Math.max(0, Math.min(last, PAGE_LAYOUTS.length - 1)), false);
+        int initialTab = Math.max(0, Math.min(last, PAGE_LAYOUTS.length - 1));
+        syncingFromPager = true;
+        nav.getMenu().getItem(initialTab).setChecked(true);
+        syncingFromPager = false;
+        pager.setCurrentItem(initialTab, false);
 
-        MainActivity host = resolveHost();
-        controller = new SettingsController(this, host, this::launchExternalSetting);
-        controller.attach(viewFinder = new MultiRootView(pages));
+        ensurePageAttached(initialTab);
+        scheduleRemainingPages(initialTab);
     }
 
-    /**
-     * Looks views up across every page, since the sections live inside the
-     * ViewPager2 instead of one inflated layout.
-     */
-    private static final class MultiRootView implements SettingsController.ViewFinder {
-        private final List<View> pages;
+    private void ensurePageAttached(int index) {
+        if (index < 0 || index >= PAGE_LAYOUTS.length) return;
+        View inflated = inflatedPages[index];
+        if (inflated == null) {
+            FrameLayout container = (FrameLayout) pages.get(index);
+            inflated = getLayoutInflater().inflate(PAGE_LAYOUTS[index], container, false);
+            container.addView(inflated);
+            inflatedPages[index] = inflated;
+        }
+        if (!pageAttached[index] && controller != null) {
+            pageAttached[index] = true;
+            controller.attachPage(index, new SingleRootView(inflated));
+        }
+    }
 
-        MultiRootView(List<View> pages) {
-            this.pages = pages;
+    private void scheduleRemainingPages(int initialTab) {
+        final int[] order = new int[PAGE_LAYOUTS.length - 1];
+        int k = 0;
+        for (int i = 0; i < PAGE_LAYOUTS.length; i++) {
+            if (i != initialTab) order[k++] = i;
+        }
+        final int[] step = {0};
+        Runnable next = new Runnable() {
+            @Override
+            public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                while (step[0] < order.length && pageAttached[order[step[0]]]) {
+                    step[0]++;
+                }
+                if (step[0] < order.length) {
+                    ensurePageAttached(order[step[0]++]);
+                    if (pager != null && step[0] < order.length) pager.post(this);
+                }
+            }
+        };
+        if (pager != null) pager.post(next);
+    }
+
+    private static final class SingleRootView implements SettingsController.ViewFinder {
+        private final View root;
+
+        SingleRootView(View root) {
+            this.root = root;
         }
 
         @Nullable
         @Override
         public <T extends View> T findViewById(int id) {
-            for (View page : pages) {
-                T v = page.findViewById(id);
-                if (v != null) return v;
-            }
-            return null;
+            return root.findViewById(id);
         }
     }
+
+    /**
+         * Looks views up across every page, since the sections live inside the
+         * ViewPager2 instead of one inflated layout.
+         */
+        private record MultiRootView(List<View> pages) implements SettingsController.ViewFinder {
+
+        @Nullable
+            @Override
+            public <T extends View> T findViewById(int id) {
+                for (View page : pages) {
+                    T v = page.findViewById(id);
+                    if (v != null) return v;
+                }
+                return null;
+            }
+        }
 
     private final class PagesAdapter extends RecyclerView.Adapter<PagesAdapter.PageHolder> {
 
@@ -178,7 +227,7 @@ public class MainSettingsActivity extends BaseActivity {
             return pages.size();
         }
 
-        final class PageHolder extends RecyclerView.ViewHolder {
+        static final class PageHolder extends RecyclerView.ViewHolder {
             PageHolder(@NonNull View itemView) {
                 super(itemView);
             }

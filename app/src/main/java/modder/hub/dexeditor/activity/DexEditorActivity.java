@@ -58,6 +58,7 @@ import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.ArrayAdapter;
@@ -77,6 +78,7 @@ import androidx.appcompat.app.AlertDialog;
 import io.github.abdurazaaqmohammed.data.prefs.SearchHistoryDropdown;
 import io.github.abdurazaaqmohammed.data.prefs.SearchHistoryHelper;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.appcompat.widget.SwitchCompat;
 import androidx.appcompat.widget.Toolbar;
@@ -117,6 +119,7 @@ import java.util.Map;
 import java.util.Objects;
 
 import io.github.abdurazaaqmohammed.ui.UiFields;
+import io.github.abdurazaaqmohammed.ui.editor.EditorLongPressHints;
 import io.github.abdurazaaqmohammed.ui.editor.EditorSettingsActivity;
 import io.github.abdurazaaqmohammed.ui.editor.DexEditorSession;
 import io.github.abdurazaaqmohammed.ui.common.util.KeyboardUtil;
@@ -140,6 +143,7 @@ import modder.hub.dexeditor.smali.SharedSmaliUtils;
 import modder.hub.dexeditor.smali.Smali2Java;
 import modder.hub.dexeditor.smali.SmaliHelper;
 import modder.hub.dexeditor.smali.SmaliInstructionHelper;
+import modder.hub.dexeditor.smali.SmaliMethodBody;
 import modder.hub.dexeditor.utils.ClassTree;
 import modder.hub.dexeditor.utils.DexBatchExporter;
 import modder.hub.dexeditor.utils.EditorHelper;
@@ -665,7 +669,7 @@ public class DexEditorActivity extends BaseActivity {
         reduceDragSensitivity(explorerViewPager);
 
         new TabLayoutMediator(explorerTabLayout, explorerViewPager, (tab, position) -> {
-            String[] titles = {getString(R.string.explorer), getString(R.string.history), getString(R.string.search), getString(R.string.strings_tab)};
+            String[] titles = {getString(R.string.explorer), getString(R.string.history_tab), getString(R.string.search_tab), getString(R.string.strings_tab)};
             tab.setText(titles[position]);
         }).attach();
 
@@ -851,12 +855,16 @@ public class DexEditorActivity extends BaseActivity {
             }
             setToolbarSubtitle(null);
         }
-        int btnVis = editorVisible ? View.VISIBLE : View.GONE;
-        findViewById(R.id.btn_undo).setVisibility(btnVis);
-        findViewById(R.id.btn_redo).setVisibility(btnVis);
-        findViewById(R.id.btn_save).setVisibility(btnVis);
-        findViewById(R.id.btn_edit).setVisibility(btnVis);
-        findViewById(R.id.btn_file).setVisibility(btnVis);
+        EditorTab currentTab = (editorVisible && currentTabIndex >= 0 && currentTabIndex < tabs.size())
+                ? tabs.get(currentTabIndex) : null;
+        boolean showSmaliBtns = currentTab != null && currentTab.type == 0;
+        boolean showFileBtn = currentTab != null && currentTab.type != 2;
+        int smaliBtnVis = showSmaliBtns ? View.VISIBLE : View.GONE;
+        findViewById(R.id.btn_undo).setVisibility(smaliBtnVis);
+        findViewById(R.id.btn_redo).setVisibility(smaliBtnVis);
+        findViewById(R.id.btn_save).setVisibility(smaliBtnVis);
+        findViewById(R.id.btn_edit).setVisibility(smaliBtnVis);
+        findViewById(R.id.btn_file).setVisibility(showFileBtn ? View.VISIBLE : View.GONE);
 
         drawerToggle.setDrawerIndicatorEnabled(true);
         getSupportActionBar().setDisplayHomeAsUpEnabled(true);
@@ -891,15 +899,7 @@ public class DexEditorActivity extends BaseActivity {
         getMenuInflater().inflate(viewPager.getVisibility() == View.VISIBLE ? R.menu.editor_menu : R.menu.dex_editor_main_menu, menu);
         tintMenuIcons(menu);
         if (toolbar != null) {
-            toolbar.post(() -> {
-                View more = toolbar.findViewById(R.id.action_more);
-                if (more != null) {
-                    more.setOnLongClickListener(v -> {
-                        minimizeThis();
-                        return true;
-                    });
-                }
-            });
+            PopupMenus.installOverflowButtonLongClick(toolbar, this::minimizeThis);
         }
         return true;
     }
@@ -1090,6 +1090,9 @@ public class DexEditorActivity extends BaseActivity {
             } else if (id == R.id.empty_line) {
                 EditorHelper.emptyLine(editor);
                 return true;
+            } else if (id == R.id.replace_line) {
+                EditorHelper.replaceLine(editor);
+                return true;
             } else if (id == R.id.duplicate_line) {
                 EditorHelper.duplicateLine(editor);
                 return true;
@@ -1107,6 +1110,12 @@ public class DexEditorActivity extends BaseActivity {
                 return true;
             } else if (id == R.id.toggle_comment) {
                 toggleComment(editorFragment);
+                return true;
+            } else if (id == R.id.compress_code) {
+                if (editorFragment != null) editorFragment.compressCurrentDocument();
+                return true;
+            } else if (id == R.id.format_code) {
+                if (editorFragment != null) editorFragment.formatCurrentDocument();
                 return true;
             } else if (id == R.id.customize_edit_menu) {
                 startActivity(new Intent(DexEditorActivity.this, EditFloatingMenusActivity.class));
@@ -1142,14 +1151,6 @@ public class DexEditorActivity extends BaseActivity {
                     openClassInSmali(tabs.get(currentTabIndex).className);
                 }
                 return true;
-            } else if (id == R.id.close) {
-                closeTabWithPrompt(currentTabIndex);
-                return true;
-            } else if (id == R.id.preference) {
-                Intent editorSettingsIntent = new Intent(DexEditorActivity.this, EditorSettingsActivity.class);
-                editorSettingsIntent.putExtra("from_dex", true);
-                startActivity(editorSettingsIntent);
-                return true;
             }
         }
         return super.onOptionsItemSelected(item);
@@ -1181,6 +1182,111 @@ public class DexEditorActivity extends BaseActivity {
         return SmaliInstructionHelper.isSmaliInstruction(firstWord) ? firstWord : null;
     }
 
+    public void syncCurrentTabReadOnly(boolean readOnly) {
+        if (currentTabIndex < 0 || currentTabIndex >= tabs.size()) return;
+        tabs.get(currentTabIndex).isReadOnly = readOnly;
+        invalidateOptionsMenu();
+    }
+
+    public void closeCurrentTab() {
+        int index = viewPager != null ? viewPager.getCurrentItem() : currentTabIndex;
+        closeTabWithPrompt(index);
+    }
+
+    public void reloadCurrentTab() {
+        final int index = viewPager != null ? viewPager.getCurrentItem() : currentTabIndex;
+        if (index < 0 || index >= tabs.size()) return;
+        final EditorTab tab = tabs.get(index);
+        final UnifiedEditorFragment fragment = getFragmentAtIndex(index);
+        if (tab == null || fragment == null || classTree == null || (tab.type != 0 && tab.type != 1)) {
+            return;
+        }
+        Runnable perform = () -> {
+            final AlertCircularProgress pd = new AlertCircularProgress(this);
+            pd.setMessage(getString(R.string.loading));
+            pd.show();
+            AppExecutors.io().execute(() -> {
+                try {
+                    String fresh;
+                    if (tab.type == 1) {
+                        fresh = decompileTabToJava(tab);
+                    } else {
+                        fresh = readClassSmaliFromTree(tab.className);
+                    }
+                    if (fresh == null) fresh = "";
+                    final String reloaded = fresh;
+                    AppExecutors.runOnUiIfAlive(DexEditorActivity.this, () -> {
+                        pd.dismiss();
+                        fragment.setText(reloaded);
+                        tab.content = reloaded;
+                        tab.originalContent = reloaded;
+                        tab.isModified = false;
+                        int tabIndex = tabs.indexOf(tab);
+                        if (tabIndex >= 0 && tabsAdapter != null) {
+                            tabsAdapter.notifyItemChanged(tabIndex + 1);
+                        }
+                        handleUndoRedo();
+                        invalidateOptionsMenu();
+                    });
+                } catch (Throwable e) {
+                    AppExecutors.runOnUiIfAlive(DexEditorActivity.this, () -> {
+                        pd.dismiss();
+                        showErrorDialog(e.getMessage() != null ? e.getMessage() : e.toString());
+                    });
+                }
+            });
+        };
+        if (tab.isModified) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.unsaved_changes)
+                    .setMessage(R.string.hex_discard_unsaved)
+                    .setPositiveButton(R.string.reload_file, (d, w) -> perform.run())
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+        } else {
+            perform.run();
+        }
+    }
+
+    private String readClassSmaliFromTree(String className) throws Exception {
+        if (classTree == null || className == null) return null;
+        ClassDef def = classTree.classMap != null ? classTree.classMap.get(className) : null;
+        if (def != null) {
+            return classTree.getSmaliByType(def);
+        }
+        return classTree.getPendingSmaliMap() != null
+                ? classTree.getPendingSmaliMap().get(className) : null;
+    }
+
+    private String decompileClassToJava(String className) throws Exception {
+        int ver = dexVersion;
+        try {
+            if (classTree != null) ver = classTree.getOpenedDexVersion();
+        } catch (Exception ignored) {}
+        ClassDef def = classTree != null && classTree.classMap != null ? classTree.classMap.get(className) : null;
+        if (def != null) {
+            return Smali2Java.translate(def, ver);
+        }
+        String smali = classTree != null && classTree.getPendingSmaliMap() != null
+                ? classTree.getPendingSmaliMap().get(className) : null;
+        return Smali2Java.translate(smali != null ? smali : "", ver);
+    }
+
+    private String decompileTabToJava(EditorTab tab) throws Exception {
+        if (!TextUtils.isEmpty(tab.javaMethodName)) {
+            int ver = dexVersion;
+            try {
+                if (classTree != null) ver = classTree.getOpenedDexVersion();
+            } catch (Exception ignored) {}
+            String smali = readClassSmaliFromTree(tab.className);
+            String methodSmali = SmaliMethodBody.extractMethodSmali(smali, tab.javaMethodName);
+            if (!methodSmali.isEmpty()) {
+                return Smali2Java.translate(methodSmali, ver);
+            }
+        }
+        return decompileClassToJava(tab.className);
+    }
+
     // when closing the editor fragment tab if the class is edited then there will be a prompt for
     private void closeTabWithPrompt(int index) {
         if (index < 0 || index >= tabs.size()) return;
@@ -1188,25 +1294,28 @@ public class DexEditorActivity extends BaseActivity {
         final String className = tab.className;
 
         UnifiedEditorFragment fragment = getFragmentAtIndex(index);
-        if (fragment != null) {
-            fragment.setClosing(true);
-        }
 
         if (tab.isModified) {
-            new MaterialAlertDialogBuilder(this)
+            DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.warning)
                     .setMessage(getString(R.string.class_mod, tab.title))
-                    .setPositiveButton(R.string.save, (d, w) -> saveTab(tab, () -> {
-                        clearPositionSaving(className);
-                        removeTab(tab);
-                    }))
+                    .setPositiveButton(R.string.save, (d, w) -> {
+                        saveTab(tab, () -> {
+                            if (fragment != null) fragment.setClosing(true);
+                            clearPositionSaving(className);
+                            removeTab(tab);
+                        });
+                    })
                     .setNeutralButton(R.string.dont_save, (d, w) -> {
+                        if (fragment != null) fragment.setClosing(true);
                         clearPositionSaving(className);
                         removeTab(tab);
                     })
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show();
+                    .setNegativeButton(android.R.string.cancel, (d, w) -> {
+                        if (fragment != null) fragment.setClosing(false);
+                    }));
         } else {
+            if (fragment != null) fragment.setClosing(true);
             clearPositionSaving(className);
             removeTab(tab);
         }
@@ -1302,11 +1411,9 @@ public class DexEditorActivity extends BaseActivity {
             MenuItem save = optionsMenu.findItem(R.id.save);
 
             boolean isModified = false;
-            for (EditorTab tab : tabs) {
-                if (tab.className.equals(fragment.getClassName())) {
-                    isModified = tab.isModified;
-                    break;
-                }
+            if (currentTabIndex >= 0 && currentTabIndex < tabs.size()) {
+                EditorTab current = tabs.get(currentTabIndex);
+                if (current.type == 0) isModified = current.isModified;
             }
 
             if (save != null) {
@@ -1478,20 +1585,7 @@ public class DexEditorActivity extends BaseActivity {
         pd.show();
         AppExecutors.io().execute(() -> {
             try {
-                ClassDef def = classTree != null && classTree.classMap != null ? classTree.classMap.get(className) : null;
-                int ver = dexVersion;
-                try {
-                    if (classTree != null) ver = classTree.getOpenedDexVersion();
-                } catch (Exception ignored) {}
-
-                String java;
-                if (def != null) {
-                    java = Smali2Java.translate(def, ver);
-                } else {
-                    String smali = classTree != null && classTree.getPendingSmaliMap() != null ? classTree.getPendingSmaliMap().get(className) : null;
-                    if (smali == null && classTree != null && def != null) smali = classTree.getPureSmaliCached(def, className);
-                    java = Smali2Java.translate(smali != null ? smali : "", ver);
-                }
+                String java = decompileClassToJava(className);
 
                 final String finalJava = java;
                 AppExecutors.runOnUiIfAlive(DexEditorActivity.this, () -> {
@@ -1568,23 +1662,35 @@ public class DexEditorActivity extends BaseActivity {
     }
 
     @SuppressLint("NotifyDataSetChanged")
+    public void addMethodJavaTab(String className, String title, String methodName, String code) {
+        addTab(className, title, null, code, 1, methodName);
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
     public void addTab(String className, String title, String code, int type) {
-        addTab(className, title, null, code, type);
+        addTab(className, title, null, code, type, null);
     }
 
     @SuppressLint("NotifyDataSetChanged")
     public void addTab(String className, String title, String subtitle, String code, int type) {
+        addTab(className, title, subtitle, code, type, null);
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    private void addTab(String className, String title, String subtitle, String code, int type, String javaMethodName) {
         // Check if tab already exists for this class and title (avoid duplicates)
         for (int i = 0; i < tabs.size(); i++) {
             EditorTab existingTab = tabs.get(i);
             if (existingTab.className.equals(className) && existingTab.title.equals(title) &&
-                    (subtitle == null || subtitle.equals(existingTab.subtitle)) && existingTab.type == type) {
+                    (subtitle == null || subtitle.equals(existingTab.subtitle)) && existingTab.type == type &&
+                    Objects.equals(existingTab.javaMethodName, javaMethodName)) {
                 showEditor(i);
                 return;
             }
         }
 
         EditorTab tab = new EditorTab(className, title, subtitle, code, type);
+        tab.javaMethodName = javaMethodName;
         if (type == 1 || type == 2) { // Java or Graph
             tab.isReadOnly = true;
         }
@@ -1687,8 +1793,12 @@ public class DexEditorActivity extends BaseActivity {
     }
 
     public EditorTab getTabForClassName(String className) {
+        return getTabForClassName(className, 0);
+    }
+
+    public EditorTab getTabForClassName(String className, int tabType) {
         for (EditorTab tab : tabs) {
-            if (tab.className.equals(className)) return tab;
+            if (tab.type == tabType && tab.className.equals(className)) return tab;
         }
         return null;
     }
@@ -1697,7 +1807,7 @@ public class DexEditorActivity extends BaseActivity {
         needsModifiedTreeRebuild = true;
         for (int i = 0; i < tabs.size(); i++) {
             EditorTab tab = tabs.get(i);
-            if (tab.className.equals(className)) {
+            if (tab.type == 0 && tab.className.equals(className)) {
                 UnifiedEditorFragment fragment = getFragmentAtIndex(i);
                 if (fragment != null && fragment.getEditor() != null) {
                     String currentText = fragment.getEditor().getText().toString();
@@ -1956,7 +2066,13 @@ public class DexEditorActivity extends BaseActivity {
                 titles[i] = modifiedTabs.get(i).title;
                 checked[i] = true;
             }
-            builder.setMultiChoiceItems(titles, checked, (dialog, which, isChecked) -> checked[which] = isChecked);
+            LinearLayout panel = io.github.abdurazaaqmohammed.ui.common.util.UiButtons.createMultiChoicePanel(
+                    this,
+                    java.util.Arrays.asList(titles),
+                    checked,
+                    getString(android.R.string.selectAll),
+                    getString(R.string.invert_selection));
+            builder.setView(panel);
             builder.setPositiveButton(R.string.save_and_exit, (dialog, which) -> saveMultipleTabs(modifiedTabs, checked, () -> new SaveAndExitClickListener().onClick(null, 0)));
         } else {
             builder.setMessage(R.string.compile_save_prompt);
@@ -1965,7 +2081,9 @@ public class DexEditorActivity extends BaseActivity {
 
         builder.setNegativeButton(R.string.minimize, (dialog, which) -> minimizeThis());
         builder.setNeutralButton(R.string.exit_directly, (dialog, which) -> exitActivity());
-        builder.show();
+        AlertDialog dialog = builder.create();
+        dialog.show();
+        io.github.abdurazaaqmohammed.ui.common.util.DialogUtil.keepButtonsHorizontal(dialog);
     }
 
     @Override
@@ -2077,16 +2195,14 @@ public class DexEditorActivity extends BaseActivity {
     }
 
     // main method for saving a single tab
-    // @tab the tab to be saved, @onSaved used for proper task to detect if the saving completed or not
+    // @tab the tab to be saved, @onSaved runs only when the save succeeded
     private void saveTab(final EditorTab tab, final Runnable onSaved) {
-        if (tab == null) {
-            if (onSaved != null) onSaved.run();
+        if (tab == null || tab.type != 0) {
             return;
         }
 
         final UnifiedEditorFragment fragment = (UnifiedEditorFragment) getSupportFragmentManager().findFragmentByTag("f" + tab.id);
         if (fragment == null || fragment.getEditor() == null) {
-            if (onSaved != null) onSaved.run();
             return;
         }
 
@@ -2134,7 +2250,6 @@ public class DexEditorActivity extends BaseActivity {
                 AppExecutors.runOnUiIfAlive(DexEditorActivity.this, () -> {
                     pd.dismiss();
                     Notify_MT.Notify(DexEditorActivity.this, "Error saving " + tab.title, detail, "Close");
-                    if (onSaved != null) onSaved.run();
                 });
             }
         });
@@ -2392,6 +2507,7 @@ public class DexEditorActivity extends BaseActivity {
         public final int type; // 0: Smali, 1: Java, 2: Graph
         public boolean isModified;
         public boolean isReadOnly;
+        public String javaMethodName;
 
         // Pending navigation
         public int pendingLine = -1;
@@ -2653,11 +2769,6 @@ public class DexEditorActivity extends BaseActivity {
                                 activity.pendingSearchPath = node.getFullName() + "/";
                                 activity.explorerViewPager.setCurrentItem(2);
                             }
-
-                            @Override
-                            public void onCompare(TreeNode node) {
-                                // TODO: Implement compare the difference
-                            }
                         }, false, true));
                     }
                     currentAdapter = concatAdapter;
@@ -2755,6 +2866,7 @@ public class DexEditorActivity extends BaseActivity {
                 .create();
         KeyboardUtil.focusOnShow(dialog, editText, false);
         dialog.show();
+        DialogUtil.keepButtonsHorizontal(dialog);
 
         // Custom click listeners so "Search" doesn't auto-dismiss before we can read the field.
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
@@ -2838,6 +2950,7 @@ public class DexEditorActivity extends BaseActivity {
                 .create();
         KeyboardUtil.focusOnShow(filterDialog, editText, false);
         filterDialog.show();
+        DialogUtil.keepButtonsHorizontal(filterDialog);
         // Custom click so an invalid regex keeps the dialog open instead of
         // silently closing and applying nothing.
         filterDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
@@ -2981,34 +3094,42 @@ public class DexEditorActivity extends BaseActivity {
 
     public void decompileMethodToJava(String className, String methodName) {
         String code = null;
-        for (EditorTab tab : tabs) {
+        for (int i = 0; i < tabs.size(); i++) {
+            EditorTab tab = tabs.get(i);
             if (tab.className.equals(className) && tab.type == 0) {
-                code = tab.content;
+                UnifiedEditorFragment frag = getFragmentAtIndex(i);
+                code = (frag != null && frag.getEditor() != null) ? frag.getCode() : tab.content;
                 break;
             }
         }
-        if (code == null && classTree != null) {
-            ClassDef def = classTree.classMap.get(className);
-            if (def != null) {
-                try {
-                    code = classTree.getPureSmaliFromClassDef(def);
-                } catch (Exception ignored) {}
-            }
+        if (code == null) {
+            try {
+                code = readClassSmaliFromTree(className);
+            } catch (Exception ignored) {}
         }
         if (code == null) {
             Extensions.showMessage(this, "Class not found");
             return;
         }
 
-        String title = SmaliHelper.extractSimpleName(className) + ".java";
+        String methodSmali = !TextUtils.isEmpty(methodName)
+                ? SmaliMethodBody.extractMethodSmali(code, methodName) : "";
+        final boolean hasMethod = !methodSmali.isEmpty();
+        final String resolvedMethodName = hasMethod ? methodName : null;
+        final String title = hasMethod
+                ? SmaliHelper.extractSimpleName(className) + "." + methodName + ".java"
+                : SmaliHelper.extractSimpleName(className) + ".java";
         for (int i = 0; i < tabs.size(); i++) {
-            if (tabs.get(i).className.equals(className) && tabs.get(i).type == 1 && tabs.get(i).title.equals(title)) {
+            EditorTab existing = tabs.get(i);
+            if (existing.className.equals(className) && existing.type == 1
+                    && existing.title.equals(title)
+                    && Objects.equals(existing.javaMethodName, resolvedMethodName)) {
                 showEditor(i);
                 return;
             }
         }
 
-        final String smaliCode = code;
+        final String smaliCode = hasMethod ? methodSmali : code;
         AlertCircularProgress pd = new AlertCircularProgress(this);
         pd.setMessage(getString(R.string.decompiling));
         pd.show();
@@ -3021,7 +3142,11 @@ public class DexEditorActivity extends BaseActivity {
                 final String java = Smali2Java.translate(smaliCode, ver);
                 AppExecutors.runOnUiIfAlive(DexEditorActivity.this, () -> {
                     pd.dismiss();
-                    addTab(className, title, java, 1);
+                    if (resolvedMethodName != null) {
+                        addMethodJavaTab(className, title, resolvedMethodName, java);
+                    } else {
+                        addTab(className, title, java, 1);
+                    }
                 });
             } catch (final Exception e) {
                 AppExecutors.runOnUiIfAlive(DexEditorActivity.this, () -> {
@@ -3289,6 +3414,12 @@ public class DexEditorActivity extends BaseActivity {
                         if (retainedView.editorVisible && retainedView.selectedTab >= 0
                                 && retainedView.selectedTab < tabs.size()) showEditor(retainedView.selectedTab);
                         else if (openTabRequested < 0) showTreeView();
+                        EditorLongPressHints.showIfNeeded(DexEditorActivity.this, "dex_editor", R.string.dex_editor_plus,
+                                EditorLongPressHints.minimizeHint(),
+                                EditorLongPressHints.hint(R.string.lp_target_class_header, R.string.lp_action_class_menu),
+                                EditorLongPressHints.hint(R.string.lp_target_method_header, R.string.lp_action_select_method),
+                                EditorLongPressHints.hint(R.string.lp_target_dex_tree_item, R.string.lp_action_dex_tree_menu),
+                                EditorLongPressHints.translateHint());
                     } catch (Exception e) {
                         handleUiThreadError(e);
                     }
@@ -3936,8 +4067,8 @@ public class DexEditorActivity extends BaseActivity {
                     holder.icon.setImageTintList(ColorStateList.valueOf(isSelected ? skyColor : onSurface));
                 } else holder.icon.setColorFilter(new LightingColorFilter(onSurface, isSelected ? skyColor : onSurface));
                 holder.mainView.setOnClickListener(v -> {
+                    hideEditor();
                     drawerLayout.closeDrawer(GravityCompat.START);
-                    v.postDelayed(this::hideEditor, 250);
                 });
                 holder.menuView.setVisibility(View.GONE);
                 holder.mainView.setOnTouchListener(null);
@@ -3972,12 +4103,9 @@ public class DexEditorActivity extends BaseActivity {
                         return;
                     }
 
-                    // Close drawer first for smoother animation
-                    drawerLayout.closeDrawer(GravityCompat.START);
-
-                    // Use accurate tabIndex from current holder position
                     final int targetTabIndex = currentPos - 1;
-                    v.postDelayed(() -> showEditor(targetTabIndex), 200);
+                    showEditor(targetTabIndex);
+                    drawerLayout.closeDrawer(GravityCompat.START);
                 });
 
                 holder.mainView.setOnTouchListener(new View.OnTouchListener() {

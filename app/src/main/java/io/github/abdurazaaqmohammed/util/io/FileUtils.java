@@ -18,6 +18,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.system.Os;
 import android.system.OsConstants;
+import android.system.StructStat;
 
 import org.apache.commons.io.FilenameUtils;
 
@@ -304,11 +305,32 @@ public class FileUtils {
         return destinationFile;
     }
     
+    private static final Object DEBUG_KEYSTORE_LOCK = new Object();
+    private static volatile String sValidatedKeystorePath;
+    private static volatile long sValidatedKeystoreSize = -1L;
+    private static volatile long sValidatedKeystoreMtime = -1L;
+
     public static File getDebugKeystore(Context context) throws IOException {
         File destinationFile = new File(context.getFilesDir(), "debug.keystore");
-        if (!destinationFile.exists() || !isDebugKeystoreValid(destinationFile)) {
-            try (InputStream is = context.getAssets().open("debug.keystore")) {
-                copyFile(is, destinationFile);
+        String path = destinationFile.getAbsolutePath();
+        if (destinationFile.isFile()) {
+            long len = destinationFile.length();
+            long mtime = destinationFile.lastModified();
+            if (len > 0 && path.equals(sValidatedKeystorePath)
+                    && len == sValidatedKeystoreSize && mtime == sValidatedKeystoreMtime) {
+                return destinationFile;
+            }
+        }
+        synchronized (DEBUG_KEYSTORE_LOCK) {
+            if (!destinationFile.exists() || !isDebugKeystoreValid(destinationFile)) {
+                try (InputStream is = context.getAssets().open("debug.keystore")) {
+                    copyFile(is, destinationFile);
+                }
+            }
+            if (destinationFile.isFile()) {
+                sValidatedKeystorePath = path;
+                sValidatedKeystoreSize = destinationFile.length();
+                sValidatedKeystoreMtime = destinationFile.lastModified();
             }
         }
         return destinationFile;
@@ -652,21 +674,6 @@ public class FileUtils {
      *
      * @return true when nothing of the tree is left behind
      */
-    public static boolean deleteTree(File root, TransferListener listener) {
-        return deleteTreeTolerant(root, listener, null);
-    }
-
-    /**
-     * Same walk as {@link #deleteTree}, but keeps going when one entry cannot be
-     * unlinked and reports it instead of abandoning the rest of the tree.
-     *
-     * <p>A single foreign-owned or still-open child used to abort the whole
-     * selection: the user saw "Cannot delete …", the folder survived, and the
-     * entries deleted before the failure were already gone. Callers that can
-     * escalate (root, Shizuku) need the survivors, not the first refusal.
-     *
-     * @return paths that still exist afterwards; empty means the tree is gone
-     */
     public static List<String> deleteTreeSurvivors(File root, TransferListener listener) {
         java.util.ArrayList<String> survivors = new java.util.ArrayList<>();
         deleteTreeTolerant(root, listener, survivors);
@@ -675,12 +682,8 @@ public class FileUtils {
 
     private static boolean deleteTreeTolerant(File root, TransferListener listener, List<String> survivors) {
         if (root == null) return true;
-        // The checkpoint sits before each entry, so a cancel stops the walk
-        // before the next unlink rather than after the whole tree is gone.
         if (listener != null) listener.checkpoint();
 
-        // One lstat decides link/dir/file, so a large tree does not pay three
-        // stat syscalls per entry just to be measured.
         int mode = lstatMode(root);
         boolean link = mode >= 0 && OsConstants.S_ISLNK(mode);
         boolean isDir = !link && (mode >= 0 ? OsConstants.S_ISDIR(mode) : root.isDirectory());
@@ -696,8 +699,6 @@ public class FileUtils {
             if (kids != null) {
                 for (File kid : kids) deleteTreeTolerant(kid, listener, survivors);
             }
-            // A directory whose listing failed is still worth one rmdir attempt:
-            // it may be empty, and the caller only cares about what survived.
         }
         long size = isFile ? safeLength(root) : 0L;
         boolean gone = root.delete();
@@ -711,13 +712,78 @@ public class FileUtils {
         return !exists;
     }
 
+    private static final ParallelDeleteTree.StatProvider ANDROID_STAT_PROVIDER = (file, outSize) -> {
+        StructStat st = lstatSafe(file);
+        if (st != null) {
+            if (OsConstants.S_ISLNK(st.st_mode)) {
+                if (outSize != null && outSize.length > 0) outSize[0] = 0L;
+                return ParallelDeleteTree.StatProvider.TYPE_LINK;
+            }
+            if (OsConstants.S_ISDIR(st.st_mode)) {
+                if (outSize != null && outSize.length > 0) outSize[0] = 0L;
+                return ParallelDeleteTree.StatProvider.TYPE_DIR;
+            }
+            if (OsConstants.S_ISREG(st.st_mode)) {
+                if (outSize != null && outSize.length > 0) outSize[0] = Math.max(0L, st.st_size);
+                return ParallelDeleteTree.StatProvider.TYPE_FILE;
+            }
+            if (outSize != null && outSize.length > 0) outSize[0] = 0L;
+            return ParallelDeleteTree.StatProvider.TYPE_UNKNOWN;
+        }
+        if (file.isDirectory()) {
+            if (outSize != null && outSize.length > 0) outSize[0] = 0L;
+            return ParallelDeleteTree.StatProvider.TYPE_DIR;
+        }
+        if (file.isFile()) {
+            if (outSize != null && outSize.length > 0) outSize[0] = safeLength(file);
+            return ParallelDeleteTree.StatProvider.TYPE_FILE;
+        }
+        if (outSize != null && outSize.length > 0) outSize[0] = 0L;
+        return ParallelDeleteTree.StatProvider.TYPE_UNKNOWN;
+    };
+
+    private static ParallelDeleteTree.Callbacks deleteCallbacks(TransferListener listener) {
+        if (listener == null) return null;
+        return new ParallelDeleteTree.Callbacks() {
+            @Override
+            public void onDeleted(File file, long size) {
+                listener.onFile(file, null);
+                if (size > 0L) listener.onBytes(size);
+            }
+
+            @Override
+            public void checkpoint() {
+                listener.checkpoint();
+            }
+        };
+    }
+
+    public static boolean deleteTree(File root, TransferListener listener) {
+        return ParallelDeleteTree.delete(root, ANDROID_STAT_PROVIDER, deleteCallbacks(listener), false);
+    }
+
+    /** Work-stealing parallel recursive delete for large directory trees (e.g. FUSE storage). */
+    public static boolean deleteTreeParallel(File root, TransferListener listener) {
+        return ParallelDeleteTree.delete(root, ANDROID_STAT_PROVIDER, deleteCallbacks(listener), true);
+    }
+
+    /** True if {@code dir} is a small flat directory better unlinked sequentially. */
+    public static boolean isSmallFlatDir(File dir) {
+        return ParallelDeleteTree.isSmallFlatDir(dir, ANDROID_STAT_PROVIDER);
+    }
+
+    private static StructStat lstatSafe(File f) {
+        try {
+            return Os.lstat(f.getAbsolutePath());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** {@code st_mode} from lstat, or -1 when it cannot be read. */
     private static int lstatMode(File f) {
-        try {
-            return Os.lstat(f.getAbsolutePath()).st_mode;
-        } catch (Exception e) {
-            return -1;
-        }
+        StructStat st = lstatSafe(f);
+        return st != null ? st.st_mode : -1;
     }
 
     /** True for a symbolic link; {@code File.isDirectory()} would follow it. */

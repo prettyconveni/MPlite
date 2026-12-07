@@ -34,6 +34,8 @@ import java.util.Set;
 
 import android.content.Context;
 
+import io.github.abdurazaaqmohammed.ui.UiFields;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.data.prefs.SidebarPins;
 import io.github.abdurazaaqmohammed.MPManager.R;
@@ -109,6 +111,7 @@ public class DocumentsBrowserActivity extends BaseActivity {
         progress.setVisibility(View.VISIBLE);
         io.github.abdurazaaqmohammed.util.misc.AppExecutors.io().execute(() -> {
             List<Row> out = new ArrayList<>();
+            java.util.Map<String, String> customLabels = SidebarPins.getLabels(this);
             for (String value : grantedTrees()) {
                 Uri uri;
                 try {
@@ -118,7 +121,8 @@ public class DocumentsBrowserActivity extends BaseActivity {
                 }
                 Row row = new Row();
                 row.treeUri = uri;
-                row.title = displayName(uri);
+                String custom = customLabels.get(SidebarPins.SAF_PREFIX + value);
+                row.title = !TextUtils.isEmpty(custom) ? custom : displayName(uri);
                 row.subtitle = uri.getAuthority();
                 out.add(row);
             }
@@ -223,12 +227,37 @@ public class DocumentsBrowserActivity extends BaseActivity {
         Set<String> granted = grantedTrees();
         if (!granted.remove(uri.toString())) return;
         prefs().edit().putStringSet(KEY_TREES, granted).apply();
+        SidebarPins.remove(this, SidebarPins.SAF_PREFIX + uri);
+        SidebarPins.setCustomLabel(this, SidebarPins.SAF_PREFIX + uri, null);
+        refreshMainSidebar();
         try {
             getContentResolver().releasePersistableUriPermission(uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         } catch (Exception ignored) {
         }
         loadLocations();
+    }
+
+    private void showEditPinLabelDialog(Uri uri, String currentTitle) {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setSingleLine(true);
+        input.setText(currentTitle);
+        input.setSelection(currentTitle == null ? 0 : currentTitle.length());
+        DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.edit)
+                .setView(UiFields.wrap(this, input, null, 16))
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    String next = input.getText() == null ? "" : input.getText().toString().trim();
+                    SidebarPins.setCustomLabel(this, SidebarPins.SAF_PREFIX + uri, next);
+                    refreshMainSidebar();
+                    loadLocations();
+                })
+                .setNeutralButton(R.string.reset, (d, w) -> {
+                    SidebarPins.setCustomLabel(this, SidebarPins.SAF_PREFIX + uri, null);
+                    refreshMainSidebar();
+                    loadLocations();
+                })
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     /** Hands the location to the file manager: it browses it in a pane. */
@@ -293,12 +322,15 @@ public class DocumentsBrowserActivity extends BaseActivity {
                         .setTitle(row.title)
                         .setItems(new String[]{
                                 getString(pinnedNow ? R.string.unpin_from_sidebar : R.string.pin_to_sidebar),
+                                getString(R.string.edit),
                                 getString(R.string.docs_forget)},
                                 (d, which) -> {
                                     if (which == 0) {
                                         if (pinnedNow) SidebarPins.remove(DocumentsBrowserActivity.this, pin);
                                         else SidebarPins.add(DocumentsBrowserActivity.this, pin);
                                         refreshMainSidebar();
+                                    } else if (which == 1) {
+                                        showEditPinLabelDialog(row.treeUri, row.title);
                                     } else {
                                         forgetTree(row.treeUri);
                                     }

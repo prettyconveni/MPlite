@@ -5,6 +5,8 @@ import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.KeyboardUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
+import io.github.abdurazaaqmohammed.ui.common.views.ResponsiveButtonBar;
 import io.github.abdurazaaqmohammed.data.prefs.SearchHistoryDropdown;
 import io.github.abdurazaaqmohammed.data.prefs.SearchHistoryHelper;
 
@@ -38,7 +40,10 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import com.google.android.material.textfield.TextInputLayout;
 
 import io.github.abdurazaaqmohammed.ui.main.FileIconSpec;
@@ -47,11 +52,15 @@ import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
 import io.github.abdurazaaqmohammed.domain.files.ContentHit;
 import io.github.abdurazaaqmohammed.domain.files.FileSearch;
+import io.github.abdurazaaqmohammed.domain.files.XmlSearchOptions;
+import io.github.abdurazaaqmohammed.domain.files.XmlSearchOptions.XmlSearchType;
 import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
 import io.github.abdurazaaqmohammed.ui.UiFields;
 import io.github.abdurazaaqmohammed.ui.editor.TextEditorActivity;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
+import io.github.abdurazaaqmohammed.util.io.SafFs;
+import io.github.abdurazaaqmohammed.util.io.TransferControl;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 
 import java.io.File;
@@ -66,6 +75,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
@@ -89,6 +99,9 @@ public class FileSearchController {
     private String lastXmlQuery = null;
     private boolean lastXmlRegex = false;
     private boolean lastXmlMatchCase = false;
+    private XmlSearchType lastXmlSearchType = XmlSearchType.XML;
+    private boolean lastXmlId2Name = false;
+    private boolean lastXmlSubfolders = true;
     private enum SearchType { NONE, REGULAR, ZIP, XML }
     private SearchType lastSearchType = SearchType.NONE;
 
@@ -344,69 +357,86 @@ public class FileSearchController {
         long[] lastUiUpdate = {0};
 
         AppExecutors.io().execute(() -> {
-            List<File> results = FileSearch.searchByName(startDir, finalQuery, subfolders,
-                    mCase, regex, textInside, minSize, maxSize,
-                    dir -> {
-                        try {
-                            if (PrivilegeManager.Files.fileOpsOn(activity)
-                                    && !TextUtils.isEmpty(textInside)) {
-                                return null;
-                            }
-                            if (PrivilegeManager.Files.fileOpsOn(activity)) {
-                                return PrivilegeManager.Files.listWithStat(activity, dir.getAbsolutePath());
-                            }
-                        } catch (Exception ignored) {
-                        }
-                        return null;
-                    },
-                    new FileSearch.SearchCallback() {
-                        @Override
-                        public void onFolderEntered(File folder) {
-                            long now = System.currentTimeMillis();
-                            if (now - lastUiUpdate[0] > 100) {
-                                lastUiUpdate[0] = now;
-                                String path = folder.getAbsolutePath();
-                                activity.handler.post(() -> folderView.setText(path));
-                            }
-                        }
-
-                        @Override
-                        public void onFileChecking(File file) {
-                            long now = System.currentTimeMillis();
-                            if (now - lastUiUpdate[0] > 100) {
-                                lastUiUpdate[0] = now;
-                                String name = file.getName();
-                                activity.handler.post(() -> checkingView.setText(name));
-                            }
-                        }
-
-                        @Override
-                        public void onFileFound(File file, int totalFound) {
-                            synchronized (matchedNames) {
-                                if (matchedNames.size() < 10) {
-                                    matchedNames.add(file.getName());
-                                } else {
-                                    matchedNames.remove(0);
-                                    matchedNames.add(file.getName());
+            List<File> results = new ArrayList<>();
+            boolean nativeHandled = false;
+            String startPath = startDir.getAbsolutePath();
+            if (!SafFs.isSafPath(startPath) && PrivilegeManager.Native.hasNativeBinary(activity)) {
+                int flags = (subfolders ? 1 : 0)
+                        | (mCase ? 2 : 0)
+                        | (regex ? 4 : 0)
+                        | (!regex && finalQuery != null
+                           && (finalQuery.contains("*") || finalQuery.contains("?")) ? 8 : 0);
+                nativeHandled = PrivilegeManager.Native.find(
+                        activity, startPath, finalQuery, flags, textInside, minSize, maxSize,
+                        FileSearch.MAX_HITS,
+                        hit -> {
+                            File hitFile = new File(hit.path()) {
+                                @Override public boolean isDirectory() { return hit.isDirectory(); }
+                                @Override public boolean isFile() { return hit.isFile(); }
+                                @Override public long length() { return hit.size(); }
+                                @Override public long lastModified() { return hit.mtimeMs(); }
+                            };
+                            results.add(hitFile);
+                            publishSearchHit(matchedNames, hitFile, results.size(),
+                                    checkingView, countView, previewView, true);
+                        },
+                        () -> cancelled[0]);
+                if (!nativeHandled && !cancelled[0]) {
+                    results.clear();
+                    synchronized (matchedNames) {
+                        matchedNames.clear();
+                    }
+                }
+            }
+            if (!nativeHandled && !cancelled[0]) {
+                results.addAll(FileSearch.searchByName(startDir, finalQuery, subfolders,
+                        mCase, regex, textInside, minSize, maxSize,
+                        dir -> {
+                            try {
+                                if (PrivilegeManager.Files.fileOpsOn(activity)
+                                        && !TextUtils.isEmpty(textInside)) {
+                                    return null;
                                 }
-                                StringBuilder sb = new StringBuilder();
-                                for (String n : matchedNames) {
-                                    if (sb.length() > 0) sb.append("\n");
-                                    sb.append("• ").append(n);
+                                if (PrivilegeManager.Files.fileOpsOn(activity)) {
+                                    return PrivilegeManager.Files.listWithStat(activity, dir.getAbsolutePath());
                                 }
-                                String preview = sb.toString();
-                                activity.handler.post(() -> {
-                                    countView.setText("Found: " + totalFound);
-                                    previewView.setText(preview);
-                                });
+                            } catch (Exception ignored) {
                             }
-                        }
+                            return null;
+                        },
+                        new FileSearch.SearchCallback() {
+                            @Override
+                            public void onFolderEntered(File folder) {
+                                long now = System.currentTimeMillis();
+                                if (now - lastUiUpdate[0] > 100) {
+                                    lastUiUpdate[0] = now;
+                                    String path = folder.getAbsolutePath();
+                                    activity.handler.post(() -> folderView.setText(path));
+                                }
+                            }
 
-                        @Override
-                        public boolean isCancelled() {
-                            return cancelled[0];
-                        }
-                    });
+                            @Override
+                            public void onFileChecking(File file) {
+                                long now = System.currentTimeMillis();
+                                if (now - lastUiUpdate[0] > 100) {
+                                    lastUiUpdate[0] = now;
+                                    String name = file.getName();
+                                    activity.handler.post(() -> checkingView.setText(name));
+                                }
+                            }
+
+                            @Override
+                            public void onFileFound(File file, int totalFound) {
+                                publishSearchHit(matchedNames, file, totalFound,
+                                        checkingView, countView, previewView, false);
+                            }
+
+                            @Override
+                            public boolean isCancelled() {
+                                return cancelled[0];
+                            }
+                        }));
+            }
 
             activity.handler.post(() -> {
                 try {
@@ -429,6 +459,27 @@ public class FileSearchController {
                 }
             });
         });
+    }
+
+    private void publishSearchHit(List<String> matchedNames, File file, int totalFound,
+                                  TextView checkingView, TextView countView, TextView previewView,
+                                  boolean updateChecking) {
+        String name = file.getName();
+        synchronized (matchedNames) {
+            if (matchedNames.size() >= 10) matchedNames.remove(0);
+            matchedNames.add(name);
+            StringBuilder sb = new StringBuilder();
+            for (String n : matchedNames) {
+                if (sb.length() > 0) sb.append("\n");
+                sb.append("• ").append(n);
+            }
+            String preview = sb.toString();
+            activity.handler.post(() -> {
+                if (updateChecking) checkingView.setText(name);
+                countView.setText("Found: " + totalFound);
+                previewView.setText(preview);
+            });
+        }
     }
 
     public void showSearchResultsDialog(File startDir, List<File> results, boolean isPane1) {
@@ -456,9 +507,8 @@ public class FileSearchController {
         titleText.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
         header.addView(titleText);
 
-        ImageButton filterBtn = new ImageButton(activity, null, android.R.attr.borderlessButtonStyle);
-        filterBtn.setImageResource(R.drawable.baseline_search_24);
-        filterBtn.setContentDescription(activity.getString(R.string.filter));
+        MaterialButton filterBtn = UiButtons.createIcon(
+                activity, R.drawable.baseline_search_24, activity.getString(R.string.filter));
         header.addView(filterBtn);
         root.addView(header);
 
@@ -488,32 +538,24 @@ public class FileSearchController {
         list.setLayoutParams(listParams);
         root.addView(list);
 
-        LinearLayout bottomBar = new LinearLayout(activity);
-        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
-        bottomBar.setGravity(Gravity.CENTER_VERTICAL);
-        bottomBar.setPadding(dp(12), dp(4), dp(12), dp(4));
+        ResponsiveButtonBar bottomBar = UiButtons.createResponsiveBar(activity, false);
 
-        Button expandBtn = new Button(activity, null, android.R.attr.borderlessButtonStyle);
-        expandBtn.setText("⤢ Open in Pane");
-        expandBtn.setTextSize(13);
+        MaterialButton expandBtn = UiButtons.create(
+                activity, R.string.open_in_pane, R.drawable.fullscreen_24px, UiButtons.Variant.OUTLINED);
+        UiButtons.configureCompactPill(expandBtn);
         bottomBar.addView(expandBtn);
 
-        View spacer = new View(activity);
-        LinearLayout.LayoutParams spacerLp = new LinearLayout.LayoutParams(0, 1, 1.0f);
-        spacer.setLayoutParams(spacerLp);
-        bottomBar.addView(spacer);
-
-        Button clearBtn = new Button(activity, null, android.R.attr.borderlessButtonStyle);
-        clearBtn.setText("CLEAR");
-        clearBtn.setTextSize(13);
+        MaterialButton clearBtn = UiButtons.create(activity, R.string.clear, 0, UiButtons.Variant.TEXT);
+        UiButtons.configureCompactPill(clearBtn);
+        UiButtons.applyErrorStyle(clearBtn, false);
         bottomBar.addView(clearBtn);
 
-        Button closeBtn = new Button(activity, null, android.R.attr.borderlessButtonStyle);
-        closeBtn.setText("CLOSE");
-        closeBtn.setTextSize(13);
+        MaterialButton closeBtn = UiButtons.create(activity, R.string.close, 0, UiButtons.Variant.TONAL);
+        UiButtons.configureCompactPill(closeBtn);
         bottomBar.addView(closeBtn);
 
-        root.addView(bottomBar);
+        root.addView(bottomBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         AlertDialog dialog = activity.dialogUtil.getDialogBuilder()
                 .setView(root)
@@ -840,9 +882,8 @@ public class FileSearchController {
         titleText.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
         header.addView(titleText);
 
-        ImageButton filterBtn = new ImageButton(activity, null, android.R.attr.borderlessButtonStyle);
-        filterBtn.setImageResource(R.drawable.baseline_search_24);
-        filterBtn.setContentDescription(activity.getString(R.string.filter));
+        MaterialButton filterBtn = UiButtons.createIcon(
+                activity, R.drawable.baseline_search_24, activity.getString(R.string.filter));
         header.addView(filterBtn);
         root.addView(header);
 
@@ -872,27 +913,19 @@ public class FileSearchController {
         list.setLayoutParams(listParams);
         root.addView(list);
 
-        LinearLayout bottomBar = new LinearLayout(activity);
-        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
-        bottomBar.setGravity(Gravity.CENTER_VERTICAL);
-        bottomBar.setPadding(dp(12), dp(4), dp(12), dp(4));
+        ResponsiveButtonBar bottomBar = UiButtons.createResponsiveBar(activity, true);
 
-        View spacer = new View(activity);
-        LinearLayout.LayoutParams spacerLp = new LinearLayout.LayoutParams(0, 1, 1.0f);
-        spacer.setLayoutParams(spacerLp);
-        bottomBar.addView(spacer);
-
-        Button clearBtn = new Button(activity, null, android.R.attr.borderlessButtonStyle);
-        clearBtn.setText("CLEAR");
-        clearBtn.setTextSize(13);
+        MaterialButton clearBtn = UiButtons.create(activity, R.string.clear, 0, UiButtons.Variant.TEXT);
+        UiButtons.configureCompactPill(clearBtn);
+        UiButtons.applyErrorStyle(clearBtn, false);
         bottomBar.addView(clearBtn);
 
-        Button closeBtn = new Button(activity, null, android.R.attr.borderlessButtonStyle);
-        closeBtn.setText("CLOSE");
-        closeBtn.setTextSize(13);
+        MaterialButton closeBtn = UiButtons.create(activity, R.string.close, 0, UiButtons.Variant.TONAL);
+        UiButtons.configureCompactPill(closeBtn);
         bottomBar.addView(closeBtn);
 
-        root.addView(bottomBar);
+        root.addView(bottomBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         AlertDialog dialog = activity.dialogUtil.getDialogBuilder()
                 .setView(root)
@@ -1139,7 +1172,7 @@ public class FileSearchController {
         int pad = (int) (16 * activity.getResources().getDisplayMetrics().density + 0.5f);
         root.setPadding(pad, pad / 2, pad, 0);
 
-        TextInputLayout box = UiFields.box(activity, "Text to find");
+        TextInputLayout box = UiFields.box(activity, activity.getString(R.string.xml_search_text_to_find));
         EditText queryInput = UiFields.field(box, InputType.TYPE_CLASS_TEXT);
         if (lastXmlQuery != null && !lastXmlQuery.isEmpty()) {
             queryInput.setText(lastXmlQuery);
@@ -1147,10 +1180,80 @@ public class FileSearchController {
         }
         root.addView(box);
 
-        CheckBox cbSubfolders = new CheckBox(activity);
-        cbSubfolders.setText(activity.getString(R.string.search_subfolders));
-        cbSubfolders.setChecked(true);
-        root.addView(cbSubfolders);
+        final XmlSearchType[] types = {
+                XmlSearchType.XML,
+                XmlSearchType.STRING,
+                XmlSearchType.RESOURCE_ID,
+                XmlSearchType.COLOR,
+                XmlSearchType.INTEGER
+        };
+        final String[] typeLabels = {
+                activity.getString(R.string.xml_search_type_xml),
+                activity.getString(R.string.xml_search_type_string),
+                activity.getString(R.string.xml_search_type_res_id),
+                activity.getString(R.string.xml_search_type_color),
+                activity.getString(R.string.xml_search_type_integer)
+        };
+        TextInputLayout typeLayout = UiFields.dropdownBox(activity, activity.getString(R.string.search_type));
+        MaterialAutoCompleteTextView typeView = new MaterialAutoCompleteTextView(typeLayout.getContext());
+        UiFields.ensureInputPadding(typeView);
+        typeView.setInputType(InputType.TYPE_NULL);
+        typeView.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_list_item_1, typeLabels));
+        int initialTypeIndex = 0;
+        for (int i = 0; i < types.length; i++) {
+            if (types[i] == lastXmlSearchType) {
+                initialTypeIndex = i;
+                break;
+            }
+        }
+        final int[] selectedTypeIndex = {initialTypeIndex};
+        typeView.setText(typeLabels[initialTypeIndex], false);
+        typeLayout.addView(typeView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams typeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        typeLp.topMargin = dp(8);
+        root.addView(typeLayout, typeLp);
+
+        LinearLayout optionsRow1 = new LinearLayout(activity);
+        optionsRow1.setOrientation(LinearLayout.HORIZONTAL);
+        MaterialCheckBox cbId2Name = new MaterialCheckBox(activity);
+        cbId2Name.setText(R.string.xml_search_id2name);
+        cbId2Name.setChecked(lastXmlId2Name);
+        cbId2Name.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        optionsRow1.addView(cbId2Name);
+
+        MaterialCheckBox cbMatchCase = new MaterialCheckBox(activity);
+        cbMatchCase.setText(R.string.match_case);
+        cbMatchCase.setChecked(lastXmlMatchCase);
+        cbMatchCase.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        optionsRow1.addView(cbMatchCase);
+        root.addView(optionsRow1);
+
+        LinearLayout optionsRow2 = new LinearLayout(activity);
+        optionsRow2.setOrientation(LinearLayout.HORIZONTAL);
+        MaterialCheckBox cbRegex = new MaterialCheckBox(activity);
+        cbRegex.setText(R.string.translation_regex);
+        cbRegex.setChecked(lastXmlRegex);
+        cbRegex.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        optionsRow2.addView(cbRegex);
+
+        MaterialCheckBox cbSubfolders = new MaterialCheckBox(activity);
+        cbSubfolders.setText(R.string.search_subfolders);
+        cbSubfolders.setChecked(lastXmlSubfolders);
+        cbSubfolders.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        optionsRow2.addView(cbSubfolders);
+        root.addView(optionsRow2);
+
+        Runnable syncId2NameState = () -> {
+            XmlSearchType t = types[selectedTypeIndex[0]];
+            cbId2Name.setEnabled(t == XmlSearchType.XML || t == XmlSearchType.RESOURCE_ID);
+        };
+        syncId2NameState.run();
+        typeView.setOnItemClickListener((parent, view, position, id) -> {
+            selectedTypeIndex[0] = position;
+            syncId2NameState.run();
+        });
 
         AlertDialog xmlDialog = new MaterialAlertDialogBuilder(activity)
                 .setTitle(activity.getString(R.string.xml_search))
@@ -1162,42 +1265,92 @@ public class FileSearchController {
                         Extensions.showMessage(activity, R.string.search_query_needed);
                         return;
                     }
-                    runXmlSearch(searchTarget, q, cbSubfolders.isChecked(), false, false);
+                    XmlSearchOptions options = new XmlSearchOptions(
+                            types[selectedTypeIndex[0]],
+                            cbSubfolders.isChecked(),
+                            cbId2Name.isChecked(),
+                            cbMatchCase.isChecked(),
+                            cbRegex.isChecked());
+                    lastXmlSearchType = options.type;
+                    lastXmlId2Name = options.id2Name;
+                    lastXmlMatchCase = options.matchCase;
+                    lastXmlRegex = options.regex;
+                    lastXmlSubfolders = options.searchSubfolders;
+                    runXmlSearch(searchTarget, q, options);
                 }).create();
         KeyboardUtil.focusOnShow(xmlDialog, queryInput, false);
         xmlDialog.show();
     }
 
-    private void runXmlSearch(File searchTarget, String query, boolean searchSubfolders, boolean matchCase, boolean regex) {
-        if (regex) {
+    private void runXmlSearch(File searchTarget, String query, XmlSearchOptions options) {
+        if (options.regex) {
             try {
-                Pattern.compile(query, matchCase ? 0 : Pattern.CASE_INSENSITIVE);
+                Pattern.compile(query, options.matchCase ? 0 : Pattern.CASE_INSENSITIVE);
             } catch (Exception e) {
                 Extensions.showMessage(activity, R.string.invalid_regex);
                 return;
             }
         }
-        ProgressManager pm = new ProgressManager(activity, true).show();
+        ProgressManager pm = new ProgressManager(activity, true)
+                .setOperation(R.string.xml_search)
+                .setControllable(true)
+                .setConfirmCancel(false)
+                .show();
         pm.setText(activity.rss.getString(R.string.searching));
+        final TransferControl control = pm.control();
+        final AtomicInteger totalXml = new AtomicInteger(-1);
         AppExecutors.io().execute(() -> {
-            List<ContentHit> hits = FileSearch.searchInXmlFiles(searchTarget, query, searchSubfolders, matchCase, regex,
-                    scanned -> {
-                        if (scanned % 50 == 0) {
-                            pm.setText(scanned + " XML files…");
-                        }
-                    });
-            pm.dismiss();
+            List<ContentHit> hits;
+            try {
+                hits = FileSearch.searchInXmlFiles(searchTarget, query, options,
+                        new FileSearch.Progress() {
+                            @Override
+                            public void onTotalKnown(int totalFiles) {
+                                totalXml.set(totalFiles);
+                                if (totalFiles > 0) pm.setTotal(totalFiles);
+                            }
+
+                            @Override
+                            public void onProgress(int scanned) {
+                                int total = totalXml.get();
+                                if (total > 0) pm.setProgress(scanned, total);
+                                else pm.setItems(scanned, 0);
+                                if (scanned == 1 || scanned % 10 == 0 || (total > 0 && scanned == total)) {
+                                    pm.setText(total > 0
+                                            ? activity.getString(R.string.xml_search_progress_total, scanned, total)
+                                            : activity.getString(R.string.xml_search_progress, scanned));
+                                }
+                            }
+
+                            @Override
+                            public boolean isCancelled() {
+                                return control.isCancelled();
+                            }
+
+                            @Override
+                            public void checkpoint() {
+                                control.checkpoint();
+                            }
+                        });
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
+            }
             activity.handler.post(() -> {
+                if (control.isCancelled()) {
+                    Extensions.showMessage(activity, R.string.xml_search_cancelled);
+                    return;
+                }
                 if (hits.isEmpty()) {
                     Extensions.showMessage(activity, R.string.no_files_found);
                     return;
                 }
                 lastXmlHits = hits;
                 lastXmlQuery = query;
-                lastXmlRegex = regex;
-                lastXmlMatchCase = matchCase;
+                lastXmlRegex = options.regex;
+                lastXmlMatchCase = options.matchCase;
                 lastSearchType = SearchType.XML;
-                showContentHitsDialog(hits, query, regex, matchCase);
+                showContentHitsDialog(hits, query, options.regex, options.matchCase);
             });
         });
     }
@@ -1251,9 +1404,8 @@ public class FileSearchController {
         titleText.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
         header.addView(titleText);
 
-        ImageButton filterBtn = new ImageButton(activity, null, android.R.attr.borderlessButtonStyle);
-        filterBtn.setImageResource(R.drawable.baseline_search_24);
-        filterBtn.setContentDescription(activity.getString(R.string.filter));
+        MaterialButton filterBtn = UiButtons.createIcon(
+                activity, R.drawable.baseline_search_24, activity.getString(R.string.filter));
         header.addView(filterBtn);
         root.addView(header);
 
@@ -1283,27 +1435,19 @@ public class FileSearchController {
         list.setLayoutParams(listParams);
         root.addView(list);
 
-        LinearLayout bottomBar = new LinearLayout(activity);
-        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
-        bottomBar.setGravity(Gravity.CENTER_VERTICAL);
-        bottomBar.setPadding(dp(12), dp(4), dp(12), dp(4));
+        ResponsiveButtonBar bottomBar = UiButtons.createResponsiveBar(activity, true);
 
-        View spacer = new View(activity);
-        LinearLayout.LayoutParams spacerLp = new LinearLayout.LayoutParams(0, 1, 1.0f);
-        spacer.setLayoutParams(spacerLp);
-        bottomBar.addView(spacer);
-
-        Button clearBtn = new Button(activity, null, android.R.attr.borderlessButtonStyle);
-        clearBtn.setText("CLEAR");
-        clearBtn.setTextSize(13);
+        MaterialButton clearBtn = UiButtons.create(activity, R.string.clear, 0, UiButtons.Variant.TEXT);
+        UiButtons.configureCompactPill(clearBtn);
+        UiButtons.applyErrorStyle(clearBtn, false);
         bottomBar.addView(clearBtn);
 
-        Button closeBtn = new Button(activity, null, android.R.attr.borderlessButtonStyle);
-        closeBtn.setText("CLOSE");
-        closeBtn.setTextSize(13);
+        MaterialButton closeBtn = UiButtons.create(activity, R.string.close, 0, UiButtons.Variant.TONAL);
+        UiButtons.configureCompactPill(closeBtn);
         bottomBar.addView(closeBtn);
 
-        root.addView(bottomBar);
+        root.addView(bottomBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         AlertDialog dialog = activity.dialogUtil.getDialogBuilder()
                 .setView(root)

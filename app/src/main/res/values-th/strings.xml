@@ -123,7 +123,7 @@
     <string name="border_format">เส้นขอบ: %s</string>
     <string name="border_width_dp">ความกว้างเส้นขอบ dp</string>
     <string name="bottom">ล่าง</string>
-    <string name="buffering">กำลังบัฟเฟอร์: %1$d%</string>
+    <string name="buffering">กำลังบัฟเฟอร์: %1$d%%</string>
     <string name="buffering_label">กำลังบัฟเฟอร์…</string>
     <string name="build_options">ตัวเลือกการ build</string>
     <string name="button">ปุ่ม</string>
@@ -477,7 +477,8 @@
         <item>@string/ftp_security_none</item>
         <item>@string/ftp_security_ftps_explicit</item>
         <item>@string/ftp_security_ftps_implicit</item>
-    </string-array>
+    <item>@string/ftp_security_sftp</item>
+</string-array>
     <string name="ftp_server">เซิร์ฟเวอร์ FTP</string>
     <string name="ftp_server_started">เซิร์ฟเวอร์ FTP เริ่มทำงานที่พอร์ต %1$d</string>
     <string name="ftp_server_stopped">เซิร์ฟเวอร์ FTP หยุดทำงาน</string>
@@ -2114,9 +2115,6 @@ androidx/
 <string name="upper_case">ตัวพิมพ์ใหญ่</string>
 <string name="hash_label">HASH</string>
 <string name="icon_saved">ส่งออกไอคอนไปยัง %1$s แล้ว</string>
-<string name="free_style">ฟรีสไตล์</string>
-<string name="select_images">เลือกรูปภาพ</string>
-<string name="collage_saved">บันทึกภาพต่อกันไปยัง %1$s แล้ว</string>
 <string name="apply_crop">ใช้การครอบตัด</string>
 <string name="split_file">แบ่งไฟล์</string>
 <string name="merge_split_files">รวมไฟล์ที่แบ่งไว้</string>

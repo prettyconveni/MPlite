@@ -167,12 +167,12 @@ public class FileIconLoader {
      * adapter). Reading prefs and resolving the active backend used to happen on
      * every bind, which made big folders stutter while scrolling.
      */
-    private final float dateTextSize;
-    private final int dateTextSizePx;
-    private final String datePattern;
+    private float dateTextSize;
+    private int dateTextSizePx;
+    private String datePattern;
     private final boolean elevatedFileOps;
     /** Render Unix permissions instead of dates for non-user-storage rows. */
-    private final boolean showPerms;
+    private boolean showPerms;
     /** always: recursive sizes everywhere; archive: zip metadata only; never: no sizes. */
     private final String folderSizeMode;
     /** Backend readiness snapshotted once per listing; a binder ping per row stuttered scroll. */
@@ -259,11 +259,7 @@ public class FileIconLoader {
     public FileIconLoader(MainActivity context, boolean isInZip, boolean metadataOnly) {
         this.context = context;
         this.isInZip = isInZip;
-        this.dateTextSize = UiPrefs.dateSize(UiPrefs.getScale(context));
-        this.dateTextSizePx = Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,
-                this.dateTextSize, context.getResources().getDisplayMetrics()));
-        this.datePattern = UiPrefs.getDatePattern(context);
-        this.showPerms = UiPrefs.showFilePermissions(context);
+        reloadDisplayPrefs();
         String mode;
         try {
             mode = PreferenceManager.getDefaultSharedPreferences(context)
@@ -292,6 +288,19 @@ public class FileIconLoader {
         if (loaderThemeVersion != iconThemeVersion) {
             loaderThemeVersion = iconThemeVersion;
             iconMemo.clear();
+        }
+    }
+
+    /** Refreshes display prefs (scale, date format, permissions) after Settings edits. */
+    public void reloadDisplayPrefs() {
+        this.dateTextSize = UiPrefs.dateSize(UiPrefs.getScale(context));
+        this.dateTextSizePx = Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,
+                this.dateTextSize, context.getResources().getDisplayMetrics()));
+        this.datePattern = UiPrefs.getDatePattern(context);
+        boolean nextShowPerms = UiPrefs.showFilePermissions(context);
+        if (nextShowPerms != this.showPerms) {
+            this.showPerms = nextShowPerms;
+            permMemo.clear();
         }
     }
 
@@ -1950,17 +1959,28 @@ public class FileIconLoader {
         if (bitmap == null && !resolvedPath.equals(path)) {
             bitmap = decodeBitmapFromFile(path);
         }
-        if (bitmap == null && (path.startsWith("/data/") || isRootAccessAvailable())) {
-            bitmap = decodeBitmapViaRootStream(path);
+        if (bitmap == null) {
+            bitmap = loadImageThumbnailElevated(path);
         }
         return bitmap;
     }
 
-    private static boolean isRootAccessAvailable() {
+    private static Bitmap loadImageThumbnailElevated(String path) {
         try {
-            return PrivilegeManager.Root.isRootAvailable(App.getInstance());
+            Context app = App.getInstance();
+            if (app == null) return null;
+            PrivilegeManager.Backend backend = PrivilegeManager.active(app);
+            if (backend == PrivilegeManager.Backend.NONE) return null;
+            if (!PrivilegeManager.Files.needsElevated(app, path)) return null;
+            if (backend == PrivilegeManager.Backend.ROOT) {
+                return decodeBitmapViaRootStream(path);
+            }
+            if (backend == PrivilegeManager.Backend.SHIZUKU) {
+                return decodeBitmapViaShizukuStream(path);
+            }
+            return null;
         } catch (Throwable t) {
-            return false;
+            return null;
         }
     }
 
@@ -1996,35 +2016,92 @@ public class FileIconLoader {
 
     private static Bitmap decodeBitmapViaRootStream(String path) {
         try {
-            if (!PrivilegeManager.Root.isRootAvailable(App.getInstance())) return null;
+            Context app = App.getInstance();
+            if (app == null || !PrivilegeManager.Root.isRootMode(app)
+                    || !PrivilegeManager.Root.isRootAvailable(app)) return null;
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            PrivilegeManager.Root.streamFromRoot(App.getInstance(), path, baos, 2 * 1024 * 1024); // Up to 2MB for thumbnail
+            PrivilegeManager.Root.streamFromRoot(app, path, baos, 2 * 1024 * 1024); // Up to 2MB for thumbnail
             byte[] data = baos.toByteArray();
             if (data == null || data.length == 0) return null;
-            if (SvgRenderer.isSvgName(path)) {
-                return SvgRenderer.decodeBytes(data, 160);
-            }
-
-            BitmapFactory.Options options = new BitmapFactory.Options();
-            options.inJustDecodeBounds = true;
-            BitmapFactory.decodeByteArray(data, 0, data.length, options);
-
-            int width = options.outWidth;
-            int height = options.outHeight;
-            if (width <= 0 || height <= 0) return null;
-
-            int scale = 1;
-            while (Math.max(width, height) / 2 >= 256) {
-                width /= 2;
-                height /= 2;
-                scale *= 2;
-            }
-
-            options.inSampleSize = scale;
-            options.inJustDecodeBounds = false;
-            return BitmapFactory.decodeByteArray(data, 0, data.length, options);
+            return decodeBitmapFromBytes(path, data);
         } catch (Throwable t) {
             return null;
+        }
+    }
+
+    /**
+     * Mirrors {@link #decodeBitmapViaRootStream} for the Shizuku backend, so
+     * images under Android/data (or other unreadable paths) still get
+     * thumbnails on non-rooted devices.
+     */
+    private static Bitmap decodeBitmapViaShizukuStream(String path) {
+        try {
+            if (!PrivilegeManager.Shizuku.ready()) return null;
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            PrivilegeManager.Shizuku.streamFrom(App.getInstance(), path, baos, 2 * 1024 * 1024); // Up to 2MB for thumbnail
+            byte[] data = baos.toByteArray();
+            if (data == null || data.length == 0) return null;
+            return decodeBitmapFromBytes(path, data);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static Bitmap decodeBitmapFromBytes(String path, byte[] data) {
+        if (SvgRenderer.isSvgName(path)) {
+            return SvgRenderer.decodeBytes(data, 160);
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data, 0, data.length, options);
+
+        int width = options.outWidth;
+        int height = options.outHeight;
+        if (width <= 0 || height <= 0) return null;
+
+        int scale = 1;
+        while (Math.max(width, height) / 2 >= 256) {
+            width /= 2;
+            height /= 2;
+            scale *= 2;
+        }
+
+        options.inSampleSize = scale;
+        options.inJustDecodeBounds = false;
+        return BitmapFactory.decodeByteArray(data, 0, data.length, options);
+    }
+
+    /** Videos larger than this stay on the default icon; staging a 2GB file for a thumbnail costs more than it returns. */
+    private static final long VIDEO_THUMBNAIL_STAGE_LIMIT = 64L * 1024 * 1024;
+
+    /**
+     * MP4 metadata usually sits at the file tail, so streaming the head yields no
+     * frame. Stage the whole file through the privileged backend instead, capped
+     * at {@link #VIDEO_THUMBNAIL_STAGE_LIMIT} so a huge video never gets copied
+     * just to draw a 160dp icon.
+     */
+    private static Bitmap loadVideoThumbnailElevated(String path) {
+        File staged = null;
+        try {
+            Context app = App.getInstance();
+            if (app == null || PrivilegeManager.active(app) == PrivilegeManager.Backend.NONE) {
+                return null;
+            }
+            if (!PrivilegeManager.Files.needsElevated(app, path)) {
+                return null;
+            }
+            long size = PrivilegeManager.Files.getSize(app, path);
+            if (size <= 0 || size > VIDEO_THUMBNAIL_STAGE_LIMIT) return null;
+            staged = PrivilegeManager.Staging.stageForRead(app, path);
+            if (staged == null || !staged.isFile()) return null;
+            return ThumbnailUtils.createVideoThumbnail(staged.getAbsolutePath(), MediaStore.Video.Thumbnails.MINI_KIND);
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (staged != null) {
+                //noinspection ResultOfMethodCallIgnored
+                staged.delete();
+            }
         }
     }
 
@@ -2036,9 +2113,10 @@ public class FileIconLoader {
         } catch (Throwable ignored) {}
         if (!resolvedPath.equals(path)) {
             try {
-                return ThumbnailUtils.createVideoThumbnail(path, MediaStore.Video.Thumbnails.MINI_KIND);
+                Bitmap b = ThumbnailUtils.createVideoThumbnail(path, MediaStore.Video.Thumbnails.MINI_KIND);
+                if (b != null) return b;
             } catch (Throwable ignored) {}
         }
-        return null;
+        return loadVideoThumbnailElevated(path);
     }
 }

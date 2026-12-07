@@ -21,6 +21,8 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.Menu;
+import android.view.MenuItem;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -28,10 +30,14 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
+import io.github.abdurazaaqmohammed.ui.common.views.ResponsiveButtonBar;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.exifinterface.media.ExifInterface;
@@ -39,6 +45,7 @@ import androidx.exifinterface.media.ExifInterface;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import android.widget.HorizontalScrollView;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 
 import java.io.File;
@@ -54,6 +61,10 @@ import java.util.List;
 import java.util.Locale;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.data.prefs.MinimizedEditors;
+import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
+import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
+import io.github.abdurazaaqmohammed.ui.editor.EditorLongPressHints;
 import io.github.abdurazaaqmohammed.util.archive.JpegMetaStrip;
 import io.github.abdurazaaqmohammed.utils.JpegtranJni;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
@@ -81,11 +92,28 @@ public class ImageEditActivity extends BaseActivity {
     private boolean fromShared;
     private int imgW;
     private int imgH;
+    private RectF restoredCropRect;
     private MaterialToolbar toolbar;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        ParkedImageState parked = takeParkedState(ParkedImageState.class);
+        if (parked != null && parked.originalPath != null) {
+            originalPath = parked.originalPath;
+            workingFile = parked.workingFile;
+            sharedName = parked.sharedName;
+            isJpeg = parked.isJpeg;
+            fromShared = parked.fromShared;
+            dirty = parked.dirty;
+            hasPixelEdits = parked.hasPixelEdits;
+            targetMtime = parked.targetMtime;
+            aspect = parked.aspect;
+            restoredCropRect = parked.cropRect;
+            sessionPath = null;
+            initEditor();
+            return;
+        }
         originalPath = sessionPath;
         sessionPath = null;
         Uri incoming = getIntent().getData();
@@ -191,11 +219,22 @@ public class ImageEditActivity extends BaseActivity {
         toolbar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material);
         toolbar.setNavigationOnClickListener(v -> onBackPressed());
         Menu toolbarMenu = toolbar.getMenu();
-        toolbarMenu.add(0, 1, 0, R.string.save).setIcon(R.drawable.save_24px).setShowAsAction(1);
+        toolbarMenu.add(0, 1, 0, R.string.save).setIcon(R.drawable.save_24px).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        toolbarMenu.add(0, R.id.action_more, 1, R.string.more).setIcon(R.drawable.baseline_more_vert_24).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        ThemeRegistry.tintMenuIcons(this, toolbarMenu);
         toolbar.setOnMenuItemClickListener(item -> {
-            saveAndFinish();
-            return true;
+            if (item.getItemId() == 1) {
+                saveAndFinish();
+                return true;
+            }
+            if (item.getItemId() == R.id.action_more) {
+                showImageMoreMenu();
+                return true;
+            }
+            return false;
         });
+        PopupMenus.installOverflowButtonLongClick(toolbar,
+                () -> MinimizedEditors.minimize(this, getMinimizeTitle()));
         main.addView(toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         infoView = new TextView(this);
         infoView.setTextSize(12);
@@ -221,18 +260,19 @@ public class ImageEditActivity extends BaseActivity {
         prepareWorkingCopy();
     }
 
-    private LinearLayout buildAspectRow() {
+    private HorizontalScrollView buildAspectRow() {
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(8), dp(4), dp(8), dp(2));
         String[] names = {getString(R.string.free), "1:1", "4:3", "3:4", "16:9", "9:16", getString(R.string.custom)};
         float[] ratios = {0f, 1f, 4f / 3f, 3f / 4f, 16f / 9f, 9f / 16f, -1f};
         for (int i = 0; i < names.length; i++) {
             final float ratio = ratios[i];
-            Button b = new Button(this, null, android.R.attr.buttonStyleSmall);
-            b.setText(names[i]);
-            b.setAllCaps(false);
-            b.setTextSize(11);
+            MaterialButton b = UiButtons.create(this, names[i], UiButtons.Variant.OUTLINED);
+            UiButtons.configureCompactPill(b);
             if (ratio < 0) {
                 b.setOnClickListener(v -> showCustomAspectDialog());
             } else {
@@ -243,9 +283,13 @@ public class ImageEditActivity extends BaseActivity {
                     updateInfo();
                 });
             }
-            row.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) lp.setMarginStart(dp(6));
+            row.addView(b, lp);
         }
-        return row;
+        scroll.addView(row);
+        return scroll;
     }
 
     private void showCustomAspectDialog() {
@@ -292,59 +336,42 @@ public class ImageEditActivity extends BaseActivity {
                 }).show();
     }
 
-    private LinearLayout buildOpsRow() {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
+    private ResponsiveButtonBar buildOpsRow() {
+        ResponsiveButtonBar row = UiButtons.createResponsiveBar(this, false);
+        row.setGapsDp(6, 6);
+        row.setPadding(dp(8), dp(4), dp(8), dp(2));
         String[] names = {getString(R.string.img_rot_l), getString(R.string.img_rot_r), getString(R.string.img_flip_h), getString(R.string.img_flip_v)};
         String[] ops = {"left", "right", "flipH", "flipV"};
         for (int i = 0; i < names.length; i++) {
             final String op = ops[i];
-            MaterialButton b = new MaterialButton(this);
-            b.setText(names[i]);
+            MaterialButton b = UiButtons.create(this, names[i], UiButtons.Variant.TONAL);
+            UiButtons.configureCompactPill(b);
             b.setOnClickListener(v -> applyOp(op));
-            row.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(b);
         }
         return row;
     }
 
-    private LinearLayout buildMetaRow() {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
-        int pad = dp(4);
-        row.setPadding(pad, 0, pad, 0);
+    private ResponsiveButtonBar buildMetaRow() {
+        ResponsiveButtonBar row = UiButtons.createResponsiveBar(this, false);
+        row.setGapsDp(6, 6);
+        row.setPadding(dp(8), dp(2), dp(8), dp(6));
 
-        MaterialButton exifBtn = new MaterialButton(this);
-        exifBtn.setText(getString(R.string.img_exif));
-        exifBtn.setTextSize(11);
-        exifBtn.setPadding(dp(4), dp(6), dp(4), dp(6));
+        MaterialButton exifBtn = UiButtons.create(this, getString(R.string.img_exif), UiButtons.Variant.OUTLINED);
+        UiButtons.configureCompactPill(exifBtn);
         exifBtn.setOnClickListener(v -> showExifEditor());
-        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        p1.setMargins(dp(2), 0, dp(2), 0);
-        row.addView(exifBtn, p1);
+        row.addView(exifBtn);
 
-        MaterialButton resizeBtn = new MaterialButton(this);
-        resizeBtn.setIconResource(R.drawable.ic_size_select);
-        resizeBtn.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
-        resizeBtn.setIconPadding(dp(4));
-        resizeBtn.setIconSize(dp(16));
-        resizeBtn.setText(getString(R.string.crop));
-        resizeBtn.setTextSize(11);
-        resizeBtn.setPadding(dp(4), dp(6), dp(4), dp(6));
+        MaterialButton resizeBtn = UiButtons.create(
+                this, getString(R.string.crop), R.drawable.ic_size_select, UiButtons.Variant.OUTLINED);
+        UiButtons.configureCompactPill(resizeBtn);
         resizeBtn.setOnClickListener(v -> showResizeDialog());
-        LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        p2.setMargins(dp(2), 0, dp(2), 0);
-        row.addView(resizeBtn, p2);
+        row.addView(resizeBtn);
 
-        MaterialButton stripBtn = new MaterialButton(this);
-        stripBtn.setText(getString(R.string.img_strip_meta));
-        stripBtn.setTextSize(11);
-        stripBtn.setPadding(dp(4), dp(6), dp(4), dp(6));
+        MaterialButton stripBtn = UiButtons.create(this, getString(R.string.img_strip_meta), UiButtons.Variant.OUTLINED);
+        UiButtons.configureCompactPill(stripBtn);
         stripBtn.setOnClickListener(v -> confirmStripMetadata());
-        LinearLayout.LayoutParams p3 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        p3.setMargins(dp(2), 0, dp(2), 0);
-        row.addView(stripBtn, p3);
+        row.addView(stripBtn);
 
         return row;
     }
@@ -633,7 +660,94 @@ public class ImageEditActivity extends BaseActivity {
         });
     }
 
+    @Override
+    protected String getMinimizeTitle() {
+        String name = originalPath != null ? new File(originalPath).getName() : null;
+        return MinimizedEditors.composeLabel(this, R.string.image_editor, name);
+    }
+
+    @Override
+    public MinimizedEditors.ParkedState createParkedStateForMinimize() {
+        return new ParkedImageState(
+                originalPath, workingFile, sharedName, isJpeg, fromShared,
+                dirty, hasPixelEdits, targetMtime, aspect,
+                cropImageRect != null ? new RectF(cropImageRect) : null);
+    }
+
+    private void showImageMoreMenu() {
+        View anchor = toolbar != null ? toolbar.findViewById(R.id.action_more) : null;
+        if (anchor == null) anchor = toolbar;
+        PopupMenu popup = new PopupMenu(this, anchor);
+        popup.getMenu().add(0, 1, 0, R.string.save);
+        popup.getMenu().add(0, 2, 1, R.string.minimize);
+        popup.getMenu().add(0, 3, 2, R.string.exit);
+        popup.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 1 -> saveAndFinish();
+                case 2 -> MinimizedEditors.minimize(this, getMinimizeTitle());
+                case 3 -> confirmExit();
+            }
+            return true;
+        });
+        popup.show();
+    }
+
+    private static final class ParkedImageState implements MinimizedEditors.ParkedState {
+        final String originalPath;
+        final File workingFile;
+        final String sharedName;
+        final boolean isJpeg;
+        final boolean fromShared;
+        final boolean dirty;
+        final boolean hasPixelEdits;
+        final long targetMtime;
+        final float aspect;
+        final RectF cropRect;
+
+        ParkedImageState(String originalPath, File workingFile, String sharedName,
+                         boolean isJpeg, boolean fromShared, boolean dirty,
+                         boolean hasPixelEdits, long targetMtime, float aspect, RectF cropRect) {
+            this.originalPath = originalPath;
+            this.workingFile = workingFile;
+            this.sharedName = sharedName;
+            this.isJpeg = isJpeg;
+            this.fromShared = fromShared;
+            this.dirty = dirty;
+            this.hasPixelEdits = hasPixelEdits;
+            this.targetMtime = targetMtime;
+            this.aspect = aspect;
+            this.cropRect = cropRect;
+        }
+
+        @Override
+        public void discard() {
+            try {
+                if (workingFile != null && !workingFile.getAbsolutePath().equals(originalPath)) {
+                    workingFile.delete();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     private void prepareWorkingCopy() {
+        if (workingFile != null && workingFile.isFile()) {
+            AppExecutors.io().execute(() -> {
+                readDims();
+                AppExecutors.runOnUiIfAlive(ImageEditActivity.this, () -> {
+                    if (overlay != null) overlay.setAspectRatio(aspect);
+                    reloadPreview();
+                    if (restoredCropRect != null && cropImageRect != null) {
+                        cropImageRect.set(restoredCropRect);
+                        restoredCropRect = null;
+                    } else {
+                        resetCropToFull();
+                    }
+                    updateInfo();
+                });
+            });
+            return;
+        }
         ProgressManager pm = new ProgressManager(this, true).show();
         AppExecutors.io().execute(() -> {
             try {
@@ -648,6 +762,8 @@ public class ImageEditActivity extends BaseActivity {
                     reloadPreview();
                     resetCropToFull();
                     updateInfo();
+                    EditorLongPressHints.showMinimizeOnlyHint(
+                            ImageEditActivity.this, "image_editor", R.string.image_editor);
                 });
             } catch (Exception e) {
                 pm.dismiss();
@@ -1222,7 +1338,7 @@ public class ImageEditActivity extends BaseActivity {
             return;
         }
         if (hasCrop() && isJpeg && !allowLossyCrop && !PrivilegeManager.Native.loadJpegtranJni(this)) {
-            new MaterialAlertDialogBuilder(this)
+            DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(this)
                     .setTitle(getString(R.string.img_crop_quality))
                     .setMessage(getString(R.string.img_crop_msg))
                     .setNegativeButton(android.R.string.cancel, null)
@@ -1239,7 +1355,7 @@ public class ImageEditActivity extends BaseActivity {
                                 public void onError(String message) {
                                     showError(message);
                                 }
-                            })).show();
+                            })));
             return;
         }
         doSave();
@@ -1355,6 +1471,7 @@ public class ImageEditActivity extends BaseActivity {
         FilePickerDialog.Properties props = new FilePickerDialog.Properties();
         props.selection_mode = FilePickerDialog.SINGLE_MODE;
         props.selection_type = FilePickerDialog.DIR_SELECT;
+        props.preferenceKey = "image_edit_save_folder";
         if (pictures != null && pictures.isDirectory()) props.offset = pictures;
         FilePickerDialog picker = new FilePickerDialog(this, props);
         picker.setTitle(getString(R.string.save_to_folder));
@@ -1417,7 +1534,7 @@ public class ImageEditActivity extends BaseActivity {
             finish();
             return;
         }
-        new MaterialAlertDialogBuilder(this)
+        DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(this)
                 .setTitle(getString(R.string.unsaved_changes))
                 .setMessage(getString(R.string.save_before_exit))
                 .setPositiveButton(getString(R.string.save), (d, w) -> saveAndFinish())
@@ -1425,8 +1542,7 @@ public class ImageEditActivity extends BaseActivity {
                     setResult(RESULT_CANCELED);
                     finish();
                 })
-                .setNeutralButton(android.R.string.cancel, null)
-                .show();
+                .setNeutralButton(android.R.string.cancel, null));
     }
 
     @Override
@@ -1435,9 +1551,11 @@ public class ImageEditActivity extends BaseActivity {
     }
 
     protected void onDestroy() {
-        try {
-            if (workingFile != null) workingFile.delete();
-        } catch (Exception ignored) {
+        if (shouldDiscardStateOnDestroy()) {
+            try {
+                if (workingFile != null) workingFile.delete();
+            } catch (Exception ignored) {
+            }
         }
         super.onDestroy();
     }

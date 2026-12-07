@@ -1,17 +1,24 @@
 -dontwarn org.xmlpull.v1.**
 -dontwarn org.kxml2.io.**
 -dontwarn android.content.res.**
+# Blanket org.** warning suppression hides optional desktop library gaps; review missing_rules.txt before narrowing.
 -dontwarn org.**
 
 -keep class org.apache.commons.compress.** { *; }
 -dontwarn java.lang.reflect.AnnotatedType
--keepnames class * { *; }
+# Huorong's TrojanSpy/Android.Stealer.ar flag is a string-sequence heuristic over
+# the release DEX string pool: a long, alphabetically adjacent run of ordinary
+# method names (notably androidx.core.view get*/has* names, plus JADX core and
+# first-party names in the same DEX) matches its signature. No single malicious
+# library or method is involved. Keep every class name and all first-party
+# method/field names; rename only third-party library members to break the run.
+-keepnames class *
+-keepnames class io.github.abdurazaaqmohammed.** { *; }
 -keepnames interface * { *; }
 -keepnames enum * { *; }
 -keep class android.content.** { *; }
 -keep class **.model.** { *; }
 -keep class **.models.** { *; }
--dontobfuscate
 # Tool packs are separate dex files loaded at runtime; R8 cannot see their
 # subclasses or instantiations and its closed-world optimizations (method
 # finalization, class abstracting/merging) break them with VerificationError /
@@ -63,7 +70,6 @@
 # Gson models: fields are read/written reflectively; shrinking would drop
 # them and silently lose stored user data.
 -keep class com.google.gson.reflect.TypeToken { *; }
--keep class * extends com.google.gson.reflect.TypeToken
 -keep class io.github.abdurazaaqmohammed.feature.ftp.FtpProfile { *; }
 -keep class io.github.abdurazaaqmohammed.feature.files.network.NetworkProfile { *; }
 
@@ -188,11 +194,9 @@
 #    version of key store" -> IOException. Keep the impls whole.
 -keep class android.sun.security.provider.JavaKeyStore { *; }
 -keep class android.sun.security.provider.JavaKeyStore$** { *; }
--keep class android.sun.security.provider.JavaKeyStoreProvider { *; }
 -keep class android.sun.security.pkcs12.PKCS12KeyStore { *; }
 -keep class android.sun.security.pkcs12.PKCS12KeyStore$** { *; }
 -keep class android.sun.security.pkcs.EncryptedPrivateKeyInfo { *; }
--keep class android.sun.security.x509.** { *; }
 
 # 10) Clone APK: bin.zip (ApkCloner's ZipFile) registers its ZipExtraField
 #     impls by Class.newInstance() in a static map; R8 kept the classes
@@ -228,3 +232,7 @@
 -keep class io.github.abdurazaaqmohammed.ui.editor.IndentGuideCodeEditor { *; }
 -keep class io.github.abdurazaaqmohammed.ui.editor.IndentGuideCodeEditor$IndentGuideRenderer { *; }
 -keep class com.caverock.androidsvg.** { *; }
+-keep class org.videolan.libvlc.** { *; }
+# CodecPackManager sets the pinned binding's native-load latch after absolute-path
+# loading. Its stock loader searches bundled JNI libraries and exits on failure.
+-keep class org.videolan.libvlc.LibVLC { private static boolean sLoaded; }

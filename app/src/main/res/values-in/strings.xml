@@ -210,7 +210,8 @@
         <item>@string/ftp_security_none</item>
         <item>@string/ftp_security_ftps_explicit</item>
         <item>@string/ftp_security_ftps_implicit</item>
-    </string-array>
+    <item>@string/ftp_security_sftp</item>
+</string-array>
     <string name="screen_capture_permission_needed_for_color_picker">Izin rekaman layar diperlukan untuk pengambil warna</string>
     <string name="tg">Diskusi Telegram</string>
     <string name="enter_name">Masukkan nama</string>
@@ -381,7 +382,7 @@
     <string name="permissions_updated">Izin diperbarui</string>
     <string name="invert_selection">Balikkan Pilihan</string>
     <string name="playback_error">Kesalahan pemutaran</string>
-    <string name="buffering">Membuffer: %1$d\%</string>
+    <string name="buffering">Membuffer: %1$d%%</string>
     <string name="search_ex_paths">Tetapkan daftar jalur yang perlu dikecualikan dari rentang pencarian, satu per baris, misalnya:\ncom/gms/\nandroidx/\nPerhatian! Daftar pengecualian hanya berlaku saat jalur pencarian kosong atau \"/\"!</string>
     <string name="dex_editor_plus">Dex Editor Plus</string>
     <string name="match_case">Cocokkan huruf besar/kecil</string>
@@ -2076,9 +2077,6 @@
     <string name="upper_case">Huruf besar</string>
     <string name="hash_label">HASH</string>
     <string name="icon_saved">Ikon diekspor ke %1$s</string>
-    <string name="free_style">Gaya Bebas</string>
-    <string name="select_images">Pilih Gambar</string>
-    <string name="collage_saved">Kolase gambar disimpan ke %1$s</string>
     <string name="apply_crop">Terapkan Pangkas</string>
     <string name="split_file">Pecah</string>
     <string name="merge_split_files">Gabungkan berkas terpecah</string>

@@ -20,7 +20,6 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.PopupMenu;
-import androidx.compose.ui.platform.ComposeView;
 import androidx.core.widget.ImageViewCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -50,6 +49,7 @@ import io.github.abdurazaaqmohammed.feature.webpreview.model.ProjectStructureRep
 import io.github.abdurazaaqmohammed.feature.webpreview.model.WebProject;
 import io.github.abdurazaaqmohammed.feature.webpreview.model.WebProjectType;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.editor.EditorLongPressHints;
 import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
 
 /**
@@ -159,6 +159,8 @@ public class WebPreviewStudioActivity extends BaseActivity {
         });
 
         refreshLibraryLists();
+        EditorLongPressHints.showIfNeeded(this, "web_preview_studio", R.string.web_preview_studio_title,
+                EditorLongPressHints.hint(R.string.lp_target_web_project_row, R.string.lp_action_web_project_menu));
     }
 
     @Override
@@ -200,6 +202,7 @@ public class WebPreviewStudioActivity extends BaseActivity {
         props.selection_type = FilePickerDialog.FILE_SELECT;
         props.root = Environment.getExternalStorageDirectory();
         props.extensions = new String[]{"html", "htm"};
+        props.preferenceKey = "webpreview_import_html";
         FilePickerDialog picker = new FilePickerDialog(this, props);
         picker.setTitle(getString(R.string.wp_import_html_file));
         picker.setDialogSelectionListener(files -> {
@@ -243,6 +246,7 @@ public class WebPreviewStudioActivity extends BaseActivity {
         props.selection_mode = FilePickerDialog.SINGLE_MODE;
         props.selection_type = FilePickerDialog.DIR_SELECT;
         props.root = Environment.getExternalStorageDirectory();
+        props.preferenceKey = "webpreview_import_folder";
         FilePickerDialog picker = new FilePickerDialog(this, props);
         picker.setTitle(getString(R.string.wp_import_folder_local));
         picker.setDialogSelectionListener(files -> {
@@ -262,6 +266,7 @@ public class WebPreviewStudioActivity extends BaseActivity {
         props.selection_type = FilePickerDialog.FILE_SELECT;
         props.root = Environment.getExternalStorageDirectory();
         props.extensions = new String[]{"zip"};
+        props.preferenceKey = "webpreview_import_zip";
         FilePickerDialog picker = new FilePickerDialog(this, props);
         picker.setTitle(getString(R.string.wp_import_archive));
         picker.setDialogSelectionListener(files -> {
@@ -512,7 +517,7 @@ public class WebPreviewStudioActivity extends BaseActivity {
 
         static final class VH extends RecyclerView.ViewHolder {
             final ImageView icon;
-            final ComposeView composeIcon;
+            final ImageView composeIcon;
             final TextView title, meta, status, path, dates;
             final ImageButton moreBtn;
 

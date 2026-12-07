@@ -384,7 +384,7 @@
 <string name="permissions_updated">Berechtigungen aktualisiert</string>
 <string name="invert_selection">Auswahl umkehren</string>
 <string name="playback_error">Wiedergabefehler</string>
-<string name="buffering">Puffern: %1$d\%</string>
+<string name="buffering">Puffern: %1$d%%</string>
 <string name="search_ex_paths">Lege eine Liste von Pfaden fest, die vom Suchbereich ausgeschlossen werden sollen, einen pro Zeile, zum Beispiel:\ncom/gms/\nandroidx/\nAchtung! Die Ausschlussliste greift nur, wenn der Suchpfad leer oder „/“ ist!</string>
 <string name="dex_editor_plus">Dex Editor Plus</string>
 <string name="match_case">Groß-/Kleinschreibung beachten</string>
@@ -2140,9 +2140,6 @@ Die Stub-Anwendung wird durch die im Dump gefundene echte ersetzt und alle injiz
 <string name="upper_case">Großbuchstaben</string>
 <string name="hash_label">HASH</string>
 <string name="icon_saved">Symbol exportiert nach %1$s</string>
-<string name="free_style">Free Style</string>
-<string name="select_images">Bilder auswählen</string>
-<string name="collage_saved">Bildcollage gespeichert unter %1$s</string>
 <string name="apply_crop">Zuschnitt anwenden</string>
 <string name="crop_canvas">Zuschnitt-Leinwand</string>
 <string name="split_file">Teilen</string>

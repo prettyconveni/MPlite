@@ -1,6 +1,7 @@
 package io.github.abdurazaaqmohammed.util.io;
 
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.privilege.api.ShellProgress;
 
 
 import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
@@ -23,7 +24,9 @@ import java.io.FileWriter;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -197,7 +200,7 @@ public final class RecycleBin {
         Map<String, Meta> meta = loadMeta(root);
         Arrays.sort(kids, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
         for (File k : kids) {
-            if (k.getName().equals(META_FILE)) continue;
+            if (k.getName().equals(META_FILE) || ".nomedia".equals(k.getName())) continue;
             Meta m = meta.get(k.getName());
             out.add(new Entry(k, m == null ? null : m.origin,
                     m == null || m.time <= 0 ? k.lastModified() : m.time,
@@ -254,39 +257,88 @@ public final class RecycleBin {
      * Returns true when the item ended up in the bin.
      */
     public static boolean moveToBin(Context context, File file, String reason) {
-        if (file == null || !file.exists() || isInsideBin(context, file)) return false;
+        if (file == null || !fileExists(context, file) || isInsideBin(context, file)) return false;
         long origLastMod = file.lastModified();
+        boolean elevatedOn = PrivilegeManager.Files.fileOpsOn(context);
+        if (origLastMod <= 0 && elevatedOn) {
+            try {
+                origLastMod = PrivilegeManager.Files.getMtime(context, file.getAbsolutePath());
+            } catch (Exception ignored) {
+            }
+        }
         File target = freeName(binDir(context), file.getName());
+        boolean isDir = isDir(context, file);
         try {
             if (file.renameTo(target)) {
                 target.setLastModified(origLastMod);
                 return record(context, file, target, reason, origLastMod);
             }
-            if (copyTree(file, target) && deleteFile(context, file)) {
+            if (canAppReadForCopy(file) && copyTree(file, target) && deleteFile(context, file)) {
                 target.setLastModified(origLastMod);
                 return record(context, file, target, reason, origLastMod);
             }
-            // Plain I/O failed (root-only path): stage through the elevated backend.
-            if (PrivilegeManager.Files.fileOpsOn(context)) {
+            deleteTree(target);
+            // Plain I/O failed (root/Shizuku-only path): move or stage through the elevated backend.
+            if (elevatedOn) {
+                String srcAbs = file.getAbsolutePath();
+                String dstAbs = target.getAbsolutePath();
                 try {
-                    PrivilegeManager.Files.copyFile(context, file.getAbsolutePath(), target.getAbsolutePath(), true);
-                    PrivilegeManager.Files.delete(context, file.getAbsolutePath(), true);
+                    PrivilegeManager.Files.move(context, srcAbs, dstAbs, true);
+                    if (target.exists() && !PrivilegeManager.Files.exists(context, srcAbs)) {
+                        target.setLastModified(origLastMod);
+                        return record(context, file, target, reason, origLastMod);
+                    }
+                } catch (Exception ignored) {
+                }
+                deleteTree(target);
+
+                if (PrivilegeManager.Files.active(context) == PrivilegeManager.Backend.SHIZUKU) {
+                    try {
+                        if (isDir) {
+                            PrivilegeManager.Files.stageTree(context, srcAbs, target);
+                        } else {
+                            PrivilegeManager.Files.stageFile(context, srcAbs, target);
+                        }
+                        if (target.exists()) {
+                            PrivilegeManager.Files.delete(context, srcAbs, true);
+                            target.setLastModified(origLastMod);
+                            return record(context, file, target, reason, origLastMod);
+                        }
+                    } catch (Exception ignored) {
+                        deleteTree(target);
+                    }
+                }
+
+                try {
+                    if (isDir) {
+                        PrivilegeManager.Files.copyDir(context, srcAbs, dstAbs, true);
+                    } else {
+                        PrivilegeManager.Files.copyFile(context, srcAbs, dstAbs, true);
+                    }
+                    PrivilegeManager.Files.delete(context, srcAbs, true);
                     target.setLastModified(origLastMod);
                     return record(context, file, target, reason, origLastMod);
                 } catch (Exception ignored) {
                     try {
-                        deleteTree(target);
+                        deleteFile(context, target);
                     } catch (Exception ignored2) {
                     }
                 }
             }
         } catch (Exception ignored) {
             try {
-                deleteTree(target);
+                deleteFile(context, target);
             } catch (Exception ignored2) {
             }
         }
         return false;
+    }
+
+    private static boolean canAppReadForCopy(File file) {
+        if (file == null) return false;
+        File plain = new File(file.getAbsolutePath());
+        if (!plain.canRead()) return false;
+        return !plain.isDirectory() || plain.listFiles() != null;
     }
 
     private static boolean record(Context context, File original, File target, String reason, long lastModified) {
@@ -328,10 +380,16 @@ public final class RecycleBin {
         File original = new File(originPath);
         File parent = original.getParentFile();
         if (parent == null) return null;
+        boolean elevatedOn = PrivilegeManager.Files.fileOpsOn(context);
         try {
-            if (!parent.isDirectory() && !parent.mkdirs()
-                    && !PrivilegeManager.Files.fileOpsOn(context)) return null;
+            if (!isDir(context, parent) && !parent.mkdirs()) {
+                if (elevatedOn) {
+                    PrivilegeManager.Files.mkdir(context, parent.getAbsolutePath(), true);
+                }
+                if (!isDir(context, parent)) return null;
+            }
         } catch (Exception ignored) {
+            if (!isDir(context, parent)) return null;
         }
         File target = original;
         String baseName = original.getName();
@@ -340,32 +398,76 @@ public final class RecycleBin {
         String ext = dot <= 0 ? "" : baseName.substring(dot);
         int n = 1;
         boolean wasRenamed = false;
-        while (target.exists()) {
+        while (fileExists(context, target)) {
             wasRenamed = true;
             target = new File(parent, stem + " (" + (++n) + ")" + ext);
         }
         long restoreTime = entry.lastModified > 0 ? entry.lastModified : entry.file.lastModified();
+        boolean isDir = isDir(context, entry.file);
         try {
             if (entry.file.renameTo(target)) {
                 target.setLastModified(restoreTime);
                 forget(context, entry, target);
                 return new RestoreResult(target, wasRenamed);
             }
-            if (copyTree(entry.file, target) && deleteFile(context, entry.file)) {
+            if (entry.file.canRead() && parent.canWrite() && copyTree(entry.file, target) && deleteFile(context, entry.file)) {
                 target.setLastModified(restoreTime);
                 forget(context, entry, target);
                 return new RestoreResult(target, wasRenamed);
             }
-            if (PrivilegeManager.Files.fileOpsOn(context)) {
+            if (elevatedOn) {
+                String srcAbs = entry.file.getAbsolutePath();
+                String dstAbs = target.getAbsolutePath();
                 try {
-                    PrivilegeManager.Files.copyFile(context, entry.file.getAbsolutePath(), target.getAbsolutePath(), true);
-                    PrivilegeManager.Files.delete(context, entry.file.getAbsolutePath(), true);
-                    target.setLastModified(restoreTime);
+                    PrivilegeManager.Files.move(context, srcAbs, dstAbs, true);
+                    if (fileExists(context, target) && !entry.file.exists()) {
+                        if (!target.setLastModified(restoreTime) && restoreTime > 0) {
+                            PrivilegeManager.Files.touchMtime(context, dstAbs, restoreTime);
+                        }
+                        forget(context, entry, target);
+                        return new RestoreResult(target, wasRenamed);
+                    }
+                } catch (Exception ignored) {
+                }
+                try {
+                    deleteFile(context, target);
+                } catch (Exception ignored) {
+                }
+
+                if (PrivilegeManager.Files.active(context) == PrivilegeManager.Backend.SHIZUKU) {
+                    try {
+                        uploadTreeToElevated(context, entry.file, dstAbs, isDir);
+                        if (fileExists(context, target)) {
+                            deleteFile(context, entry.file);
+                            if (restoreTime > 0) {
+                                PrivilegeManager.Files.touchMtime(context, dstAbs, restoreTime);
+                            }
+                            forget(context, entry, target);
+                            return new RestoreResult(target, wasRenamed);
+                        }
+                    } catch (Exception ignored) {
+                        try {
+                            deleteFile(context, target);
+                        } catch (Exception ignored2) {
+                        }
+                    }
+                }
+
+                try {
+                    if (isDir) {
+                        PrivilegeManager.Files.copyDir(context, srcAbs, dstAbs, true);
+                    } else {
+                        PrivilegeManager.Files.copyFile(context, srcAbs, dstAbs, true);
+                    }
+                    PrivilegeManager.Files.delete(context, srcAbs, true);
+                    if (!target.setLastModified(restoreTime) && restoreTime > 0) {
+                        PrivilegeManager.Files.touchMtime(context, dstAbs, restoreTime);
+                    }
                     forget(context, entry, target);
                     return new RestoreResult(target, wasRenamed);
                 } catch (Exception ignored) {
                     try {
-                        deleteTree(target);
+                        deleteFile(context, target);
                     } catch (Exception ignored2) {
                     }
                 }
@@ -373,6 +475,26 @@ public final class RecycleBin {
         } catch (Exception ignored) {
         }
         return null;
+    }
+
+    private static void uploadTreeToElevated(Context context, File src, String dstAbs, boolean isDir)
+            throws Exception {
+        if (isDir) {
+            PrivilegeManager.Files.mkdir(context, dstAbs, true);
+            File[] kids = src.listFiles();
+            if (kids != null) {
+                String base = dstAbs.endsWith("/") ? dstAbs.substring(0, dstAbs.length() - 1) : dstAbs;
+                for (File k : kids) {
+                    uploadTreeToElevated(context, k, base + "/" + k.getName(), k.isDirectory());
+                }
+            }
+            long lm = src.lastModified();
+            if (lm > 0) PrivilegeManager.Files.touchMtime(context, dstAbs, lm);
+        } else {
+            PrivilegeManager.Files.uploadFile(context, src, dstAbs);
+            long lm = src.lastModified();
+            if (lm > 0) PrivilegeManager.Files.touchMtime(context, dstAbs, lm);
+        }
     }
 
     /** Restores newly binned files matching their original paths and batch timestamp. */
@@ -419,18 +541,79 @@ public final class RecycleBin {
     /** Permanently removes one binned item. */
     public static boolean deleteEntry(Context context, Entry entry) {
         if (entry == null || entry.file == null) return false;
-        boolean ok = deleteFile(context, entry.file);
-        File root = entry.file.getParentFile();
-        if (root != null) {
-            Map<String, Meta> meta = loadMeta(root);
-            if (meta.remove(entry.file.getName()) != null) saveMeta(root, meta);
+        return deleteEntries(context, Collections.singletonList(entry)) > 0;
+    }
+
+    /** Permanently removes binned items in a single batch without a UI progress dialog. */
+    public static int deleteEntries(Context context, List<Entry> entries) {
+        return deleteEntries(context, entries, null, null);
+    }
+
+    /**
+     * Permanently removes binned items in a single batch using the same native / parallel
+     * deletion path as permanent delete, pruning bin metadata once per bin directory.
+     */
+    public static int deleteEntries(Context context, List<Entry> entries,
+                                    ShellProgress.Listener progress, TransferControl control) {
+        if (context == null || entries == null || entries.isEmpty()) return 0;
+        List<Entry> valid = new ArrayList<>(entries.size());
+        List<String> paths = new ArrayList<>(entries.size());
+        for (Entry e : entries) {
+            if (e != null && e.file != null) {
+                valid.add(e);
+                paths.add(e.file.getAbsolutePath());
+            }
         }
-        return ok;
+        if (valid.isEmpty()) return 0;
+
+        boolean elevatedOn = PrivilegeManager.Files.fileOpsOn(context);
+        try {
+            try {
+                PrivilegeManager.Files.deleteTree(context, paths, elevatedOn, progress, control);
+            } catch (TransferCancelledException cancelled) {
+                throw cancelled;
+            } catch (Exception batchFailed) {
+                // Partial batch failure falls back per entry so removable items still clear.
+                for (Entry e : valid) {
+                    if (control != null) control.checkpoint();
+                    deleteFile(context, e.file);
+                }
+            }
+        } finally {
+            Map<File, List<Entry>> byRoot = new LinkedHashMap<>();
+            for (Entry e : valid) {
+                File root = e.file.getParentFile();
+                if (root == null) continue;
+                List<Entry> group = byRoot.get(root);
+                if (group == null) {
+                    group = new ArrayList<>();
+                    byRoot.put(root, group);
+                }
+                group.add(e);
+            }
+            for (Map.Entry<File, List<Entry>> group : byRoot.entrySet()) {
+                File root = group.getKey();
+                Map<String, Meta> meta = loadMeta(root);
+                boolean dirty = false;
+                for (Entry e : group.getValue()) {
+                    if (!fileExists(context, e.file) && meta.remove(e.file.getName()) != null) {
+                        dirty = true;
+                    }
+                }
+                if (dirty) saveMeta(root, meta);
+            }
+        }
+
+        int deleted = 0;
+        for (Entry e : valid) {
+            if (!fileExists(context, e.file)) deleted++;
+        }
+        return deleted;
     }
 
     /** Permanently removes everything in the bin. */
     public static void emptyBin(Context context) {
-        for (Entry e : entries(context)) deleteEntry(context, e);
+        deleteEntries(context, entries(context));
     }
 
     /** Removes entries older than the retention period. 0 days = keep all. */
@@ -438,29 +621,50 @@ public final class RecycleBin {
         int days = retentionDays(context);
         if (days <= 0) return 0;
         long cutoff = System.currentTimeMillis() - days * 24L * 60L * 60L * 1000L;
-        int removed = 0;
+        List<Entry> expired = new ArrayList<>();
         for (Entry e : entries(context)) {
-            if (e.deletedAt > 0 && e.deletedAt < cutoff && deleteEntry(context, e)) removed++;
+            if (e.deletedAt > 0 && e.deletedAt < cutoff) expired.add(e);
         }
-        return removed;
+        return expired.isEmpty() ? 0 : deleteEntries(context, expired);
     }
 
-    /** Delete that works on root-owned paths through the elevated backend. */
+    /** Delete that uses the same native/parallel engine as permanent delete. */
     private static boolean deleteFile(Context context, File f) {
+        if (f == null) return true;
+        boolean elevatedOn = PrivilegeManager.Files.fileOpsOn(context);
         try {
-            if (f.delete()) return true;
+            PrivilegeManager.Files.deleteTree(context,
+                    Collections.singletonList(f.getAbsolutePath()), elevatedOn, null, null);
+            return elevatedOn
+                    ? !PrivilegeManager.Files.exists(context, f.getAbsolutePath())
+                    : !f.exists();
         } catch (Exception ignored) {
         }
-        if (f.isDirectory()) {
-            try {
-                if (deleteTree(f)) return true;
-            } catch (Exception ignored) {
-            }
+        try {
+            if (FileUtils.deleteTreeParallel(f, null)) return true;
+        } catch (Exception ignored) {
         }
+        return !f.exists();
+    }
+
+    private static boolean isDir(Context context, File f) {
+        if (f == null) return false;
+        if (f.isDirectory()) return true;
         try {
             if (PrivilegeManager.Files.fileOpsOn(context)) {
-                PrivilegeManager.Files.delete(context, f.getAbsolutePath(), true);
-                return !f.exists();
+                return PrivilegeManager.Files.isDirectory(context, f.getAbsolutePath());
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    private static boolean fileExists(Context context, File f) {
+        if (f == null) return false;
+        if (f.exists()) return true;
+        try {
+            if (PrivilegeManager.Files.fileOpsOn(context)) {
+                return PrivilegeManager.Files.exists(context, f.getAbsolutePath());
             }
         } catch (Exception ignored) {
         }
@@ -470,12 +674,11 @@ public final class RecycleBin {
     private static boolean copyTree(File src, File dst) {
         try {
             if (src.isDirectory()) {
-                if (!dst.isDirectory() && !dst.mkdirs()) return false;
                 File[] kids = src.listFiles();
-                if (kids != null) {
-                    for (File k : kids) {
-                        if (!copyTree(k, new File(dst, k.getName()))) return false;
-                    }
+                if (kids == null) return false;
+                if (!dst.isDirectory() && !dst.mkdirs()) return false;
+                for (File k : kids) {
+                    if (!copyTree(k, new File(dst, k.getName()))) return false;
                 }
                 return true;
             }
@@ -490,13 +693,6 @@ public final class RecycleBin {
     }
 
     private static boolean deleteTree(File f) {
-        if (f == null || !f.exists()) return true;
-        File[] kids = f.isDirectory() ? f.listFiles() : null;
-        if (kids != null) {
-            for (File k : kids) {
-                if (!deleteTree(k)) return false;
-            }
-        }
-        return f.delete();
+        return FileUtils.deleteTreeParallel(f, null);
     }
 }

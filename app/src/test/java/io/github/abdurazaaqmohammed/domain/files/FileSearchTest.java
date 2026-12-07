@@ -12,6 +12,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -338,5 +339,94 @@ public class FileSearchTest {
         try (java.io.InputStream in = ZipCompat.openEntry(zip, results.get(0).getFullPath())) {
             assertEquals('a', in.read());
         }
+    }
+
+    /** Multi-chunk plain XML inside an archive must read without InputStream.readAllBytes(). */
+    @Test
+    public void searchInArchiveXmlReadsMultiChunkPlainXml() throws Exception {
+        File zip = folder.newFile("plain-large-xml.apk");
+        StringBuilder xml = new StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
+        for (int i = 0; i < 200; i++) {
+            xml.append("<!-- padding comment block to exceed 8192 bytes buffer chunk -->\n");
+        }
+        xml.append("<resources><string name=\"gen\">Generate dictionary</string></resources>\n");
+        byte[] content = xml.toString().getBytes(StandardCharsets.UTF_8);
+        assertTrue(content.length > 8192);
+
+        writeZip(zip, Arrays.asList(
+                file("res/values/strings.xml", StandardCharsets.UTF_8, content)));
+
+        List<ContentHit> hits = FileSearch.searchInXmlFiles(zip, "Generate dictionary", true, false, false, null);
+        assertEquals(1, hits.size());
+        assertTrue(hits.get(0).snippet().contains("Generate dictionary"));
+    }
+
+    /** If a binary-AXML-prefixed entry fails decode, fallback keeps the full entry bytes. */
+    @Test
+    public void searchInArchiveXmlFallsBackToFullBytesWhenBinaryMagicFailsDecode() throws Exception {
+        File zip = folder.newFile("bad-axml-fallback.apk");
+        byte[] body = "\n<tag>fallback-xml-hit</tag>\n".getBytes(StandardCharsets.UTF_8);
+        byte[] content = new byte[4 + body.length];
+        content[0] = 0x03;
+        content[1] = 0x00;
+        content[2] = 0x08;
+        content[3] = 0x00;
+        System.arraycopy(body, 0, content, 4, body.length);
+
+        writeZip(zip, Arrays.asList(
+                file("bad.xml", StandardCharsets.UTF_8, content)));
+
+        List<ContentHit> hits = FileSearch.searchInXmlFiles(zip, "fallback-xml-hit", false, false, false, null);
+        assertEquals(1, hits.size());
+        assertTrue(hits.get(0).snippet().contains("fallback-xml-hit"));
+    }
+
+    /** Guard: bounded stream reader caps reads at maxBytes and returns full stream below limit. */
+    @Test
+    public void readBoundedBytesCapsAtLimit() throws Exception {
+        byte[] data = payload(20000);
+        byte[] capped = FileSearch.readBoundedBytes(new ByteArrayInputStream(data), 10000);
+        assertEquals(10000, capped.length);
+        assertTrue(Arrays.equals(Arrays.copyOf(data, 10000), capped));
+
+        byte[] full = FileSearch.readBoundedBytes(new ByteArrayInputStream(data), 25000);
+        assertEquals(20000, full.length);
+        assertTrue(Arrays.equals(data, full));
+    }
+
+    /** Cancelling via Progress aborts archive XML scanning immediately after the cancelled file. */
+    @Test
+    public void searchInXmlFilesHonorsProgressCancellation() throws Exception {
+        File zip = folder.newFile("cancel-xml.apk");
+        byte[] a = "<resources><string name=\"a\">target</string></resources>\n".getBytes(StandardCharsets.UTF_8);
+        byte[] b = "<resources><string name=\"b\">target</string></resources>\n".getBytes(StandardCharsets.UTF_8);
+        byte[] c = "<resources><string name=\"c\">target</string></resources>\n".getBytes(StandardCharsets.UTF_8);
+        writeZip(zip, Arrays.asList(
+                file("res/values/a.xml", StandardCharsets.UTF_8, a),
+                file("res/values/b.xml", StandardCharsets.UTF_8, b),
+                file("res/values/c.xml", StandardCharsets.UTF_8, c)));
+
+        final int[] count = {0};
+        final int[] knownTotal = {0};
+        List<ContentHit> hits = FileSearch.searchInXmlFiles(zip, "target", true, false, false,
+                new FileSearch.Progress() {
+                    @Override
+                    public void onTotalKnown(int totalFiles) {
+                        knownTotal[0] = totalFiles;
+                    }
+
+                    @Override
+                    public void onProgress(int scannedFiles) {
+                        count[0] = scannedFiles;
+                    }
+
+                    @Override
+                    public boolean isCancelled() {
+                        return count[0] >= 1;
+                    }
+                });
+        assertEquals(3, knownTotal[0]);
+        assertEquals(1, count[0]);
+        assertEquals(1, hits.size());
     }
 }

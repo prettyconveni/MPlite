@@ -6,6 +6,9 @@ import io.github.abdurazaaqmohammed.feature.apk.InstallerConfig;
 import io.github.abdurazaaqmohammed.util.misc.SettingsBackupHelper;
 import io.github.abdurazaaqmohammed.ui.main.SignatureKeyDialog;
 import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
+import io.github.abdurazaaqmohammed.data.prefs.BottomBarItems;
+import io.github.abdurazaaqmohammed.data.prefs.BottomBarOverflowMode;
+import io.github.abdurazaaqmohammed.feature.files.BottomBarButtonCatalog.BarScope;
 import io.github.abdurazaaqmohammed.util.misc.UpdateUtil;
 
 
@@ -35,6 +38,7 @@ import android.widget.EditText;
 import android.widget.Filter;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RadioGroup;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -85,13 +89,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
-
-import com.rosan.dhizuku.api.Dhizuku;
-import com.rosan.dhizuku.api.DhizukuRequestPermissionListener;
 
 import net.lingala.zip4j.model.enums.CompressionLevel;
 
@@ -117,6 +120,7 @@ public class SettingsController {
     private final MainActivity host;
     private final ExternalSettingLauncher externalSettingLauncher;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private Runnable refreshBottomBarsUi;
 
     public SettingsController(MainActivity activity) {
         this(activity, activity, activity::launchExternalSetting);
@@ -199,9 +203,33 @@ public class SettingsController {
     }
 
     public void attach(ViewFinder settingsDialog) {
-        SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(activity);
-        setupHaptics(settingsDialog, settings);
+        for (int i = 0; i < 5; i++) {
+            attachPage(i, settingsDialog);
+        }
+    }
 
+    public void attachPage(int pageIndex, ViewFinder pageRoot) {
+        if (pageRoot == null) return;
+        SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(activity);
+        switch (pageIndex) {
+            case 0 -> bindFilesPage(pageRoot, settings);
+            case 1 -> bindRootPage(pageRoot, settings);
+            case 2 -> bindGeneralPage(pageRoot, settings);
+            case 3 -> bindBehaviorPage(pageRoot, settings);
+            case 4 -> bindOtherPage(pageRoot, settings);
+        }
+    }
+
+    private void bindFilesPage(ViewFinder root, SharedPreferences settings) {
+        setupFolderSettings(root, settings);
+        setupFileOpsSettings(root, settings);
+    }
+
+    private void bindRootPage(ViewFinder root, SharedPreferences settings) {
+        setupAccessSettings(root, settings);
+    }
+
+    private void bindGeneralPage(ViewFinder settingsDialog, SharedPreferences settings) {
         // Accent color (follow material color / presets / custom picker).
         View accentRow = settingsDialog.findViewById(R.id.accentColorRow);
         TextView accentValue = settingsDialog.findViewById(R.id.accentColorValue);
@@ -320,6 +348,15 @@ public class SettingsController {
             }
         });
 
+        setupAppearanceSettings(settingsDialog, settings);
+        setupPaneHighlightSettings(settingsDialog, settings);
+        setupFontSettings(settingsDialog, settings);
+        setupLanguageSettings(settingsDialog);
+    }
+
+    private void bindBehaviorPage(ViewFinder settingsDialog, SharedPreferences settings) {
+        setupHaptics(settingsDialog, settings);
+
         CompoundButton logSwitch = settingsDialog.findViewById(R.id.logToggle);
         logSwitch.setChecked(isLogEnabled());
         logSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> setLogEnabled(isChecked));
@@ -328,10 +365,6 @@ public class SettingsController {
         playerModeSwitch.setChecked(settings.getBoolean("player_open_activity", false));
         playerModeSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> settings.edit().putBoolean("player_open_activity", isChecked).apply());
 
-        CompoundButton fixMimeTypeToggle = settingsDialog.findViewById(R.id.fixMimeTypeToggle);
-        fixMimeTypeToggle.setChecked(settings.getBoolean("fix_mime_type", false));
-        fixMimeTypeToggle.setOnCheckedChangeListener((buttonView, isChecked) -> settings.edit().putBoolean("fix_mime_type", isChecked).apply());
-
         CompoundButton backNavigatesFoldersToggle = settingsDialog.findViewById(R.id.backNavigatesFoldersToggle);
         backNavigatesFoldersToggle.setChecked(settings.getBoolean("back_navigates_folders", true));
         backNavigatesFoldersToggle.setOnCheckedChangeListener((buttonView, isChecked) ->
@@ -339,8 +372,10 @@ public class SettingsController {
 
         CompoundButton compressPathToggle = settingsDialog.findViewById(R.id.compressPathToggle);
         compressPathToggle.setChecked(settings.getBoolean("compress_path_display", false));
-        compressPathToggle.setOnCheckedChangeListener((buttonView, isChecked) ->
-                settings.edit().putBoolean("compress_path_display", isChecked).apply());
+        compressPathToggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            settings.edit().putBoolean("compress_path_display", isChecked).apply();
+            if (activity instanceof MainActivity main) main.refreshFolderPathDisplay();
+        });
 
         CompoundButton askBookmarkTabToggle = settingsDialog.findViewById(R.id.askBookmarkTabToggle);
         askBookmarkTabToggle.setChecked(settings.getBoolean("ask_bookmark_tab", false));
@@ -374,22 +409,13 @@ public class SettingsController {
                     settings.edit().putBoolean(UiPrefs.SHOW_RESTORE_DIALOG_KEY, isChecked).apply());
         }
 
-        CompoundButton showEditorTasksInRecentsToggle = settingsDialog.findViewById(R.id.showEditorTasksInRecentsToggle);
-        if (showEditorTasksInRecentsToggle != null) {
-            showEditorTasksInRecentsToggle.setChecked(
-                    settings.getBoolean(io.github.abdurazaaqmohammed.util.misc.EditorTasks.PREF_SHOW_EDITOR_TASKS_IN_RECENTS, false));
-            showEditorTasksInRecentsToggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                settings.edit().putBoolean(
-                        io.github.abdurazaaqmohammed.util.misc.EditorTasks.PREF_SHOW_EDITOR_TASKS_IN_RECENTS, isChecked).apply();
-                io.github.abdurazaaqmohammed.util.misc.EditorTasks.updateRecentsVisibility(activity, isChecked);
-            });
-        }
-
         EditText searchHistoryLimitEt = settingsDialog.findViewById(R.id.searchHistoryLimitEt);
         if (searchHistoryLimitEt != null) {
             int limit = settings.getInt("search_history_limit", 50);
             searchHistoryLimitEt.setText(String.valueOf(limit));
         }
+
+        setupInstallInfoSetting(settingsDialog);
 
         CheckBox autosign = settingsDialog.findViewById(R.id.autosign);
         autosign.setChecked(settings.getBoolean("autosign", true));
@@ -398,14 +424,9 @@ public class SettingsController {
         // "Sign Settings" dialog button; every change persists immediately.
         View signingCard = settingsDialog.findViewById(R.id.sectionSigningCard);
         if (signingCard != null) SignatureKeyDialog.bindLive(activity, signingCard);
-        setupAppearanceSettings(settingsDialog, settings);
-        setupPaneHighlightSettings(settingsDialog, settings);
-        setupFontSettings(settingsDialog, settings);
-        setupLanguageSettings(settingsDialog);
-        setupFolderSettings(settingsDialog, settings);
-        setupFileOpsSettings(settingsDialog, settings);
-        setupAccessSettings(settingsDialog, settings);
+    }
 
+    private void bindOtherPage(ViewFinder settingsDialog, SharedPreferences settings) {
         View checkUpdateNow = settingsDialog.findViewById(R.id.checkUpdateNow);
         CompoundButton updateSwitch = settingsDialog.findViewById(R.id.checkUpdatesToggle);
         boolean checkForUpdates = isCheckForUpdates();
@@ -422,10 +443,225 @@ public class SettingsController {
         View btnImport = settingsDialog.findViewById(R.id.btn_import_settings);
         if (btnImport != null) btnImport.setOnClickListener(v -> performImportSettings());
 
+        setupBottomAndSelectionBarSettings(settingsDialog);
         setupClearCache(settingsDialog);
 
         settingsDialog.findViewById(R.id.about).setOnClickListener(v -> new UIHelper(activity).showAboutDialog());
         setupPluginSettings(settingsDialog, settings);
+    }
+
+    private void setupBottomAndSelectionBarSettings(ViewFinder root) {
+        Runnable onHostRefresh = () -> {
+            if (host != null) host.refreshBottomBar();
+        };
+
+        Runnable refreshNormal = bindConfigurableBarCard(
+                root,
+                BarScope.NORMAL,
+                R.id.bottomBarButtonsContainer,
+                R.id.btnAddBottomBarButton,
+                R.id.btnResetBottomBarButtons,
+                R.string.bottom_bar_reset_confirm,
+                onHostRefresh
+        );
+
+        Runnable refreshSelection = bindConfigurableBarCard(
+                root,
+                BarScope.SELECTION,
+                R.id.selectionBarButtonsContainer,
+                R.id.btnAddSelectionBarButton,
+                R.id.btnResetSelectionBarButtons,
+                R.string.selection_bar_reset_confirm,
+                onHostRefresh
+        );
+
+        Runnable refreshOverflow = setupOverflowModeSettings(root, onHostRefresh);
+
+        refreshBottomBarsUi = () -> {
+            if (refreshNormal != null) refreshNormal.run();
+            if (refreshSelection != null) refreshSelection.run();
+            if (refreshOverflow != null) refreshOverflow.run();
+            onHostRefresh.run();
+        };
+
+        if (BottomBarShortcutCatalog.peekCachedActions() == null) {
+            final Context appCtx = activity.getApplicationContext();
+            AppExecutors.io().execute(() -> {
+                BottomBarShortcutCatalog.getActionsCached(appCtx);
+                AppExecutors.runOnUiIfAlive(activity, () -> {
+                    if (refreshNormal != null) refreshNormal.run();
+                });
+            });
+        }
+    }
+
+    private Runnable bindConfigurableBarCard(ViewFinder root, BarScope scope,
+                                             int containerId, int addBtnId, int resetBtnId,
+                                             int resetConfirmRes, Runnable onHostRefresh) {
+        LinearLayout container = root.findViewById(containerId);
+        MaterialButton addButton = root.findViewById(addBtnId);
+        MaterialButton resetButton = root.findViewById(resetBtnId);
+        if (container == null) return null;
+
+        LayoutInflater inflater = LayoutInflater.from(activity);
+        Runnable[] refresh = new Runnable[1];
+        Runnable applyChange = () -> {
+            if (refresh[0] != null) refresh[0].run();
+            if (onHostRefresh != null) onHostRefresh.run();
+        };
+
+        refresh[0] = () -> {
+            List<BottomBarItems.Item> items = BottomBarButtonCatalog.load(activity, scope);
+            container.removeAllViews();
+            for (int i = 0; i < items.size(); i++) {
+                final BottomBarItems.Item item = items.get(i);
+                final int index = i;
+                View row = inflater.inflate(R.layout.item_bottom_bar_button_row, container, false);
+                ImageView icon = row.findViewById(R.id.bottomBarButtonIcon);
+                TextView title = row.findViewById(R.id.bottomBarButtonTitle);
+                TextView summary = row.findViewById(R.id.bottomBarButtonSummary);
+                View up = row.findViewById(R.id.bottomBarButtonUp);
+                View down = row.findViewById(R.id.bottomBarButtonDown);
+                View remove = row.findViewById(R.id.bottomBarButtonRemove);
+
+                icon.setImageResource(BottomBarButtonCatalog.iconForItem(activity, item));
+                title.setText(BottomBarButtonCatalog.titleForItem(activity, item));
+                summary.setText(BottomBarButtonCatalog.summaryForItem(activity, scope, item));
+
+                setRowControlActive(up, index > 0);
+                setRowControlActive(down, index < items.size() - 1);
+                setRowControlActive(remove, items.size() > 1);
+
+                row.setOnClickListener(v -> {
+                    Set<String> unavailable = new HashSet<>();
+                    for (BottomBarItems.Item other : items) {
+                        if (!other.equals(item)) unavailable.add(other.rawValue());
+                    }
+                    BottomBarButtonPickerDialog.showEdit(
+                            activity,
+                            scope,
+                            item,
+                            unavailable,
+                            picked -> {
+                                List<BottomBarItems.Item> updated = new ArrayList<>(items);
+                                updated.set(index, picked);
+                                BottomBarButtonCatalog.save(activity, scope, updated);
+                                applyChange.run();
+                            },
+                            applyChange
+                    );
+                });
+                up.setOnClickListener(v -> {
+                    if (index > 0) moveBarButton(scope, items, index, -1, applyChange);
+                });
+                down.setOnClickListener(v -> {
+                    if (index < items.size() - 1) moveBarButton(scope, items, index, 1, applyChange);
+                });
+                remove.setOnClickListener(v -> {
+                    if (items.size() <= 1) {
+                        Extensions.showMessage(activity, R.string.bottom_bar_min_buttons);
+                        return;
+                    }
+                    List<BottomBarItems.Item> updated = new ArrayList<>(items);
+                    updated.remove(index);
+                    BottomBarButtonCatalog.save(activity, scope, updated);
+                    applyChange.run();
+                });
+                container.addView(row);
+            }
+            if (addButton != null) {
+                addButton.setEnabled(items.size() < BottomBarItems.MAX_BUTTONS);
+            }
+            if (resetButton != null) {
+                boolean hasCustomShortcuts = scope == BarScope.NORMAL
+                        ? BottomBarShortcutCatalog.hasAnyCustom(activity)
+                        : BottomBarShortcutCatalog.hasAnyCustomSelection(activity);
+                resetButton.setEnabled(!BottomBarButtonCatalog.isDefault(scope, items) || hasCustomShortcuts);
+            }
+        };
+
+        if (addButton != null) {
+            addButton.setOnClickListener(v -> {
+                List<BottomBarItems.Item> items = BottomBarButtonCatalog.load(activity, scope);
+                if (items.size() >= BottomBarItems.MAX_BUTTONS) {
+                    Extensions.showMessage(activity, R.string.bottom_bar_max_reached);
+                    return;
+                }
+                Set<String> unavailable = new HashSet<>();
+                for (BottomBarItems.Item item : items) unavailable.add(item.rawValue());
+                BottomBarButtonPickerDialog.showAdd(activity, scope, unavailable, picked -> {
+                    List<BottomBarItems.Item> updated = new ArrayList<>(items);
+                    updated.add(picked);
+                    BottomBarButtonCatalog.save(activity, scope, updated);
+                    applyChange.run();
+                });
+            });
+        }
+
+        if (resetButton != null) {
+            resetButton.setOnClickListener(v -> new MaterialAlertDialogBuilder(activity)
+                    .setTitle(R.string.bottom_bar_reset)
+                    .setMessage(resetConfirmRes)
+                    .setPositiveButton(R.string.reset, (dialog, which) -> {
+                        BottomBarButtonCatalog.reset(activity, scope);
+                        applyChange.run();
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show());
+        }
+
+        refresh[0].run();
+        return refresh[0];
+    }
+
+    private Runnable setupOverflowModeSettings(ViewFinder root, Runnable onHostRefresh) {
+        RadioGroup group = root.findViewById(R.id.bottomBarOverflowGroup);
+        if (group == null) return null;
+
+        final boolean[] programmatic = {false};
+        Runnable syncSelection = () -> {
+            programmatic[0] = true;
+            BottomBarOverflowMode mode = BottomBarButtonCatalog.loadOverflowMode(activity);
+            int targetId = switch (mode) {
+                case TWO_ROWS -> R.id.overflowModeTwoRows;
+                case SHRINK -> R.id.overflowModeShrink;
+                default -> R.id.overflowModeScroll;
+            };
+            if (group.getCheckedRadioButtonId() != targetId) {
+                group.check(targetId);
+            }
+            programmatic[0] = false;
+        };
+
+        syncSelection.run();
+        group.setOnCheckedChangeListener((g, checkedId) -> {
+            if (programmatic[0]) return;
+            BottomBarOverflowMode mode = BottomBarOverflowMode.SCROLL;
+            if (checkedId == R.id.overflowModeTwoRows) mode = BottomBarOverflowMode.TWO_ROWS;
+            else if (checkedId == R.id.overflowModeShrink) mode = BottomBarOverflowMode.SHRINK;
+            BottomBarButtonCatalog.saveOverflowMode(activity, mode);
+            if (onHostRefresh != null) onHostRefresh.run();
+        });
+        return syncSelection;
+    }
+
+    private void moveBarButton(BarScope scope, List<BottomBarItems.Item> items, int index, int delta,
+                               Runnable applyChange) {
+        int target = index + delta;
+        if (target < 0 || target >= items.size()) return;
+        List<BottomBarItems.Item> updated = new ArrayList<>(items);
+        BottomBarItems.Item moved = updated.get(index);
+        updated.set(index, updated.get(target));
+        updated.set(target, moved);
+        BottomBarButtonCatalog.save(activity, scope, updated);
+        if (applyChange != null) applyChange.run();
+    }
+
+    private static void setRowControlActive(View view, boolean active) {
+        if (view == null) return;
+        // Keep the control clickable so a tap at a boundary never falls through
+        // to the row's "replace action" handler; listeners guard the bounds.
+        view.setAlpha(active ? 1f : 0.38f);
     }
 
     public void persist(ViewFinder root) {
@@ -462,17 +698,35 @@ public class SettingsController {
     private void setupPluginSettings(ViewFinder root, SharedPreferences settings) {
         List<SettingToggle> toggles = ExtensionRegistry.settingToggles();
         List<SettingAction> actions = ExtensionRegistry.settingActions();
-        List<ExternalActions.Entry> external = new ArrayList<>();
-        try {
-            external = ExternalActions.settingEntries(activity);
-        } catch (Exception ignored) {
-        }
+        renderPluginSettingsCard(root, settings, toggles, actions, new ArrayList<>());
+        final Context appCtx = activity.getApplicationContext();
+        AppExecutors.io().execute(() -> {
+            List<ExternalActions.Entry> external = new ArrayList<>();
+            try {
+                external = ExternalActions.settingEntries(appCtx);
+                for (ExternalActions.Entry e : external) {
+                    if (e != null) ExternalActions.migrateSetting(appCtx, e, settings);
+                }
+            } catch (Exception ignored) {
+            }
+            if (external.isEmpty()) return;
+            final List<ExternalActions.Entry> loaded = external;
+            AppExecutors.runOnUiIfAlive(activity, () ->
+                    renderPluginSettingsCard(root, settings, toggles, actions, loaded));
+        });
+    }
+
+    private void renderPluginSettingsCard(ViewFinder root, SharedPreferences settings,
+                                          List<SettingToggle> toggles,
+                                          List<SettingAction> actions,
+                                          List<ExternalActions.Entry> external) {
         if ((toggles == null || toggles.isEmpty())
                 && (actions == null || actions.isEmpty())
                 && (external == null || external.isEmpty())) return;
         View rootView = root.findViewById(R.id.settingsRoot);
-        ViewGroup container = rootView instanceof ViewGroup
-                ? (ViewGroup) rootView : new LinearLayout(activity);
+        if (!(rootView instanceof ViewGroup container)) return;
+        View existingCard = root.findViewById(R.id.sectionPluginsCard);
+        if (existingCard != null) container.removeView(existingCard);
         float density = activity.getResources().getDisplayMetrics().density;
         int pad = (int) (16 * density);
 
@@ -549,10 +803,12 @@ public class SettingsController {
                     summary.setLayoutParams(sp);
                     box.addView(summary);
                 }
-                MaterialButton btn = new MaterialButton(activity);
-                btn.setText(action.buttonText() == null || action.buttonText().isEmpty()
-                        ? (action.title() == null ? action.id() : action.title())
-                        : action.buttonText());
+                MaterialButton btn = io.github.abdurazaaqmohammed.ui.common.util.UiButtons.create(
+                        activity,
+                        action.buttonText() == null || action.buttonText().isEmpty()
+                                ? (action.title() == null ? action.id() : action.title())
+                                : action.buttonText(),
+                        io.github.abdurazaaqmohammed.ui.common.util.UiButtons.Variant.TONAL);
                 LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 bp.topMargin = (int) (4 * density);
@@ -571,7 +827,6 @@ public class SettingsController {
         try {
             for (ExternalActions.Entry e : external) {
                 if (e == null) continue;
-                ExternalActions.migrateSetting(activity, e, settings);
                 final String key = ExternalActions.settingKey(e);
                 final boolean isAction = ExternalActions.settingIsAction(e);
                 String tl = TextUtils.isEmpty(e.title) ? e.id : e.title;
@@ -597,8 +852,10 @@ public class SettingsController {
                     row.addView(sw);
                     box.addView(row);
                 }
-                MaterialButton setup = new MaterialButton(activity);
-                setup.setText(isAction ? tl : activity.getString(R.string.setup));
+                MaterialButton setup = io.github.abdurazaaqmohammed.ui.common.util.UiButtons.create(
+                        activity,
+                        isAction ? tl : activity.getString(R.string.setup),
+                        io.github.abdurazaaqmohammed.ui.common.util.UiButtons.Variant.OUTLINED);
                 LinearLayout.LayoutParams setupParams = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 setupParams.topMargin = (int) (4 * density);
@@ -657,18 +914,33 @@ public class SettingsController {
                 "日本語", "한국어", "हिन्दी"};
         languageTv.setAdapter(dropdownAdapter(langLabels));
         String current = AppCompatDelegate.getApplicationLocales().toLanguageTags();
-        int selected = 0;
-        for (int i = 0; i < langTags.length; i++) {
-            if (langTags[i].equals(current)) {
-                selected = i;
-                break;
-            }
-        }
+        int selected = matchLocaleTagIndex(langTags, current);
         languageTv.setText(langLabels[selected], false);
         languageTv.setOnItemClickListener((p, v, pos, id) ->
                 AppCompatDelegate.setApplicationLocales(langTags[pos].isEmpty()
                         ? LocaleListCompat.getEmptyLocaleList()
                         : LocaleListCompat.forLanguageTags(langTags[pos])));
+    }
+
+    private static int matchLocaleTagIndex(String[] langTags, String current) {
+        if (current == null || current.trim().isEmpty()) return 0;
+        String first = current.split(",", -1)[0].trim().replace('_', '-');
+        if (first.isEmpty()) return 0;
+        String lower = first.toLowerCase(java.util.Locale.US);
+        if (lower.startsWith("zh-hans") || "zh-cn".equals(lower) || "zh-sg".equals(lower)) {
+            first = "zh-CN";
+        } else if ("in".equals(lower) || lower.startsWith("in-")) {
+            first = "id";
+        }
+        for (int i = 1; i < langTags.length; i++) {
+            if (langTags[i].equalsIgnoreCase(first)) return i;
+        }
+        String primary = first.split("-", -1)[0];
+        if ("in".equalsIgnoreCase(primary)) primary = "id";
+        for (int i = 1; i < langTags.length; i++) {
+            if (langTags[i].equalsIgnoreCase(primary)) return i;
+        }
+        return 0;
     }
 
     /**
@@ -830,6 +1102,7 @@ public class SettingsController {
         ArrayAdapter<String> dateAdapter = dropdownAdapter(UiPrefs.DATE_PRESETS);
         dateTv.setAdapter(dateAdapter);
         dateTv.setText(UiPrefs.getDatePattern(activity), false);
+        dateTv.setOnItemClickListener((p, v, pos, id) -> saveDateFormat(root));
         dateTv.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {
@@ -877,29 +1150,55 @@ public class SettingsController {
         });
     }
 
-    private final Map<String, Typeface> fontPreviewCache = new HashMap<>();
-
     private void setupFontSettings(ViewFinder root, SharedPreferences settings) {
         AutoCompleteTextView fontTv = root.findViewById(R.id.fontTv);
-        List<File> systemFonts = AppFont.systemFonts();
         List<String> values = new ArrayList<>();
         List<String> labels = new ArrayList<>();
+        final String defaultLabel = activity.getString(R.string.font_default_label);
         values.add("");
-        labels.add(activity.getString(R.string.font_default_label));
-        for (File font : systemFonts) {
-            values.add(font.getAbsolutePath());
-            labels.add(AppFont.displayName(font));
+        labels.add(defaultLabel);
+
+        List<File> cachedFonts = AppFont.peekSystemFontsCached();
+        if (cachedFonts != null) {
+            for (File font : cachedFonts) {
+                values.add(font.getAbsolutePath());
+                labels.add(AppFont.displayName(font));
+            }
         }
 
-        // Each entry previews in its own font. Like every dropdown here, the
-        // adapter must not filter: see dropdownAdapter().
+        // Each entry previews in its own font (loaded asynchronously on cache miss).
+        // Like every dropdown here, the adapter must not filter: see dropdownAdapter().
         final List<String> fontLabels = new ArrayList<>(labels);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(activity,
-                android.R.layout.simple_dropdown_item_1line, labels) {
+                android.R.layout.simple_dropdown_item_1line, new ArrayList<>(labels)) {
             @Override
             public View getView(int position, View convertView, ViewGroup parent) {
                 View v = super.getView(position, convertView, parent);
-                ((TextView) v).setTypeface(previewTypeface(values.get(position)));
+                TextView tv = (TextView) v;
+                String path = position >= 0 && position < values.size() ? values.get(position) : "";
+                if (path == null || path.isEmpty()) {
+                    tv.setTag(null);
+                    tv.setTypeface(null);
+                } else {
+                    Typeface cached = AppFont.peekPreviewTypeface(path);
+                    if (cached != null) {
+                        tv.setTag(null);
+                        tv.setTypeface(cached);
+                    } else {
+                        tv.setTag(path);
+                        tv.setTypeface(null);
+                        AppExecutors.io().execute(() -> {
+                            Typeface loaded = AppFont.previewTypefaceCached(path);
+                            if (loaded != null) {
+                                AppExecutors.runOnUiIfAlive(activity, () -> {
+                                    if (path.equals(tv.getTag())) {
+                                        tv.setTypeface(loaded);
+                                    }
+                                });
+                            }
+                        });
+                    }
+                }
                 return v;
             }
 
@@ -909,8 +1208,10 @@ public class SettingsController {
                     @Override
                     protected FilterResults performFiltering(CharSequence constraint) {
                         FilterResults r = new FilterResults();
-                        r.values = new ArrayList<>(fontLabels);
-                        r.count = fontLabels.size();
+                        synchronized (fontLabels) {
+                            r.values = new ArrayList<>(fontLabels);
+                            r.count = fontLabels.size();
+                        }
                         return r;
                     }
 
@@ -934,26 +1235,43 @@ public class SettingsController {
         else fontTv.setText(labels.get(0), false);
 
         fontTv.setOnItemClickListener((p, v, pos, id) -> {
+            if (pos < 0 || pos >= values.size()) return;
             settings.edit().putString(AppFont.PREF_KEY, values.get(pos)).apply();
             AppFont.invalidate();
             activity.recreate();
         });
 
         root.findViewById(R.id.pickFontBtn).setOnClickListener(v -> pickCustomFont(settings));
-    }
 
-    private Typeface previewTypeface(String path) {
-        if (path == null || path.isEmpty()) return null;
-        Typeface tf = fontPreviewCache.get(path);
-        if (tf == null) {
-            try {
-                tf = Typeface.createFromFile(path);
-            } catch (Exception e) {
-                tf = null;
-            }
-            fontPreviewCache.put(path, tf);
+        if (cachedFonts == null) {
+            AppExecutors.io().execute(() -> {
+                List<File> systemFonts = AppFont.systemFonts();
+                List<String> freshValues = new ArrayList<>();
+                List<String> freshLabels = new ArrayList<>();
+                freshValues.add("");
+                freshLabels.add(defaultLabel);
+                for (File font : systemFonts) {
+                    freshValues.add(font.getAbsolutePath());
+                    freshLabels.add(AppFont.displayName(font));
+                }
+                AppExecutors.runOnUiIfAlive(activity, () -> {
+                    values.clear();
+                    values.addAll(freshValues);
+                    labels.clear();
+                    labels.addAll(freshLabels);
+                    synchronized (fontLabels) {
+                        fontLabels.clear();
+                        fontLabels.addAll(freshLabels);
+                    }
+                    adapter.clear();
+                    adapter.addAll(freshLabels);
+                    adapter.notifyDataSetChanged();
+                    String cur = settings.getString(AppFont.PREF_KEY, "");
+                    int idx = values.indexOf(cur);
+                    if (idx >= 0) fontTv.setText(labels.get(idx), false);
+                });
+            });
         }
-        return tf;
     }
 
     private void pickCustomFont(SharedPreferences settings) {
@@ -962,6 +1280,7 @@ public class SettingsController {
         props.selection_type = FilePickerDialog.FILE_SELECT;
         props.root = Environment.getExternalStorageDirectory();
         props.extensions = new String[]{"ttf", "otf"};
+        props.preferenceKey = "settings_custom_font";
         FilePickerDialog picker = new FilePickerDialog(activity, props);
         picker.setTitle(activity.getString(R.string.app_font));
         picker.setDialogSelectionListener(files -> {
@@ -988,6 +1307,7 @@ public class SettingsController {
     private void saveDateFormat(ViewFinder root) {
         try {
             AutoCompleteTextView dateTv = root.findViewById(R.id.dateFormatTv);
+            if (dateTv == null) return;
             String pattern = dateTv.getText() != null ? dateTv.getText().toString().trim() : "";
             if (pattern.isEmpty()) return;
             new SimpleDateFormat(pattern, Locale.getDefault());
@@ -1030,12 +1350,12 @@ public class SettingsController {
         homeTv1.setText(homeDirPath(1));
         homeTv2.setText(homeDirPath(2));
         root.findViewById(R.id.pickHomeBtn1).setOnClickListener(v ->
-                pickDirInto(homeTv1, chosen -> {
+                pickDirInto(homeTv1, "settings_home_1", chosen -> {
                     settings.edit().putString("home1", chosen).apply();
                     if (host != null) host.setHomeDir1(new File(chosen));
                 }));
         root.findViewById(R.id.pickHomeBtn2).setOnClickListener(v ->
-                pickDirInto(homeTv2, chosen -> {
+                pickDirInto(homeTv2, "settings_home_2", chosen -> {
                     settings.edit().putString("home2", chosen).apply();
                     if (host != null) host.setHomeDir2(new File(chosen));
                 }));
@@ -1043,15 +1363,23 @@ public class SettingsController {
         TextView appPathTv = root.findViewById(R.id.appPathTv);
         appPathTv.setText(UiPrefs.appPathDir(activity, UiPrefs.defaultAppDir()));
         root.findViewById(R.id.pickAppPathBtn).setOnClickListener(v ->
-                pickDirInto(appPathTv, chosen -> {
+                pickDirInto(appPathTv, "settings_app_path", chosen -> {
                     settings.edit().putString("app_path_dir", chosen).apply();
                 }));
 
         TextView apkExtractPathTv = root.findViewById(R.id.apkExtractPathTv);
         apkExtractPathTv.setText(UiPrefs.apkExtractDir(activity, UiPrefs.defaultApkExtractDir(activity)));
         root.findViewById(R.id.pickApkExtractPathBtn).setOnClickListener(v ->
-                pickDirInto(apkExtractPathTv, chosen -> {
+                pickDirInto(apkExtractPathTv, "settings_apk_extract", chosen -> {
                     settings.edit().putString("apk_extract_dir", chosen).apply();
+                }));
+
+        TextView logsPathTv = root.findViewById(R.id.logsPathTv);
+        logsPathTv.setText(UiPrefs.logsDir(activity, new File(
+                UiPrefs.appPathDir(activity, UiPrefs.defaultAppDir()), "logs").getPath()));
+        root.findViewById(R.id.pickLogsPathBtn).setOnClickListener(v ->
+                pickDirInto(logsPathTv, "settings_logs_dir", chosen -> {
+                    settings.edit().putString("logs_dir", chosen).apply();
                 }));
     }
 
@@ -1059,11 +1387,12 @@ public class SettingsController {
         void onPicked(String path);
     }
 
-    private void pickDirInto(TextView label, DirPicked cb) {
+    private void pickDirInto(TextView label, String preferenceKey, DirPicked cb) {
         FilePickerDialog.Properties props = new FilePickerDialog.Properties();
         props.selection_mode = FilePickerDialog.SINGLE_MODE;
         props.selection_type = FilePickerDialog.DIR_SELECT;
         props.root = Environment.getExternalStorageDirectory();
+        props.preferenceKey = preferenceKey;
         FilePickerDialog picker = new FilePickerDialog(activity, props);
         picker.setTitle(activity.getString(R.string.pick_folder));
         picker.setDialogSelectionListener(files -> {
@@ -1115,7 +1444,7 @@ public class SettingsController {
         TextView recycleBinPathTv = root.findViewById(R.id.recycleBinPathTv);
         recycleBinPathTv.setText(RecycleBin.binDir(activity).getPath());
         root.findViewById(R.id.pickRecycleBinBtn).setOnClickListener(v ->
-                pickDirInto(recycleBinPathTv, chosen -> {
+                pickDirInto(recycleBinPathTv, "settings_recycle_bin", chosen -> {
                     RecycleBin.setBinDir(activity, chosen);
                     recycleBinPathTv.setText(RecycleBin.binDir(activity).getPath());
                 }));
@@ -1163,14 +1492,8 @@ public class SettingsController {
         MaterialSwitch silentInstallToggle = root.findViewById(R.id.silentInstallToggle);
         MaterialSwitch shizukuSilentToggle = root.findViewById(R.id.shizukuSilentToggle);
         AutoCompleteTextView installerSourceTv = root.findViewById(R.id.installerSourceTv);
-        AutoCompleteTextView installInfoTv = root.findViewById(R.id.installInfoTv);
         View installerCustomPkgLayout = root.findViewById(R.id.installerCustomPkgLayout);
         TextInputEditText installerCustomPkgEt = root.findViewById(R.id.installerCustomPkgEt);
-        MaterialSwitch installAllowTestToggle = root.findViewById(R.id.installAllowTestToggle);
-        MaterialSwitch installAllowDowngradeToggle = root.findViewById(R.id.installAllowDowngradeToggle);
-        MaterialSwitch installGrantAllToggle = root.findViewById(R.id.installGrantAllToggle);
-        MaterialSwitch installBypassLowTargetToggle = root.findViewById(R.id.installBypassLowTargetToggle);
-        MaterialSwitch installAllUsersToggle = root.findViewById(R.id.installAllUsersToggle);
         MaterialSwitch rootFileOpsToggle = root.findViewById(R.id.rootFileOpsToggle);
         MaterialSwitch shizukuFileOpsToggle = root.findViewById(R.id.shizukuFileOpsToggle);
         MaterialSwitch rootExtractorToggle = root.findViewById(R.id.rootExtractorToggle);
@@ -1194,42 +1517,35 @@ public class SettingsController {
             workingModeTv.setText(labelShizuku, false);
         } else workingModeTv.setText(labelNonRoot, false);
 
-        Runnable refreshShizukuRow = () -> {
-            boolean running = shizukuSupported && PrivilegeManager.Shizuku.isRunning();
-            boolean granted = running && PrivilegeManager.Shizuku.hasPermission();
-            grantShizukuBtn.setVisibility(
-                    WorkingModePrefs.get(activity) == WorkingModePrefs.WorkingMode.SHIZUKU
-                            && running && !granted ? View.VISIBLE : View.GONE);
-        };
-
-        Runnable applyModeUi = () -> {
-            WorkingModePrefs.WorkingMode mode = WorkingModePrefs.get(activity);
+        interface ModeUiRenderer {
+            void render(WorkingModePrefs.WorkingMode mode, Boolean rootAvail, Boolean shRun, Boolean shGranted);
+        }
+        ModeUiRenderer renderModeUi = (mode, rootAvail, shRun, shGranted) -> {
             boolean isRoot = mode == WorkingModePrefs.WorkingMode.ROOT;
             boolean isSh = mode == WorkingModePrefs.WorkingMode.SHIZUKU && shizukuSupported;
-            boolean rootOk = isRoot && PrivilegeManager.Root.isRootAvailable(activity);
-            boolean shizukuRunning = isSh && PrivilegeManager.Shizuku.isRunning();
-            boolean shizukuReady = shizukuRunning && PrivilegeManager.Shizuku.hasPermission();
+            boolean rootOk = isRoot && Boolean.TRUE.equals(rootAvail);
+            boolean shizukuRunning = isSh && Boolean.TRUE.equals(shRun);
+            boolean shizukuReady = shizukuRunning && Boolean.TRUE.equals(shGranted);
 
-            // Status is shown in the mode field itself; the separate status switches only
-            // duplicated what the dropdown already says.
             String status;
             if (isRoot) {
-                status = labelRoot + " - " + (rootOk
-                        ? activity.getString(R.string.elevated_status_available)
-                        : activity.getString(R.string.elevated_status_unavailable));
+                status = rootAvail == null
+                        ? labelRoot
+                        : labelRoot + " - " + (rootOk
+                            ? activity.getString(R.string.elevated_status_available)
+                            : activity.getString(R.string.elevated_status_unavailable));
             } else if (isSh) {
-                status = labelShizuku + " - " + shizukuStatus(shizukuSupported, PrivilegeManager.Shizuku.isRunning(),
-                        PrivilegeManager.Shizuku.hasPermission());
+                status = shRun == null
+                        ? labelShizuku
+                        : labelShizuku + " - " + shizukuStatus(shizukuSupported, shizukuRunning, shizukuReady);
             } else {
                 status = labelNonRoot;
             }
             workingModeTv.setText(status, false);
 
             groupRoot.setVisibility(rootOk ? View.VISIBLE : View.GONE);
-            groupShizuku.setVisibility(isSh && PrivilegeManager.Shizuku.isRunning() ? View.VISIBLE : View.GONE);
+            groupShizuku.setVisibility(isSh && shizukuRunning ? View.VISIBLE : View.GONE);
             groupShizukuOptions.setVisibility(shizukuReady ? View.VISIBLE : View.GONE);
-            // Silent installing and the install flags need root or Shizuku;
-            // hide the whole install section in non-root mode.
             groupInstall.setVisibility(rootOk || shizukuReady ? View.VISIBLE : View.GONE);
             groupFileOps.setVisibility(rootOk || shizukuReady ? View.VISIBLE : View.GONE);
 
@@ -1239,7 +1555,29 @@ public class SettingsController {
             shizukuFileOpsToggle.setEnabled(shizukuReady);
             rootExtractorToggle.setEnabled(rootOk);
             rebootMenuBtn.setVisibility(rootOk ? View.VISIBLE : View.GONE);
-            refreshShizukuRow.run();
+            grantShizukuBtn.setVisibility(isSh && shizukuRunning && !shizukuReady ? View.VISIBLE : View.GONE);
+        };
+
+        Runnable applyModeUi = () -> {
+            WorkingModePrefs.WorkingMode initialMode = WorkingModePrefs.get(activity);
+            renderModeUi.render(initialMode,
+                    initialMode == WorkingModePrefs.WorkingMode.ROOT ? PrivilegeManager.Root.peekRootAvailable(activity) : Boolean.FALSE,
+                    initialMode == WorkingModePrefs.WorkingMode.SHIZUKU ? PrivilegeManager.Shizuku.peekRunningCached() : Boolean.FALSE,
+                    initialMode == WorkingModePrefs.WorkingMode.SHIZUKU ? PrivilegeManager.Shizuku.peekPermissionCached() : Boolean.FALSE);
+            final Context appCtx = activity.getApplicationContext();
+            AppExecutors.io().execute(() -> {
+                WorkingModePrefs.WorkingMode mode = WorkingModePrefs.get(appCtx);
+                boolean isRoot = mode == WorkingModePrefs.WorkingMode.ROOT;
+                boolean isSh = mode == WorkingModePrefs.WorkingMode.SHIZUKU && shizukuSupported;
+                Boolean rootOk = isRoot ? PrivilegeManager.Root.isRootAvailable(appCtx) : Boolean.FALSE;
+                Boolean shizukuRunning = isSh ? PrivilegeManager.Shizuku.isRunning() : Boolean.FALSE;
+                Boolean shizukuReady = Boolean.TRUE.equals(shizukuRunning)
+                        ? PrivilegeManager.Shizuku.hasPermission() : Boolean.FALSE;
+                AppExecutors.runOnUiIfAlive(activity, () -> {
+                    if (WorkingModePrefs.get(activity) != mode) return;
+                    renderModeUi.render(mode, rootOk, shizukuRunning, shizukuReady);
+                });
+            });
         };
         applyModeUi.run();
 
@@ -1250,9 +1588,9 @@ public class SettingsController {
                 Extensions.showMessage(activity, "Checking root…");
                 AppExecutors.io().execute(() -> {
                     boolean ok = PrivilegeManager.Root.isRootAvailable(activity);
-                    handler.post(() -> {
+                    AppExecutors.runOnUiIfAlive(activity, () -> {
                         if (ok) {
-                            WorkingModePrefs.set(activity, WorkingModePrefs.WorkingMode.ROOT);
+                            PrivilegeManager.Root.setWorkingMode(activity, WorkingModePrefs.WorkingMode.ROOT);
                             if (!settings.contains("root_file_ops")) {
                                 settings.edit().putBoolean("root_file_ops", true).apply();
                                 rootFileOpsToggle.setChecked(true);
@@ -1268,45 +1606,40 @@ public class SettingsController {
                 return;
             }
             if (picked.equals(labelShizuku)) {
-                if (!shizukuSupported || !PrivilegeManager.Shizuku.isRunning()) {
+                if (!shizukuSupported) {
                     Extensions.showMessage(activity, R.string.shizuku_not_running);
                     workingModeTv.setText(labelNonRoot, false);
                     return;
                 }
-                WorkingModePrefs.set(activity, WorkingModePrefs.WorkingMode.SHIZUKU);
-                applyModeUi.run();
-                AppExecutors.io().execute(() -> PrivilegeManager.Shizuku.warmUp(activity));
-                if (!PrivilegeManager.Shizuku.hasPermission()) {
-                    requestShizukuPerm(applyModeUi);
-                }
+                workingModeTv.setText(labelShizuku, false);
+                final Context appCtx = activity.getApplicationContext();
+                AppExecutors.io().execute(() -> {
+                    boolean running = PrivilegeManager.Shizuku.isRunning();
+                    boolean granted = running && PrivilegeManager.Shizuku.hasPermission();
+                    if (granted) PrivilegeManager.Shizuku.warmUp(appCtx);
+                    AppExecutors.runOnUiIfAlive(activity, () -> {
+                        if (!running) {
+                            Extensions.showMessage(activity, R.string.shizuku_not_running);
+                            workingModeTv.setText(labelNonRoot, false);
+                            return;
+                        }
+                        PrivilegeManager.Root.setWorkingMode(activity, WorkingModePrefs.WorkingMode.SHIZUKU);
+                        applyModeUi.run();
+                        if (!granted) {
+                            requestShizukuPerm(applyModeUi);
+                        }
+                    });
+                });
                 return;
             }
-            WorkingModePrefs.set(activity, WorkingModePrefs.WorkingMode.NON_ROOT);
+            PrivilegeManager.Root.setWorkingMode(activity, WorkingModePrefs.WorkingMode.NON_ROOT);
             applyModeUi.run();
         });
 
         grantShizukuBtn.setOnClickListener(v -> requestShizukuPerm(applyModeUi));
 
         View groupDhizuku = root.findViewById(R.id.groupDhizuku);
-        TextView dhizukuStatusTv = root.findViewById(R.id.dhizukuStatusTv);
-        MaterialButton grantDhizukuBtn = root.findViewById(R.id.grantDhizukuBtn);
-        Runnable applyDhizukuUi = () -> {
-            boolean available;
-            boolean granted = false;
-            try {
-                available = Dhizuku.init(activity);
-                if (available) granted = Dhizuku.isPermissionGranted();
-            } catch (Throwable t) {
-                available = false;
-            }
-            groupDhizuku.setVisibility(available ? View.VISIBLE : View.GONE);
-            if (available) {
-                dhizukuStatusTv.setText(granted ? R.string.dhizuku_granted : R.string.dhizuku_pending);
-                grantDhizukuBtn.setVisibility(granted ? View.GONE : View.VISIBLE);
-            }
-        };
-        applyDhizukuUi.run();
-        grantDhizukuBtn.setOnClickListener(v -> requestDhizukuPerm(applyDhizukuUi));
+        if (groupDhizuku != null) groupDhizuku.setVisibility(View.GONE);
 
         silentInstallToggle.setChecked(settings.getBoolean("silent_install", false));
         silentInstallToggle.setOnCheckedChangeListener((v, checked) -> settings.edit().putBoolean("silent_install", checked).apply());
@@ -1362,38 +1695,6 @@ public class SettingsController {
             }
         });
 
-        String labelNever = activity.getString(R.string.install_info_never);
-        String labelWhenDiffers = activity.getString(R.string.install_info_when_differs);
-        String labelAlways = activity.getString(R.string.install_info_always);
-        List<String> installInfoLabels = new ArrayList<>();
-        installInfoLabels.add(labelWhenDiffers);
-        installInfoLabels.add(labelAlways);
-        installInfoLabels.add(labelNever);
-        if (installInfoTv != null) {
-            installInfoTv.setAdapter(dropdownAdapter(installInfoLabels));
-            String infoMode = InstallerConfig.getInstallInfoMode(activity);
-            if (InstallerConfig.INFO_MODE_ALWAYS.equals(infoMode)) installInfoTv.setText(labelAlways, false);
-            else if (InstallerConfig.INFO_MODE_NEVER.equals(infoMode)) installInfoTv.setText(labelNever, false);
-            else installInfoTv.setText(labelWhenDiffers, false);
-            installInfoTv.setOnItemClickListener((parent, view, position, id) -> {
-                String picked = installInfoLabels.get(position);
-                if (picked.equals(labelAlways)) InstallerConfig.setInstallInfoMode(activity, InstallerConfig.INFO_MODE_ALWAYS);
-                else if (picked.equals(labelNever)) InstallerConfig.setInstallInfoMode(activity, InstallerConfig.INFO_MODE_NEVER);
-                else InstallerConfig.setInstallInfoMode(activity, InstallerConfig.INFO_MODE_WHEN_SIGNATURE_DIFFERS);
-            });
-        }
-
-        installAllowTestToggle.setChecked(settings.getBoolean("install_allow_test", false));
-        installAllowTestToggle.setOnCheckedChangeListener((v, checked) -> settings.edit().putBoolean("install_allow_test", checked).apply());
-        installAllowDowngradeToggle.setChecked(settings.getBoolean("install_allow_downgrade", false));
-        installAllowDowngradeToggle.setOnCheckedChangeListener((v, checked) -> settings.edit().putBoolean("install_allow_downgrade", checked).apply());
-        installGrantAllToggle.setChecked(settings.getBoolean("install_grant_all", false));
-        installGrantAllToggle.setOnCheckedChangeListener((v, checked) -> settings.edit().putBoolean("install_grant_all", checked).apply());
-        installBypassLowTargetToggle.setChecked(settings.getBoolean("install_bypass_low_target", false));
-        installBypassLowTargetToggle.setOnCheckedChangeListener((v, checked) -> settings.edit().putBoolean("install_bypass_low_target", checked).apply());
-        installAllUsersToggle.setChecked(settings.getBoolean("install_all_users", false));
-        installAllUsersToggle.setOnCheckedChangeListener((v, checked) -> settings.edit().putBoolean("install_all_users", checked).apply());
-
         rootFileOpsToggle.setChecked(settings.getBoolean("root_file_ops", false));
         rootFileOpsToggle.setOnCheckedChangeListener((v, checked) -> settings.edit().putBoolean("root_file_ops", checked).apply());
 
@@ -1423,6 +1724,29 @@ public class SettingsController {
         rebootMenuBtn.setOnClickListener(v -> showRebootDialog());
     }
 
+    private void setupInstallInfoSetting(ViewFinder root) {
+        AutoCompleteTextView installInfoTv = root.findViewById(R.id.installInfoTv);
+        if (installInfoTv == null) return;
+        String labelNever = activity.getString(R.string.install_info_never);
+        String labelWhenDiffers = activity.getString(R.string.install_info_when_differs);
+        String labelAlways = activity.getString(R.string.install_info_always);
+        List<String> installInfoLabels = new ArrayList<>();
+        installInfoLabels.add(labelWhenDiffers);
+        installInfoLabels.add(labelAlways);
+        installInfoLabels.add(labelNever);
+        installInfoTv.setAdapter(dropdownAdapter(installInfoLabels));
+        String infoMode = InstallerConfig.getInstallInfoMode(activity);
+        if (InstallerConfig.INFO_MODE_ALWAYS.equals(infoMode)) installInfoTv.setText(labelAlways, false);
+        else if (InstallerConfig.INFO_MODE_NEVER.equals(infoMode)) installInfoTv.setText(labelNever, false);
+        else installInfoTv.setText(labelWhenDiffers, false);
+        installInfoTv.setOnItemClickListener((parent, view, position, id) -> {
+            String picked = installInfoLabels.get(position);
+            if (picked.equals(labelAlways)) InstallerConfig.setInstallInfoMode(activity, InstallerConfig.INFO_MODE_ALWAYS);
+            else if (picked.equals(labelNever)) InstallerConfig.setInstallInfoMode(activity, InstallerConfig.INFO_MODE_NEVER);
+            else InstallerConfig.setInstallInfoMode(activity, InstallerConfig.INFO_MODE_WHEN_SIGNATURE_DIFFERS);
+        });
+    }
+
     private String shizukuStatus(boolean supported, boolean running, boolean granted) {
         if (!supported) return activity.getString(R.string.shizuku_unsupported);
         if (granted) return activity.getString(R.string.shizuku_ready);
@@ -1448,27 +1772,19 @@ public class SettingsController {
     }
 
     private void requestDhizukuPerm(Runnable onResult) {
-        try {
-            Dhizuku.requestPermission(new DhizukuRequestPermissionListener() {
-                @Override
-                public void onRequestPermission(int grantResult) {
-                    handler.post(() -> {
-                        if (grantResult != PackageManager.PERMISSION_GRANTED) {
-                            Extensions.showMessage(activity, R.string.dhizuku_denied);
-                        }
-                        onResult.run();
-                    });
-                }
-            });
-        } catch (Throwable t) {
-            Extensions.showMessage(activity, R.string.dhizuku_denied);
-            onResult.run();
-        }
+        PrivilegeManager.Dhizuku.requestPermission(grantResult ->
+                handler.post(() -> {
+                    if (grantResult != PackageManager.PERMISSION_GRANTED) {
+                        Extensions.showMessage(activity, R.string.dhizuku_denied);
+                    }
+                    onResult.run();
+                }));
     }
 
     private void saveSuCommand(ViewFinder root) {
         try {
             TextInputEditText suCommandEt = root.findViewById(R.id.suCommandEt);
+            if (suCommandEt == null) return;
             String cmd = suCommandEt.getText() != null ? suCommandEt.getText().toString().trim() : "";
             if (!cmd.isEmpty() && !cmd.matches("^[A-Za-z0-9_./-]+$")) {
                 Extensions.showMessage(activity, "Invalid su command, keeping previous");
@@ -1484,12 +1800,7 @@ public class SettingsController {
     private void refreshFileLists() {
         if (host == null) return;
         try {
-            for (int id : new int[]{R.id.listViewPane1, R.id.listViewPane2}) {
-                RecyclerView pane = host.findViewById(id);
-                if (pane != null && pane.getAdapter() != null) {
-                    pane.getAdapter().notifyDataSetChanged();
-                }
-            }
+            host.refreshVisibleFileLists();
         } catch (Exception ignored) {
         }
     }
@@ -1497,7 +1808,7 @@ public class SettingsController {
     private void refreshSidebar() {
         if (host == null) return;
         try {
-            host.refreshSidebar(host.getSidebarSectionOrder());
+            host.refreshSidebarAsync(host.getSidebarSectionOrder());
         } catch (Exception ignored) {
         }
     }
@@ -1593,6 +1904,7 @@ public class SettingsController {
         props.selection_mode = FilePickerDialog.SINGLE_MODE;
         props.selection_type = FilePickerDialog.FILE_AND_DIR_SELECT;
         props.root = Environment.getExternalStorageDirectory();
+        props.preferenceKey = "settings_export_backup";
         FilePickerDialog picker = new FilePickerDialog(activity, props);
         picker.setTitle(activity.getString(R.string.export_settings));
         picker.setDialogSelectionListener(files -> {
@@ -1622,6 +1934,7 @@ public class SettingsController {
         props.selection_type = FilePickerDialog.FILE_SELECT;
         props.extensions = new String[]{"json"};
         props.root = Environment.getExternalStorageDirectory();
+        props.preferenceKey = "settings_import_backup";
         FilePickerDialog picker = new FilePickerDialog(activity, props);
         picker.setTitle(activity.getString(R.string.import_settings));
         picker.setDialogSelectionListener(files -> {
@@ -1632,6 +1945,7 @@ public class SettingsController {
                     Extensions.showMessage(activity, activity.getString(R.string.settings_imported));
                     refreshFileLists();
                     refreshSidebar();
+                    if (refreshBottomBarsUi != null) refreshBottomBarsUi.run();
                 } catch (Exception e) {
                     Extensions.showMessage(activity, activity.getString(R.string.import_settings_failed) + ": " + e.getMessage());
                 }

@@ -6,7 +6,6 @@ import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.Environment;
 import android.text.TextUtils;
 
 import androidx.preference.PreferenceManager;

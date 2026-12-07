@@ -32,6 +32,7 @@ import java.util.Map;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import io.github.abdurazaaqmohammed.data.prefs.WorkingModePrefs;
 import io.github.abdurazaaqmohammed.privilege.api.ShellProgress;
 import io.github.abdurazaaqmohammed.privilege.internal.ShizukuManager;
 import io.github.abdurazaaqmohammed.privilege.internal.PrivilegedInstaller;
@@ -223,6 +224,14 @@ public final class PrivilegeManager {
 
         public static boolean hasPermission() { return ShizukuManager.hasPermission(); }
 
+        public static Boolean peekRunningCached() { return ShizukuManager.peekRunningCached(); }
+
+        public static Boolean peekPermissionCached() { return ShizukuManager.peekPermissionCached(); }
+
+        public static boolean isRunningCached() { return ShizukuManager.isRunningCached(); }
+
+        public static boolean hasPermissionCached() { return ShizukuManager.hasPermissionCached(); }
+
         public static boolean isDeniedForever() { return ShizukuManager.isDeniedForever(); }
 
         public static boolean ready() { return ShizukuManager.ready(); }
@@ -405,9 +414,13 @@ public final class PrivilegeManager {
 
         public static boolean isRootAvailable(Context context) { return RootManager.getInstance(context).isRootAvailable(); }
 
+        public static Boolean peekRootAvailable(Context context) { return RootManager.getInstance(context).peekRootAvailable(); }
+
         public static boolean isRootAvailableCached(Context context) { return RootManager.getInstance(context).isRootAvailableCached(); }
 
         public static boolean isRootMode(Context context) { return RootManager.getInstance(context).isRootMode(); }
+
+        public static void setWorkingMode(Context context, WorkingModePrefs.WorkingMode mode) { RootManager.getInstance(context).setWorkingMode(mode); }
 
         public static boolean isShizukuMode(Context context) { return RootManager.getInstance(context).isShizukuMode(); }
 
@@ -568,6 +581,39 @@ public final class PrivilegeManager {
 
         public static Map<String, Long> sizes(Context context, List<String> paths, long timeoutMs) { return NativeRootManager.sizes(context, paths, timeoutMs); }
 
+        public record DiskSpace(long totalBytes, long freeBytes, long availBytes) {
+        }
+
+        public record FindHit(String path, boolean isDirectory, boolean isFile, boolean isLink,
+                              long size, long mtimeMs, String mode) {
+        }
+
+        public static boolean hasNativeBinary(Context context) { return NativeRootManager.hasNativeBinary(context); }
+
+        public static boolean isShizukuNativeReady(Context context) { return NativeRootManager.isShizukuNativeReady(context); }
+
+        public static Map<String, String> hashAll(Context context, String path) { return NativeRootManager.hashAll(context, path); }
+
+        public static DiskSpace statvfs(Context context, String path) {
+            io.github.abdurazaaqmohammed.privilege.internal.MpioServeClient.DiskSpace ds =
+                    NativeRootManager.statvfs(context, path);
+            return ds == null ? null : new DiskSpace(ds.totalBytes(), ds.freeBytes(), ds.availBytes());
+        }
+
+        public static boolean find(Context context, String dir, String query, int flags, String textInside,
+                                   long minSize, long maxSize, int maxResults,
+                                   java.util.function.Consumer<FindHit> onHit,
+                                   java.util.function.BooleanSupplier isCancelled) {
+            return NativeRootManager.find(context, dir, query, flags, textInside, minSize, maxSize, maxResults,
+                    entry -> {
+                        if (onHit != null) {
+                            onHit.accept(new FindHit(entry.path(), entry.isDirectory(), entry.isFile(),
+                                    entry.isLink(), entry.size(), entry.mtimeMs(), entry.mode()));
+                        }
+                    },
+                    isCancelled);
+        }
+
         public static FileUtils.Measure scan(Context context, String path) { return NativeRootManager.scan(context, path); }
 
         public static FileUtils.MeasureSet scan(Context context, List<String> paths) { return NativeRootManager.scan(context, paths); }
@@ -577,6 +623,69 @@ public final class PrivilegeManager {
         public static String diagnoseExec(Context context) { return NativeToolManager.diagnoseExec(context); }
 
         public static boolean setExecutableChecked(File f) { return NativeToolManager.setExecutableChecked(f); }
+
+    }
+
+    /** Cached IPC facade around optional Dhizuku device-owner delegation. */
+    public static final class Dhizuku {
+
+        private static volatile Boolean cachedAvailable;
+        private static volatile Boolean cachedGranted;
+
+        public static Boolean peekAvailable() {
+            return cachedAvailable;
+        }
+
+        public static Boolean peekGranted() {
+            return cachedGranted;
+        }
+
+        public static boolean isAvailable(Context context) {
+            if (context == null) return false;
+            try {
+                boolean available = com.rosan.dhizuku.api.Dhizuku.init(context);
+                cachedAvailable = available;
+                if (!available) cachedGranted = false;
+                return available;
+            } catch (Throwable t) {
+                cachedAvailable = false;
+                cachedGranted = false;
+                return false;
+            }
+        }
+
+        public static boolean isPermissionGranted(Context context) {
+            if (!isAvailable(context)) return false;
+            try {
+                boolean granted = com.rosan.dhizuku.api.Dhizuku.isPermissionGranted();
+                cachedGranted = granted;
+                return granted;
+            } catch (Throwable t) {
+                cachedGranted = false;
+                return false;
+            }
+        }
+
+        public static void invalidateCache() {
+            cachedAvailable = null;
+            cachedGranted = null;
+        }
+
+        public static void requestPermission(java.util.function.Consumer<Integer> onResult) {
+            try {
+                com.rosan.dhizuku.api.Dhizuku.requestPermission(
+                        new com.rosan.dhizuku.api.DhizukuRequestPermissionListener() {
+                            @Override
+                            public void onRequestPermission(int grantResult) {
+                                cachedGranted = grantResult == android.content.pm.PackageManager.PERMISSION_GRANTED;
+                                if (onResult != null) onResult.accept(grantResult);
+                            }
+                        });
+            } catch (Throwable t) {
+                cachedGranted = false;
+                if (onResult != null) onResult.accept(android.content.pm.PackageManager.PERMISSION_DENIED);
+            }
+        }
 
     }
 }
