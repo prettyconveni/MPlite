@@ -1,7 +1,9 @@
 package io.github.abdurazaaqmohammed.ui.viewer;
 
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
 import io.github.abdurazaaqmohammed.util.text.PackageGuards;
+import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 
 
 import android.content.ContentUris;
@@ -58,6 +60,8 @@ public final class SharedPathResolver {
 
     private static final String[] LIKELY_DIRS = {
             "Download",
+            "Download/WeiXin",
+            "Tencent/MicroMsg/Download",
             "Documents",
             "Pictures",
             "DCIM",
@@ -265,6 +269,28 @@ public final class SharedPathResolver {
             }
         }
 
+        // 6b. Fast elevated probe for well-known IM protected download dirs
+        // when the caller did not reveal sourcePackage (e.g. WeChat / QQ).
+        try {
+            String name = nameForSearch(uri, r);
+            if (name != null && !name.isEmpty() && !isCancelled(cancel)
+                    && PrivilegeManager.Files.fileOpsOn(ctx)) {
+                File ext = Environment.getExternalStorageDirectory();
+                if (ext != null) {
+                    List<String> imDirs = new ArrayList<>(2);
+                    imDirs.add(new File(ext, "Android/data/com.tencent.mm/MicroMsg/Download").getAbsolutePath());
+                    imDirs.add(new File(ext, "Android/data/com.tencent.mobileqq/Tencent/QQfile_recv").getAbsolutePath());
+                    Hit hit = searchViaElevatedFind(ctx, imDirs, name, r.size, cancel);
+                    log("step6b IM elevated find -> " + (hit == null ? null : hit.path));
+                    if (hit != null && accept(ctx, hit.path, r)) {
+                        r.potential = !hit.sizeMatched;
+                        return r;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
         // 7. Last resort: bounded walk of the likely dirs only. Same-name hits
         // here are guesses unless the size matches.
         try {
@@ -384,6 +410,15 @@ public final class SharedPathResolver {
 
     private static String resolveFileProvider(Uri uri, String sourcePackage) {
         if (uri == null) return null;
+        String path = uri.getPath();
+        if (path == null || path.isEmpty()) return null;
+        int extIdx = path.indexOf("/storage/emulated/");
+        if (extIdx >= 0) return path.substring(extIdx);
+        int sdIdx = path.indexOf("/sdcard/");
+        if (sdIdx >= 0) {
+            File ext = Environment.getExternalStorageDirectory();
+            if (ext != null) return new File(ext, path.substring(sdIdx + "/sdcard/".length())).getAbsolutePath();
+        }
         String auth = uri.getAuthority();
         if (auth == null || !auth.contains("provider")) return null;
         String pkg = sourcePackage;
@@ -392,8 +427,6 @@ public final class SharedPathResolver {
         }
         if (pkg == null || pkg.isEmpty()) return null;
 
-        String path = uri.getPath();
-        if (path == null || path.isEmpty()) return null;
         if (path.startsWith("/")) path = path.substring(1);
 
         int slash = path.indexOf('/');
@@ -417,8 +450,11 @@ public final class SharedPathResolver {
             baseDir = new File(Environment.getExternalStorageDirectory(), "Android/data/" + pkg + "/files");
         } else if ("external_cache".equals(rootTag) || "external-cache-path".equals(rootTag) || "external_cache_path".equals(rootTag)) {
             baseDir = new File(Environment.getExternalStorageDirectory(), "Android/data/" + pkg + "/cache");
-        } else if ("external".equals(rootTag) || "external-path".equals(rootTag) || "external_path".equals(rootTag)) {
+        } else if ("external".equals(rootTag) || "external-path".equals(rootTag) || "external_path".equals(rootTag)
+                || "external_storage_root".equals(rootTag) || "external-storage".equals(rootTag) || "sdcard".equals(rootTag)) {
             baseDir = Environment.getExternalStorageDirectory();
+        } else if ("storage".equals(rootTag) && relPath.startsWith("emulated/")) {
+            baseDir = new File("/storage");
         } else if ("root".equals(rootTag) || "root-path".equals(rootTag) || "root_path".equals(rootTag)) {
             baseDir = new File("/");
         }
@@ -710,16 +746,32 @@ public final class SharedPathResolver {
             elevated = false;
         }
         List<String> bases = new ArrayList<>(4);
-        bases.add("/data/user/0/" + pkg);
-        bases.add("/data/user_de/0/" + pkg);
+        // External Android/data/<pkg> first: apps like WeChat/QQ store downloaded
+        // attachments here rather than inside /data/user/0/<pkg> which has thousands
+        // of internal directories that would exhaust the budget first.
         try {
             File ext = Environment.getExternalStorageDirectory();
             if (ext != null) bases.add(new File(ext, "Android/data/" + pkg).getAbsolutePath());
         } catch (Exception ignored) {
         }
+        bases.add("/data/user/0/" + pkg);
+        bases.add("/data/user_de/0/" + pkg);
         // /data/data/<pkg> is the same directory as /data/user/0/<pkg> on
         // modern Android; walking both doubled the elevated work for nothing.
         bases.add("/data/data/" + pkg);
+
+        if (elevated && !isCancelled(cancel)) {
+            List<String> findTargets = new ArrayList<>(bases.size());
+            boolean userZeroSeen = false;
+            for (String b : bases) {
+                if (b.startsWith("/data/user/0/")) userZeroSeen = true;
+                else if (b.equals("/data/data/" + pkg) && userZeroSeen) continue;
+                findTargets.add(b);
+            }
+            Hit fastHit = searchViaElevatedFind(ctx, findTargets, name, size, cancel);
+            if (fastHit != null) return fastHit;
+        }
+
         int[] visited = {0};
         boolean userZeroReachable = false;
         for (String base : bases) {
@@ -739,6 +791,66 @@ public final class SharedPathResolver {
             if (hit != null) return hit;
         }
         return null;
+    }
+
+    private static Hit searchViaElevatedFind(Context ctx, List<String> bases, String name,
+                                             long size, Cancel cancel) {
+        if (bases == null || bases.isEmpty() || name == null || name.isEmpty() || isCancelled(cancel)) {
+            return null;
+        }
+        try {
+            String escapedName = ShellQuote.escapeShellArg(escapeFindPattern(name));
+            StringBuilder script = new StringBuilder("for b in");
+            for (String base : bases) {
+                if (base == null || base.isEmpty()) continue;
+                script.append(' ').append(ShellQuote.escapeShellArg(base));
+            }
+            script.append("; do [ -d \"$b\" ] && find \"$b\" -maxdepth 8 -type f -name ")
+                    .append(escapedName)
+                    .append(" 2>/dev/null; done | head -n 20 | while IFS= read -r p; do ")
+                    .append("[ -z \"$p\" ] && continue; ")
+                    .append("s=$(stat -c '%s' \"$p\" 2>/dev/null || wc -c < \"$p\" 2>/dev/null || echo 0); ")
+                    .append("printf '%s|%s\\n' \"$s\" \"$p\"; ")
+                    .append("done");
+            ShellSession.ShellResult res = PrivilegeManager.Files.execute(ctx, script.toString(), 6);
+            if (res == null || !res.isSuccess() || res.output() == null) return null;
+            Hit nameMatch = null;
+            for (String line : res.output().split("\n")) {
+                if (isCancelled(cancel)) return nameMatch;
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) continue;
+                int sep = trimmed.indexOf('|');
+                if (sep <= 0) continue;
+                long foundSize = -1L;
+                try {
+                    foundSize = Long.parseLong(trimmed.substring(0, sep).trim());
+                } catch (Exception ignored) {
+                }
+                String path = trimmed.substring(sep + 1);
+                if (path.isEmpty() || isOwnStagingDir(ctx, path)) continue;
+                if (size > 0 && foundSize == size) {
+                    return new Hit(path, true);
+                }
+                if (nameMatch == null) {
+                    nameMatch = new Hit(path, false);
+                }
+            }
+            return nameMatch;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static String escapeFindPattern(String name) {
+        StringBuilder sb = new StringBuilder(name.length());
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c == '\\' || c == '*' || c == '?' || c == '[' || c == ']') {
+                sb.append('\\');
+            }
+            sb.append(c);
+        }
+        return sb.toString();
     }
 
     /**

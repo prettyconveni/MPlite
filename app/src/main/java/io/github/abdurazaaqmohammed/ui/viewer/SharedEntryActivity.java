@@ -219,6 +219,11 @@ public class SharedEntryActivity extends BaseActivity {
         archiveBtn.setOnClickListener(v -> openArchiveViewer());
         saveBtn.setOnClickListener(v -> pickSaveFolder());
 
+        try {
+            PrivilegeManager.Shizuku.warmUp(this);
+        } catch (Throwable ignored) {
+        }
+
         // Resolve immediately on a worker thread; the UI is already visible.
         executor = Executors.newSingleThreadExecutor();
         resolveJob = executor.submit(this::resolveAll);
