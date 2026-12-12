@@ -93,6 +93,7 @@
     <string name="extracting_to_folder">正在解压到 %1$s</string>
     <string name="archive_target_needs_root">该目录需要 root 权限才能写入</string>
     <string name="archive_extract_multi_not_supported">暂不支持一次解压多个压缩包条目</string>
+    <string name="archive_extract_into_archive_unsupported">另一窗格正位于压缩包内部，请改解压到普通文件夹。</string>
     <string name="password">密码</string>
     <string name="wrong_unzip_password">密码错误</string>
     <string name="archive_saved_passwords">已保存的密码</string>

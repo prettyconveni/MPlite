@@ -134,6 +134,7 @@
     <string name="extracting_to_folder">Extracting to %1$s</string>
     <string name="archive_target_needs_root">This folder needs root permission to write</string>
     <string name="archive_extract_multi_not_supported">Extracting several archive entries at once is not supported yet</string>
+    <string name="archive_extract_into_archive_unsupported">The other pane is inside an archive. Extract into a normal folder instead.</string>
     <string name="password">Password</string>
     <string name="wrong_unzip_password">Wrong password</string>
     <string name="archive_saved_passwords">Saved passwords</string>

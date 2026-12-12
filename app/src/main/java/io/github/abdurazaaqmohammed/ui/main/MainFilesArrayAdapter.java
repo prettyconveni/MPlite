@@ -1616,6 +1616,15 @@ final View.OnClickListener originalClickListener;
                         if (entry == null) return;
                         File destFolder = pane1 ? context.pane2Folder : context.pane1Folder;
                         if (destFolder == null) return;
+                        // Writing an entry into another archive is not what this
+                        // item promises, and the plain File target would point at
+                        // the archive itself. Say so instead of corrupting it.
+                        RecyclerView.Adapter other = ((RecyclerView) context.findViewById(
+                                pane1 ? R.id.listViewPane2 : R.id.listViewPane1)).getAdapter();
+                        if (other instanceof MainFilesArrayAdapter o && o.isInZip) {
+                            Extensions.showMessage(context, R.string.archive_extract_into_archive_unsupported);
+                            return;
+                        }
                         fileOps.extractZipEntryToFolder(entry, destFolder);
                         return;
                     }

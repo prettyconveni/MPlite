@@ -2017,64 +2017,75 @@ public class FileOperationsHelper {
             readableZip = stagedZip;
         }
         try {
-            boolean needElevated = isElevatedPath(target);
-            if (!needElevated) {
-                try {
-                    File parent = target.getParentFile();
-                    if (parent != null && !parent.exists()) {
-                        if (!parent.mkdirs() && !parent.exists()) {
-                            needElevated = isElevatedAvailable();
-                            if (!needElevated) {
-                                throw new IOException(context.rss.getString(R.string.archive_target_needs_root)
-                                        + ": " + parent.getAbsolutePath());
-                            }
-                        }
-                    }
-                    if (!needElevated) {
-                        ProgressManager pm = activeProgress;
-                        if (pm != null) pm.setFile(target);
-                        ArchiveBrowseUtil.extractEntry(readableZip, entryPath, target, password);
-                        if (pm != null) pm.addBytes(target.length());
-                        return;
-                    }
-                } catch (IOException e) {
-                    if (isElevatedAvailable()) {
-                        needElevated = true;
-                    } else {
-                        // Surface the readable reason instead of the raw EACCES
-                        // stack the user cannot act on.
-                        if (e instanceof FileNotFoundException && !target.canWrite()) {
-                            throw new IOException(context.rss.getString(R.string.archive_target_needs_root)
-                                    + ": " + target.getAbsolutePath(), e);
-                        }
-                        throw e;
-                    }
-                }
-            }
-
-            if (needElevated) {
-                File cacheDir = context.getCacheDir();
-                File tempFile = File.createTempFile("ext_", ".tmp", cacheDir);
-                try {
-                    ProgressManager pm = activeProgress;
-                    if (pm != null) pm.setFile(target);
-                    ArchiveBrowseUtil.extractEntry(readableZip, entryPath, tempFile, password);
-                    if (pm != null) pm.addBytes(tempFile.length());
-                    File parent = target.getParentFile();
-                    if (parent != null) {
-                        AccessManager.mkdir(context, parent.getAbsolutePath(), true);
-                    }
-                    AccessManager.copyFile(context, tempFile.getAbsolutePath(), target.getAbsolutePath(), true);
-                } finally {
-                    //noinspection ResultOfMethodCallIgnored
-                    tempFile.delete();
-                }
-            }
+            extractEntryInto(readableZip, entryPath, target, password);
         } finally {
             if (stagedZip != null) {
                 //noinspection ResultOfMethodCallIgnored
                 stagedZip.delete();
             }
+        }
+    }
+
+    /**
+     * The write half of {@link #extractEntrySafely}: {@code readableZip} is
+     * already readable by this app, so no staging happens here. Extracting a
+     * whole folder calls this once per entry after staging the archive a single
+     * time, instead of copying the archive to the cache per entry.
+     */
+    private void extractEntryInto(File readableZip, String entryPath, File target,
+                                  char[] password) throws IOException {
+        boolean needElevated = isElevatedPath(target);
+        if (!needElevated) {
+            try {
+                File parent = target.getParentFile();
+                if (parent != null && !parent.exists()) {
+                    if (!parent.mkdirs() && !parent.exists()) {
+                        needElevated = isElevatedAvailable();
+                        if (!needElevated) {
+                            throw new IOException(context.rss.getString(R.string.archive_target_needs_root)
+                                    + ": " + parent.getAbsolutePath());
+                        }
+                    }
+                }
+                if (!needElevated) {
+                    ProgressManager pm = activeProgress;
+                    if (pm != null) pm.setFile(target);
+                    ArchiveBrowseUtil.extractEntry(readableZip, entryPath, target, password);
+                    if (pm != null) pm.addBytes(target.length());
+                    return;
+                }
+            } catch (IOException e) {
+                if (isElevatedAvailable()) {
+                    needElevated = true;
+                } else {
+                    // Surface the readable reason instead of the raw EACCES
+                    // stack the user cannot act on.
+                    if (e instanceof FileNotFoundException && !target.canWrite()) {
+                        throw new IOException(context.rss.getString(R.string.archive_target_needs_root)
+                                + ": " + target.getAbsolutePath(), e);
+                    }
+                    throw e;
+                }
+            }
+        }
+
+        // Elevated route: decode into the app cache, then let the privilege
+        // backend move the bytes into the root-only destination.
+        File cacheDir = context.getCacheDir();
+        File tempFile = File.createTempFile("ext_", ".tmp", cacheDir);
+        try {
+            ProgressManager pm = activeProgress;
+            if (pm != null) pm.setFile(target);
+            ArchiveBrowseUtil.extractEntry(readableZip, entryPath, tempFile, password);
+            if (pm != null) pm.addBytes(tempFile.length());
+            File parent = target.getParentFile();
+            if (parent != null) {
+                AccessManager.mkdir(context, parent.getAbsolutePath(), true);
+            }
+            AccessManager.copyFile(context, tempFile.getAbsolutePath(), target.getAbsolutePath(), true);
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            tempFile.delete();
         }
     }
 
@@ -2119,8 +2130,29 @@ public class FileOperationsHelper {
                 if (allTargetsWritable(targets)) {
                     ArchiveBrowseUtil.extractEntries(zipFile, targets, pw, transferListener());
                 } else {
-                    for (Map.Entry<String, File> item : targets.entrySet()) {
-                        extractEntrySafely(zipFile, item.getKey(), item.getValue(), pw);
+                    // Stage the archive once for the whole folder: staging per
+                    // entry would copy the archive into the cache N times.
+                    File readableZip = zipFile;
+                    File stagedZip = null;
+                    if (RootStaging.needsStaging(context, zipFile)) {
+                        try {
+                            stagedZip = RootStaging.stageForRead(context, zipFile.getAbsolutePath());
+                            readableZip = stagedZip;
+                        } catch (IOException e) {
+                            throw new RuntimeException(e);
+                        }
+                    }
+                    try {
+                        for (Map.Entry<String, File> item : targets.entrySet()) {
+                            extractEntryInto(readableZip, item.getKey(), item.getValue(), pw);
+                        }
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    } finally {
+                        if (stagedZip != null) {
+                            //noinspection ResultOfMethodCallIgnored
+                            stagedZip.delete();
+                        }
                     }
                 }
             });
@@ -2147,25 +2179,42 @@ public class FileOperationsHelper {
      * Unpacks one entry of the archive the pane is browsing into {@code
      * destinationFolder}, with the usual progress dialog. This is what the
      * long-press Extract item inside an archive calls.
+     *
+     * <p>The folder branch hands off to {@link #extractZipEntry}, which already
+     * reports its own progress: cancelling this dialog must not dismiss it, or
+     * the user would lose the stop button for a long recursive unpack.
      */
     public void extractZipEntryToFolder(ZipEntryInfo entry, File destinationFolder) {
         String text = context.rss.getString(R.string.extracting_to_folder, entry.getName());
+        if (entry.isDirectory()) {
+            showActiveProgress(text, R.string.op_extracting);
+            AppExecutors.io().execute(() -> {
+                try {
+                    ensureDirExists(destinationFolder);
+                    extractZipEntry(entry, destinationFolder);
+                } catch (Exception e) {
+                    if (!TransferCancelledException.isCancellation(e)) {
+                        new ErrorUtil(context).showError(e);
+                    }
+                } finally {
+                    finishActiveProgress();
+                }
+            });
+            return;
+        }
         runWithProgress(text, Collections.singletonList(entry), R.string.op_extracting, () -> {
             ensureDirExists(destinationFolder);
-            if (entry.isDirectory()) {
-                extractZipEntry(entry, destinationFolder);
-            } else {
-                File target = new File(destinationFolder, entry.getName());
-                if (target.exists()) {
-                    RecycleBin.moveToBin(context, target, "overwrite");
-                }
-                ArchivePasswordPrompt.runWithPassword(context, entry.getZipFile(), true, null,
-                        pw -> extractEntrySafely(entry.getZipFile(), entry.getFullPath(), target, pw));
+            File target = new File(destinationFolder, entry.getName());
+            if (target.exists()) {
+                RecycleBin.moveToBin(context, target, "overwrite");
             }
+            ArchivePasswordPrompt.runWithPassword(context, entry.getZipFile(), true, null,
+                    pw -> extractEntrySafely(entry.getZipFile(), entry.getFullPath(), target, pw));
+            // The bytes landed in the other pane, so refresh that pane; the
+            // archive pane keeps its position in the entry list.
             context.handler.post(() -> {
                 clearDirListingCache();
-                context.reloadCurrentFolder();
-                if (context.isSameLocationInPanes()) context.reloadPane(!adapter.pane1, false);
+                context.loadFolderInPane(destinationFolder, !adapter.pane1, false);
             });
         });
     }
