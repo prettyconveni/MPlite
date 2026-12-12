@@ -16,7 +16,6 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.CountDownTimer;
 import android.os.Looper;
 import android.util.TypedValue;
 import android.widget.Button;
@@ -313,39 +312,23 @@ public final class DeadManWarningDialog {
         hintTv.setPadding(0, dp(activity, 10), 0, 2);
         hintTv.setTextSize(12f);
         hintTv.setTextColor(onSurfaceVar);
-        hintTv.setText(activity.getString(R.string.dead_man_countdown_hint, report.countdownSeconds));
+        hintTv.setText(activity.getString(R.string.dead_man_confirm_hint));
         container.addView(hintTv);
 
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(container);
-
-        final CountDownTimer[] timerHolder = new CountDownTimer[1];
 
         AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
                 .setIcon(android.R.drawable.ic_dialog_alert)
                 .setTitle(report.dfrootCritical ? R.string.dead_man_title_critical : R.string.dead_man_title)
                 .setView(scroll)
                 .setCancelable(true)
-                .setPositiveButton(activity.getString(R.string.dead_man_wait_seconds, report.countdownSeconds),
-                        (d, w) -> {
-                            if (timerHolder[0] != null) timerHolder[0].cancel();
-                            confirmation.proceed();
-                        })
-                .setNegativeButton(android.R.string.cancel, (d, w) -> {
-                    if (timerHolder[0] != null) timerHolder[0].cancel();
-                    confirmation.cancel();
-                })
+                .setPositiveButton(proceedLabel, (d, w) -> confirmation.proceed())
+                .setNegativeButton(android.R.string.cancel, (d, w) -> confirmation.cancel())
                 .setNeutralButton(R.string.dead_man_rules_button, null)
                 .create();
 
-        dialog.setOnCancelListener(d -> {
-            if (timerHolder[0] != null) timerHolder[0].cancel();
-            confirmation.cancel();
-        });
-
-        confirmation.bindDialog(dialog, () -> {
-            if (timerHolder[0] != null) timerHolder[0].cancel();
-        });
+        dialog.setOnCancelListener(d -> confirmation.cancel());
 
         dialog.setOnShowListener(dlg -> confirmation.runOnUi(() -> {
             Button neutral = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
@@ -353,36 +336,18 @@ public final class DeadManWarningDialog {
                 neutral.setOnClickListener(v -> DeadManProtectedRulesDialog.show(activity));
             }
             Button pos = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            if (pos == null) { dialog.dismiss(); return; }
-            pos.setEnabled(false);
-            pos.setAlpha(0.55f);
+            if (pos == null) {
+                dialog.dismiss();
+                return;
+            }
+            // Confirm is live as soon as the dialog appears: the flagged paths
+            // above are the warning, and the operator has already read them.
             int errorText = MaterialColors.getColor(
                     activity, com.google.android.material.R.attr.colorError, Color.parseColor("#FF5252"));
             pos.setTextColor(errorText);
-
-            long millis = Math.max(1, report.countdownSeconds) * 1000L;
-            CountDownTimer timer = new CountDownTimer(millis, 1000L) {
-                @Override
-                public void onTick(long millisUntilFinished) {
-                    if (!AppExecutors.isActivityAlive(activity)) { confirmation.cancel(); dialog.dismiss(); return; }
-                    if (!dialog.isShowing()) return;
-                    int secsLeft = Math.max(1, (int) Math.ceil(millisUntilFinished / 1000.0));
-                    pos.setText(activity.getString(R.string.dead_man_wait_seconds, secsLeft));
-                    pos.setEnabled(false);
-                    pos.setAlpha(0.55f);
-                }
-
-                @Override
-                public void onFinish() {
-                    if (!AppExecutors.isActivityAlive(activity)) { confirmation.cancel(); dialog.dismiss(); return; }
-                    if (!dialog.isShowing()) return;
-                    pos.setText(proceedLabel);
-                    pos.setAlpha(1.0f);
-                    pos.setEnabled(true);
-                }
-            };
-            timerHolder[0] = timer;
-            timer.start();
+            pos.setText(proceedLabel);
+            pos.setAlpha(1.0f);
+            pos.setEnabled(true);
             DialogUtil.keepButtonsHorizontal(dialog);
         }));
 

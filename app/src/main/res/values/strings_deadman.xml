@@ -12,6 +12,7 @@
     <string name="dead_man_critical_banner">CRITICAL: Modifying protected system partitions or raw block devices can brick your device (DFRoot / DirtyFlag guard).</string>
     <string name="dead_man_countdown_hint">Wait %1$d seconds to review the target paths and risks before confirming.</string>
     <string name="dead_man_wait_seconds">Wait (%1$ds)</string>
+    <string name="dead_man_confirm_hint">Review the target paths above, then confirm. The affected operation runs as soon as you confirm.</string>
     <string name="dead_man_proceed">Proceed Anyway</string>
     <string name="dead_man_disable_warning_summary">Disabling Dead Man / DFRoot protection removes pre-execution safety countdowns.</string>
     <string name="dead_man_disable_warning_reason">High-risk mount remounts, /dev/block/ writes, and destructive system commands will run without a 5-second safety gate.</string>

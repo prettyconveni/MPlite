@@ -4168,6 +4168,7 @@ B：%2$s</string>
     <string name="dead_man_critical_banner">严重：修改受保护的系统分区或裸块设备可能导致设备变砖（DFRoot / DirtyFlag 守卫）。</string>
     <string name="dead_man_countdown_hint">请等待 %1$d 秒，确认前可先核对目标路径与风险。</string>
     <string name="dead_man_wait_seconds">等待（%1$d 秒）</string>
+    <string name="dead_man_confirm_hint">请核对上方的目标路径后再确认，确认后操作会立即执行。</string>
     <string name="dead_man_proceed">仍然继续</string>
     <string name="dead_man_disable_warning_summary">关闭死人开关 / DFRoot 保护会移除执行前的安全倒计时。</string>
     <string name="dead_man_disable_warning_reason">高风险 mount 重挂、/dev/block/ 写入和破坏性系统命令将在没有 5 秒安全闸门的情况下直接执行。</string>
