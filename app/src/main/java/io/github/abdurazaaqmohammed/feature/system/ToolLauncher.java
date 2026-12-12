@@ -12,6 +12,7 @@ import io.github.abdurazaaqmohammed.feature.apk.APKExtractorActivity;
 import io.github.abdurazaaqmohammed.feature.apk.JiaguDumpDialog;
 import io.github.abdurazaaqmohammed.feature.files.BookmarkShortcuts;
 import io.github.abdurazaaqmohammed.feature.dumper.PartitionDumperDialog;
+import io.github.abdurazaaqmohammed.feature.httpserv.HttpFileServerActivity;
 import io.github.abdurazaaqmohammed.feature.system.appops.AppOpsActivity;
 import io.github.abdurazaaqmohammed.feature.system.ocr.ScreenOcrActivity;
 import io.github.abdurazaaqmohammed.feature.system.shell.CommandShellActivity;
@@ -75,11 +76,15 @@ public final class ToolLauncher {
             case "storagemanager" -> StorageManagerActivity.class;
             case "wifi" -> WifiManagerActivity.class;
             case "mcp_server" -> McpServerActivity.class;
+            case "http_server" -> HttpFileServerActivity.class;
+            case "lan_transfer" ->
+                    io.github.abdurazaaqmohammed.feature.lan.LanTransferActivity.class;
             case "logcat" -> LogcatActivity.class;
             case "frida_console" -> FridaConsoleActivity.class;
             case "command_shell" -> CommandShellActivity.class;
             case "terminal" -> TerminalActivity.class;
             case "app_ops" -> AppOpsActivity.class;
+            case "process_monitor" -> ProcessMonitorActivity.class;
             case "set_edit" -> SetEditActivity.class;
             case "web_preview_studio" -> WebPreviewStudioActivity.class;
             case "web_live_reload" -> LiveReloadActivity.class;
@@ -88,10 +93,12 @@ public final class ToolLauncher {
             case "web_project_preview" -> ProjectPreviewActivity.class;
             case "file_crypto" -> io.github.abdurazaaqmohammed.feature.crypto.FileCryptoActivity.class;
             case "tools", "partition_dumper", "jiagu_dumper" -> ToolsHubActivity.class;
-            case "recycle_bin", "ftp_server", "network_client", "layout", "color_picker" -> MainActivity.class;
+            case "recycle_bin", "ftp_server", "network_client", "archive_passwords", "layout",
+                    "color_picker" -> MainActivity.class;
             // No standalone DB browser activity exists: open the file browser at
             // /data/data, where tapping a database opens the editor automatically.
             case "sqlite_editor" -> MainActivity.class;
+            case "native_re" -> io.github.abdurazaaqmohammed.feature.re.ui.NativeReActivity.class;
             default -> null;
         };
         if (destination == null) return null;

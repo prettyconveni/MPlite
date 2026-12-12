@@ -35,6 +35,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -48,8 +49,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Parcelable;
+import android.graphics.Typeface;
+import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -58,6 +62,8 @@ import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
@@ -78,6 +84,10 @@ import androidx.appcompat.app.AlertDialog;
 import io.github.abdurazaaqmohammed.data.prefs.SearchHistoryDropdown;
 import io.github.abdurazaaqmohammed.data.prefs.SearchHistoryHelper;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.appcompat.widget.SwitchCompat;
@@ -99,6 +109,7 @@ import androidx.lifecycle.ViewModel;
 import com.android.tools.smali.smali2.Smali;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
+import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.google.android.material.tabs.TabLayout;
 import com.google.android.material.tabs.TabLayoutMediator;
@@ -118,12 +129,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
-import io.github.abdurazaaqmohammed.ui.UiFields;
 import io.github.abdurazaaqmohammed.ui.editor.EditorLongPressHints;
 import io.github.abdurazaaqmohammed.ui.editor.EditorSettingsActivity;
 import io.github.abdurazaaqmohammed.ui.editor.DexEditorSession;
 import io.github.abdurazaaqmohammed.ui.common.util.KeyboardUtil;
 import io.github.abdurazaaqmohammed.data.prefs.MinimizedEditors;
+import io.github.abdurazaaqmohammed.feature.apk.ApkEditorSwitcher;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
 import io.github.rosemoe.sora.text.Content;
@@ -151,6 +162,7 @@ import modder.hub.dexeditor.utils.EditorPositionManager;
 import modder.hub.dexeditor.utils.FileUtil;
 import modder.hub.dexeditor.utils.Notify_MT;
 import modder.hub.dexeditor.utils.RegexGuard;
+import modder.hub.dexeditor.utils.SmaliSearchText;
 import modder.hub.dexeditor.utils.UIHelper;
 import modder.hub.dexeditor.views.AlertCircularProgress;
 import modder.hub.dexeditor.views.AlertProgress;
@@ -164,8 +176,20 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
+import com.android.tools.smali.dexlib2.dexbacked.DexBackedClassDef;
+import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile;
 import com.android.tools.smali.dexlib2.iface.ClassDef;
+import com.google.android.material.checkbox.MaterialCheckBox;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import modder.hub.dexeditor.utils.DexClassRenamer;
 /**
  * DexEditorActivity: The main entry point for the DEX editor.
  * Re-sequenced and refactored for better clarity and utility.
@@ -221,6 +245,13 @@ public class DexEditorActivity extends BaseActivity {
     private DrawerLayout drawerLayout;
     private Toolbar toolbar;
     private Toolbar drawerToolbar;
+    private View drawerDexHome;
+    private View drawerArscSwitch;
+    private ImageView drawerDexHomeIcon;
+    private ImageView drawerArscSwitchIcon;
+    private TextView drawerDexHomeTitle;
+    private TextView drawerArscSwitchTitle;
+    private ApkEditorSwitcher.Target arscSwitchTarget;
     private ActionBarDrawerToggle drawerToggle;
     private ViewPager2 viewPager;
     private TabAdapter tabAdapter;
@@ -274,11 +305,17 @@ public class DexEditorActivity extends BaseActivity {
     protected void onThemeChanged() {
         io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry.applyInPlace(this);
         io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry.applyEditorChrome(this);
+        updateDrawerHomeState();
         for (androidx.fragment.app.Fragment fragment : getSupportFragmentManager().getFragments()) {
             if (fragment instanceof UnifiedEditorFragment) {
                 ((UnifiedEditorFragment) fragment).applyThemeInPlace();
             }
         }
+    }
+
+    @Override
+    public void onCompanionSwitchRollback() {
+        if (session != null) session.setParked(false);
     }
 
     /**
@@ -554,6 +591,68 @@ public class DexEditorActivity extends BaseActivity {
         }
         setupDrawerToolbar();
 
+        if (tabsRecyclerView != null && tabsRecyclerView.getParent() instanceof ViewGroup drawerParent) {
+            int rvIndex = drawerParent.indexOfChild(tabsRecyclerView);
+            ApkEditorSwitcher.DrawerSwitchRow homeRow = ApkEditorSwitcher.buildDrawerSwitchRow(
+                    this, R.string.dex_editor_plus, onSurfaceColor(), surfaceColor());
+            ApkEditorSwitcher.DrawerSwitchRow arscRow = ApkEditorSwitcher.buildDrawerSwitchRow(
+                    this, R.string.arsc_editor_plus, onSurfaceColor(), surfaceColor());
+            arscRow.root.setVisibility(View.GONE);
+            View divider = new View(this);
+            divider.setBackgroundColor(themeColor(com.google.android.material.R.attr.colorOutlineVariant, 0x44888888));
+            divider.setAlpha(0.4f);
+            int dividerH = Math.max(1, (int) TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_DIP, 1, getResources().getDisplayMetrics()));
+            drawerParent.addView(homeRow.root, rvIndex, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            drawerParent.addView(arscRow.root, rvIndex + 1, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            drawerParent.addView(divider, rvIndex + 2, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dividerH));
+            tabsRecyclerView.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            drawerDexHome = homeRow.root;
+            drawerDexHomeIcon = homeRow.icon;
+            drawerDexHomeTitle = homeRow.title;
+            drawerArscSwitch = arscRow.root;
+            drawerArscSwitchIcon = arscRow.icon;
+            drawerArscSwitchTitle = arscRow.title;
+        }
+        if (drawerDexHome != null) {
+            drawerDexHome.setOnClickListener(v -> {
+                hideEditor();
+                if (drawerLayout != null) drawerLayout.closeDrawer(GravityCompat.START);
+            });
+        }
+        if (drawerArscSwitch != null) {
+            drawerArscSwitch.setOnClickListener(v -> {
+                if (arscSwitchTarget == null) return;
+                if (session == null || classTree == null) {
+                    Extensions.showMessage(this, R.string.loading);
+                    return;
+                }
+                if (drawerLayout != null) drawerLayout.closeDrawer(GravityCompat.START);
+                ApkEditorSwitcher.switchDexToArsc(this, arscSwitchTarget);
+            });
+        }
+        updateDrawerHomeState();
+        final Intent launchIntentForSwitch = getIntent();
+        AppExecutors.io().execute(() -> {
+            ApkEditorSwitcher.Target resolvedArsc = ApkEditorSwitcher.resolveArscFromDex(launchIntentForSwitch);
+            if (resolvedArsc != null) {
+                AppExecutors.runOnUiIfAlive(DexEditorActivity.this, () -> {
+                    arscSwitchTarget = resolvedArsc;
+                    if (drawerToolbar != null) {
+                        drawerToolbar.setSubtitle(resolvedArsc.displayName);
+                    }
+                    if (drawerArscSwitch != null) {
+                        drawerArscSwitch.setVisibility(View.VISIBLE);
+                        updateDrawerHomeState();
+                    }
+                });
+            }
+        });
+
         ImageButton btnUndo = findViewById(R.id.btn_undo);
         ImageButton btnRedo = findViewById(R.id.btn_redo);
         ImageButton btnSave = findViewById(R.id.btn_save);
@@ -606,14 +705,11 @@ public class DexEditorActivity extends BaseActivity {
         drawerLayout.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
             @Override
             public void onDrawerOpened(View drawerView) {
-                // Ensure the "Home" item highlight and menu states are up to date
-                if (tabsAdapter != null) {
-                    tabsAdapter.notifyItemChanged(0);
-                }
+                updateDrawerHomeState();
                 updateDrawerMenuState();
 
-                if (viewPager.getVisibility() == View.VISIBLE && currentTabIndex != -1) {
-                    tabsRecyclerView.scrollToPosition(currentTabIndex + 1);
+                if (viewPager.getVisibility() == View.VISIBLE && currentTabIndex >= 0 && currentTabIndex < tabs.size()) {
+                    tabsRecyclerView.scrollToPosition(currentTabIndex);
                 }
             }
         });
@@ -630,15 +726,17 @@ public class DexEditorActivity extends BaseActivity {
                 currentTabIndex = position;
 
                 // Targeted updates to reduce lag
-                if (previousIndex != -1) {
-                    tabsAdapter.notifyItemChanged(previousIndex + 1);
+                if (previousIndex >= 0 && previousIndex < tabs.size()) {
+                    tabsAdapter.notifyItemChanged(previousIndex);
                 }
-                tabsAdapter.notifyItemChanged(position + 1);
-                tabsAdapter.notifyItemChanged(0); // Update Home item selection state
+                if (position >= 0 && position < tabs.size()) {
+                    tabsAdapter.notifyItemChanged(position);
+                }
+                updateDrawerHomeState();
 
                 updateToolbar();
-                if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
-                    tabsRecyclerView.scrollToPosition(position + 1);
+                if (drawerLayout.isDrawerOpen(GravityCompat.START) && position >= 0 && position < tabs.size()) {
+                    tabsRecyclerView.scrollToPosition(position);
                 }
             }
         });
@@ -802,10 +900,10 @@ public class DexEditorActivity extends BaseActivity {
             public boolean onMove(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder, @NonNull RecyclerView.ViewHolder target) {
                 int fromPos = viewHolder.getBindingAdapterPosition();
                 int toPos = target.getBindingAdapterPosition();
-                if (fromPos == 0 || toPos == 0) return false;
+                if (fromPos < 0 || toPos < 0 || fromPos >= tabs.size() || toPos >= tabs.size()) return false;
 
-                int fromTab = fromPos - 1;
-                int toTab = toPos - 1;
+                int fromTab = fromPos;
+                int toTab = toPos;
 
                 EditorTab movedTab = tabs.remove(fromTab);
                 tabs.add(toTab, movedTab);
@@ -939,6 +1037,7 @@ public class DexEditorActivity extends BaseActivity {
         if (toggleMode != null) {
             toggleMode.setTitle(isJavaMode ? R.string.switch_to_smali_mode : R.string.switch_to_java_mode);
         }
+        MenuItem resolveResItem = menu.findItem(R.id.resolve_resource_ids);
         if (viewPager.getVisibility() == View.VISIBLE && currentTabIndex != -1 && currentTabIndex < tabs.size()) {
             EditorTab tab = tabs.get(currentTabIndex);
             boolean isSmali = tab.type == 0;
@@ -964,6 +1063,10 @@ public class DexEditorActivity extends BaseActivity {
 
             MenuItem jumpToLine = menu.findItem(R.id.jumpToLine);
             if (jumpToLine != null) jumpToLine.setVisible(!isGraph);
+            if (resolveResItem != null) resolveResItem.setVisible(isSmali);
+
+            MenuItem cleanControlFlow = menu.findItem(R.id.clean_control_flow);
+            if (cleanControlFlow != null) cleanControlFlow.setVisible(isSmali);
 
             // Same options the regular text editor offers, available for smali
             // and plain text tabs alike (graph tabs have no text cursor).
@@ -986,6 +1089,10 @@ public class DexEditorActivity extends BaseActivity {
                 wrapItem.setChecked(ep.getBoolean("wrap_text", ep.getBoolean("pref_word_wrap", false)));
             }
             handleUndoRedo();
+        } else {
+            if (resolveResItem != null) resolveResItem.setVisible(false);
+            MenuItem cleanControlFlow = menu.findItem(R.id.clean_control_flow);
+            if (cleanControlFlow != null) cleanControlFlow.setVisible(false);
         }
         return super.onPrepareOptionsMenu(menu);
     }
@@ -999,6 +1106,10 @@ public class DexEditorActivity extends BaseActivity {
 
         int id = item.getItemId();
 
+        if (id == R.id.resolve_resource_ids) {
+            resolveResourceIdsInCurrentSmali();
+            return true;
+        }
         if (id == R.id.action_compile) {
             new SaveAndExitClickListener().onClick(null, 0);
             return true;
@@ -1117,6 +1228,9 @@ public class DexEditorActivity extends BaseActivity {
             } else if (id == R.id.format_code) {
                 if (editorFragment != null) editorFragment.formatCurrentDocument();
                 return true;
+            } else if (id == R.id.clean_control_flow) {
+                if (editorFragment != null) editorFragment.cleanControlFlow();
+                return true;
             } else if (id == R.id.customize_edit_menu) {
                 startActivity(new Intent(DexEditorActivity.this, EditFloatingMenusActivity.class));
                 return true;
@@ -1223,7 +1337,7 @@ public class DexEditorActivity extends BaseActivity {
                         tab.isModified = false;
                         int tabIndex = tabs.indexOf(tab);
                         if (tabIndex >= 0 && tabsAdapter != null) {
-                            tabsAdapter.notifyItemChanged(tabIndex + 1);
+                            tabsAdapter.notifyItemChanged(tabIndex);
                         }
                         handleUndoRedo();
                         invalidateOptionsMenu();
@@ -1741,8 +1855,8 @@ public class DexEditorActivity extends BaseActivity {
 
             currentTabIndex = index;
             // Targeted updates instead of notifyDataSetChanged
-            tabsAdapter.notifyItemChanged(0);
-            tabsAdapter.notifyItemChanged(index + 1);
+            updateDrawerHomeState();
+            tabsAdapter.notifyItemChanged(index);
             updateToolbar();
         } else if (oldIndex != index) {
             tabNavigationHistory.push(oldIndex);
@@ -1777,9 +1891,9 @@ public class DexEditorActivity extends BaseActivity {
                         updateToolbar();
 
                         // Notify adapter AFTER visibility changes to GONE
-                        tabsAdapter.notifyItemChanged(0);
-                        if (oldIndex != -1) {
-                            tabsAdapter.notifyItemChanged(oldIndex + 1);
+                        updateDrawerHomeState();
+                        if (oldIndex >= 0 && oldIndex < tabs.size()) {
+                            tabsAdapter.notifyItemChanged(oldIndex);
                         }
                     }
                 })
@@ -1817,7 +1931,7 @@ public class DexEditorActivity extends BaseActivity {
 
                     if (tab.isModified != actuallyModified) {
                         tab.isModified = actuallyModified;
-                        tabsAdapter.notifyItemChanged(i + 1); // Fixed index: tabs start at position 1
+                        tabsAdapter.notifyItemChanged(i);
                         invalidateOptionsMenu();
                     }
                 }
@@ -2222,7 +2336,7 @@ public class DexEditorActivity extends BaseActivity {
                         tab.originalContent = code;
                         int currentIndex = tabs.indexOf(tab);
                         if (currentIndex != -1 && tabsAdapter != null) {
-                            tabsAdapter.notifyItemChanged(currentIndex + 1);
+                            tabsAdapter.notifyItemChanged(currentIndex);
                         }
                         handleUndoRedo();
                         if (onSaved != null) onSaved.run();
@@ -2237,7 +2351,7 @@ public class DexEditorActivity extends BaseActivity {
                     tab.originalContent = code;
                     int currentIndex = tabs.indexOf(tab);
                     if (currentIndex != -1 && tabsAdapter != null) {
-                        tabsAdapter.notifyItemChanged(currentIndex + 1); // Fixed index: home is at 0
+                        tabsAdapter.notifyItemChanged(currentIndex);
                     }
                     isChanged = true;
                     needsModifiedTreeRebuild = true;
@@ -2499,9 +2613,9 @@ public class DexEditorActivity extends BaseActivity {
     public static class EditorTab {
         private static long idCounter = 1;
         public final long id;
-        public final String className;
-        public final String title;
-        public final String subtitle;
+        public String className;
+        public String title;
+        public String subtitle;
         public String content;
         public String originalContent;
         public final int type; // 0: Smali, 1: Java, 2: Graph
@@ -2692,6 +2806,11 @@ public class DexEditorActivity extends BaseActivity {
                         public void onAddClass(TreeNode node) {
                             activity.showAddClassDialog(node);
                         }
+
+                        @Override
+                        public void onRename(TreeNode node) {
+                            activity.showRenameDialog(node);
+                        }
                     }, false);
                     break;
                 case 1:
@@ -2833,31 +2952,37 @@ public class DexEditorActivity extends BaseActivity {
     }
 
     public void showStringEditDialog(final StringAdapter adapter, final View btnApply, final String original) {
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+
         // MT translation-mode style: the original string is shown read-only on
         // top, the editable field below holds the translation.
-        final TextView originalView = new TextView(this);
+        final TextView originalView = new TextView(dialogContext);
         originalView.setText(original);
         originalView.setTextIsSelectable(true);
         originalView.setTextColor(onSurfaceColor());
+        AppFont.applyTo(originalView);
         int textPad = (int) getDip(6);
         originalView.setPadding(textPad, textPad, textPad, textPad);
 
-        final EditText editText = new EditText(this);
+        TextInputLayout editBox = MpFields.outlinedText(dialogContext,
+                getString(R.string.edit_string), null, true);
+        editBox.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final TextInputEditText editText = (TextInputEditText) editBox.getEditText();
         editText.setText(adapter.getPendingValue(original));
         editText.setSelection(editText.getText().length());
-        ViewGroup.LayoutParams params = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        editText.setLayoutParams(params);
-        editText.setGravity(Gravity.TOP);
 
         int pad = (int) getDip(16);
-        LinearLayout container = new LinearLayout(this);
+        LinearLayout container = new LinearLayout(dialogContext);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setPadding(pad, pad, pad, pad);
         container.addView(originalView);
-        container.addView(UiFields.wrap(this, editText, getString(R.string.edit_string), 0));
-        container.setLayoutParams(params);
+        container.addView(editBox);
+        container.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        final AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        final AlertDialog dialog = builder
                 .setTitle(R.string.edit_string)
                 .setView(container)
                 .setPositiveButton(android.R.string.ok, null)
@@ -2882,72 +3007,54 @@ public class DexEditorActivity extends BaseActivity {
     }
 
     public AlertDialog showStringFilterDialog(final StringAdapter adapter) {
-        final EditText editText = new EditText(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+
+        TextInputLayout filterBox = MpFields.outlinedText(dialogContext, null,
+                getString(R.string.type_to_filter), false);
+        filterBox.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final TextInputEditText editText = (TextInputEditText) filterBox.getEditText();
         editText.setId(R.id.dex_strings_filter_input);
-        ViewGroup.LayoutParams params = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        editText.setLayoutParams(params);
-        editText.setHint(R.string.type_to_filter);
         if (adapter.getCurrentFilter() != null) editText.setText(adapter.getCurrentFilter());
 
         int pad = (int) getDip(16);
-        LinearLayout container = new LinearLayout(this);
+        LinearLayout container = new LinearLayout(dialogContext);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setPadding(pad, pad, pad, pad);
-        container.setLayoutParams(params);
-        TextInputLayout filterBox = UiFields.wrap(this, editText, null, 0);
-        filterBox.setEndIconMode(TextInputLayout.END_ICON_CUSTOM);
-        filterBox.setEndIconDrawable(R.drawable.baseline_arrow_drop_down_24);
-        filterBox.setEndIconContentDescription(R.string.history);
-        filterBox.setEndIconOnClickListener(v -> {
-            var history = SearchHistoryHelper.load(this,
-                    SearchHistoryHelper.KEY_DEX_STRINGS_FILTER);
-            if (history.isEmpty()) {
-                Extensions.showMessage(this, R.string.history_empty);
-                return;
-            }
-            SearchHistoryDropdown.show(this, filterBox, history,
-                    new SearchHistoryDropdown.Listener() {
-                        @Override public void onSelect(String query) {
-                            editText.setText(query);
-                            editText.setSelection(editText.length());
-                        }
-                        @Override public void onChanged(List<SearchHistoryHelper.Item> items) {
-                            SearchHistoryHelper.save(DexEditorActivity.this,
-                                    SearchHistoryHelper.KEY_DEX_STRINGS_FILTER, items);
-                        }
-                    });
-        });
+        container.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         container.addView(filterBox);
 
         // Match case / regex / exactly match, like the other search dialogs of the app.
         SharedPreferences searchPrefs = getSharedPreferences("search_prefs", MODE_PRIVATE);
         StringAdapter.FilterSpec current = adapter.getCurrentSpec();
-        CheckBox cbMatchCase = new CheckBox(this);
-        cbMatchCase.setText(R.string.match_case);
-        CheckBox cbRegex = new CheckBox(this);
-        cbRegex.setText(R.string.regex);
-        CheckBox cbExactlyMatch = new CheckBox(this);
-        cbExactlyMatch.setText(R.string.exactly_match);
+        boolean matchCase = searchPrefs.getBoolean("strings_filter_match_case", false);
+        boolean regex = searchPrefs.getBoolean("strings_filter_regex", false);
+        boolean exactlyMatch = searchPrefs.getBoolean("strings_filter_exactly_match", false);
         if (current != null && current.active && (current.matchCase || current.regex || current.exact)) {
-            cbMatchCase.setChecked(current.matchCase);
-            cbRegex.setChecked(current.regex);
-            cbExactlyMatch.setChecked(current.exact);
-        } else {
-            cbMatchCase.setChecked(searchPrefs.getBoolean("strings_filter_match_case", false));
-            cbRegex.setChecked(searchPrefs.getBoolean("strings_filter_regex", false));
-            cbExactlyMatch.setChecked(searchPrefs.getBoolean("strings_filter_exactly_match", false));
+            matchCase = current.matchCase;
+            regex = current.regex;
+            exactlyMatch = current.exact;
         }
+        MaterialCheckBox cbMatchCase = MpFields.checkBox(dialogContext,
+                getString(R.string.match_case), matchCase, null);
+        MaterialCheckBox cbRegex = MpFields.checkBox(dialogContext,
+                getString(R.string.regex), regex, null);
+        MaterialCheckBox cbExactlyMatch = MpFields.checkBox(dialogContext,
+                getString(R.string.exactly_match), exactlyMatch, null);
         container.addView(cbMatchCase);
         container.addView(cbRegex);
         container.addView(cbExactlyMatch);
 
-        AlertDialog filterDialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog filterDialog = builder
                 .setTitle(R.string.filter_strings)
                 .setView(container)
                 .setPositiveButton(R.string.apply, null)
                 .setNegativeButton(R.string.clear, (d, w) -> adapter.setFilter(null))
                 .setNeutralButton(android.R.string.cancel, null)
                 .create();
+        SearchHistoryDropdown.attach(filterBox, editText, SearchHistoryHelper.KEY_DEX_STRINGS_FILTER, this, filterDialog);
         KeyboardUtil.focusOnShow(filterDialog, editText, false);
         filterDialog.show();
         DialogUtil.keepButtonsHorizontal(filterDialog);
@@ -2958,7 +3065,7 @@ public class DexEditorActivity extends BaseActivity {
             if (cbRegex.isChecked() && !filter.isEmpty()) {
                 String regexError = RegexGuard.validate(filter, cbMatchCase.isChecked());
                 if (regexError != null) {
-                    Extensions.showMessage(this, regexError);
+                    MpFeedback.show(this, regexError, null);
                     return;
                 }
             }
@@ -2982,25 +3089,30 @@ public class DexEditorActivity extends BaseActivity {
     }
 
     public void showStringReplaceAllDialog() {
-        LinearLayout container = new LinearLayout(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+
+        LinearLayout container = new LinearLayout(dialogContext);
         container.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) getDip(16);
         container.setPadding(pad, pad, pad, pad);
 
-        final EditText etFind = new EditText(this);
-        etFind.setHint(R.string.find);
-        final EditText etReplace = new EditText(this);
-        etReplace.setHint(R.string.replace_with);
-        final SwitchCompat swMatchCase = new SwitchCompat(this);
-        swMatchCase.setText(R.string.match_case);
-        swMatchCase.setChecked(getSharedPreferences("search_prefs", MODE_PRIVATE)
-                .getBoolean("strings_replace_all_match_case", true));
+        TextInputLayout findBox = MpFields.outlinedText(dialogContext,
+                getString(R.string.find), null, false);
+        final TextInputEditText etFind = (TextInputEditText) findBox.getEditText();
+        TextInputLayout replaceBox = MpFields.outlinedText(dialogContext,
+                getString(R.string.replace_with), null, false);
+        final TextInputEditText etReplace = (TextInputEditText) replaceBox.getEditText();
+        final com.google.android.material.materialswitch.MaterialSwitch swMatchCase =
+                MpFields.switchControl(dialogContext, getString(R.string.match_case),
+                        getSharedPreferences("search_prefs", MODE_PRIVATE)
+                                .getBoolean("strings_replace_all_match_case", true), null);
 
-        container.addView(UiFields.wrap(this, etFind, null, 0));
-        container.addView(UiFields.wrap(this, etReplace, null, 0));
+        container.addView(findBox);
+        container.addView(replaceBox);
         container.addView(swMatchCase);
 
-        AlertDialog replaceAllDialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog replaceAllDialog = builder
                 .setTitle(R.string.replace_in_all_strings)
                 .setView(container)
                 .setPositiveButton(R.string.replace, (d, w) -> {
@@ -3010,10 +3122,14 @@ public class DexEditorActivity extends BaseActivity {
                     getSharedPreferences("search_prefs", MODE_PRIVATE).edit()
                             .putBoolean("strings_replace_all_match_case", swMatchCase.isChecked())
                             .apply();
+                    if (!find.trim().isEmpty()) {
+                        SearchHistoryHelper.push(this, SearchHistoryHelper.KEY_DEX_STRINGS_FILTER, find);
+                    }
                     new StringBatchTask(this, null, find, replace, swMatchCase.isChecked(), null).start();
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .create();
+        SearchHistoryDropdown.attach(findBox, etFind, SearchHistoryHelper.KEY_DEX_STRINGS_FILTER, this, replaceAllDialog);
         KeyboardUtil.focusOnShow(replaceAllDialog, etFind, false);
         replaceAllDialog.show();
     }
@@ -3259,7 +3375,7 @@ public class DexEditorActivity extends BaseActivity {
                     UnifiedEditorFragment ef = activity.getFragmentAtIndex(i);
                     if (ef != null && ef.getEditor() != null) {
                         openTabsContent.put(tab.className, ef.getEditor().getText().toString());
-                    } else {
+                    } else if (tab.content != null) {
                         openTabsContent.put(tab.className, tab.content);
                     }
                 }
@@ -3273,7 +3389,7 @@ public class DexEditorActivity extends BaseActivity {
                 int total = classes.size();
                 int processed = 0, replacedCount = 0, affectedClasses = 0;
                 final Map<String, String> updatedTabs = new HashMap<>();
-                Pattern literalPattern = Pattern.compile("\"((?:\\\\.|[^\"\\\\])*)\"");
+                final List<String> failedClasses = new ArrayList<>();
 
                 for (ClassDef classDef : classes) {
                     if (isStopped) break;
@@ -3284,30 +3400,27 @@ public class DexEditorActivity extends BaseActivity {
                                 ? openTabsContent.get(className)
                                 : activity.classTree.getSmaliByType(classDef);
 
-                        Matcher m = literalPattern.matcher(original);
-                        StringBuffer sb = new StringBuffer();
-                        int countInClass = 0;
-                        while (m.find()) {
-                            String literal = m.group(1);
-                            String replaced = applyRules(literal);
-                            if (!replaced.equals(literal)) countInClass++;
-                            m.appendReplacement(sb, Matcher.quoteReplacement("\"" + replaced + "\""));
-                        }
-                        m.appendTail(sb);
+                        SmaliSearchText.ReplaceResult res = SmaliSearchText.replaceLiterals(original, decoded -> {
+                            String replaced = applyRules(decoded);
+                            return replaced.equals(decoded) ? null : new SmaliSearchText.LiteralReplacement(replaced, 1);
+                        });
+                        int countInClass = res.count();
 
                         if (countInClass > 0) {
-                            String modified = sb.toString();
+                            String modified = res.text();
                             try {
                                 ClassDef newDef = Smali.assemble(modified, SharedSmaliUtils.ASSEMBLE_OPTIONS, activity.dexVersion);
                                 activity.classTree.saveClassDefIfChanged(newDef, modified);
                             } catch (Exception e) {
                                 activity.classTree.saveSmali(className, modified);
+                                failedClasses.add(className + " (Saved as raw): " + e.getMessage());
                             }
                             replacedCount += countInClass;
                             affectedClasses++;
                             if (openTabsContent.containsKey(className)) updatedTabs.put(className, modified);
                         }
-                    } catch (Exception ignored) {
+                    } catch (Exception e) {
+                        failedClasses.add(className + ": " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
                     }
 
                     processed++;
@@ -3333,9 +3446,27 @@ public class DexEditorActivity extends BaseActivity {
                         }
                     }
                     Notify_MT.Notify(activity, "Info", "Replaced " + finalReplaced + " occurrence(s) in " + finalAffected + " class(es).", "Close");
-                    activity.isChanged = true;
-                    activity.needsModifiedTreeRebuild = true;
-                    activity.refreshExplorerPage(1);
+                    if (!failedClasses.isEmpty() && !activity.isFinishing() && !activity.isDestroyed()) {
+                        StringBuilder errSb = new StringBuilder();
+                        int limit = Math.min(failedClasses.size(), 20);
+                        for (int i = 0; i < limit; i++) {
+                            if (i > 0) errSb.append("\n");
+                            errSb.append(failedClasses.get(i));
+                        }
+                        if (failedClasses.size() > 20) {
+                            errSb.append("\n... and ").append(failedClasses.size() - 20).append(" more.");
+                        }
+                        new MaterialAlertDialogBuilder(activity)
+                                .setTitle(R.string.replacement_errors)
+                                .setMessage(errSb.toString())
+                                .setPositiveButton(android.R.string.ok, null)
+                                .show();
+                    }
+                    if (finalReplaced > 0) {
+                        activity.isChanged = true;
+                        activity.needsModifiedTreeRebuild = true;
+                        activity.refreshExplorerPage(1);
+                    }
                     if (onDone != null) onDone.run();
                 });
             });
@@ -3721,34 +3852,43 @@ public class DexEditorActivity extends BaseActivity {
                 if (lastSlash > 0) defaultPkg = full.substring(0, lastSlash).replace('/', '.');
             }
         }
-        LinearLayout layout = new LinearLayout(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+
+        LinearLayout layout = new LinearLayout(dialogContext);
         layout.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (16 * getResources().getDisplayMetrics().density + 0.5f);
         layout.setPadding(pad, pad / 2, pad, 0);
 
-        TextInputLayout pkgBox = UiFields.box(this, "Package name");
-        EditText etPkg = UiFields.field(pkgBox, InputType.TYPE_CLASS_TEXT);
+        TextInputLayout pkgBox = MpFields.outlinedText(dialogContext,
+                getString(R.string.dex_add_package_name), null, false);
+        pkgBox.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        EditText etPkg = (TextInputEditText) pkgBox.getEditText();
+        etPkg.setInputType(InputType.TYPE_CLASS_TEXT);
         etPkg.setText(defaultPkg);
         layout.addView(pkgBox);
 
-        LinearLayout classRow = new LinearLayout(this);
+        LinearLayout classRow = new LinearLayout(dialogContext);
         classRow.setOrientation(LinearLayout.HORIZONTAL);
         classRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextInputLayout classBox = UiFields.box(this, "Class name");
-        EditText etClass = UiFields.field(classBox, InputType.TYPE_CLASS_TEXT);
+        TextInputLayout classBox = MpFields.outlinedText(dialogContext,
+                getString(R.string.dex_add_class_name), null, false);
+        EditText etClass = (TextInputEditText) classBox.getEditText();
+        etClass.setInputType(InputType.TYPE_CLASS_TEXT);
         LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
         classBox.setLayoutParams(boxLp);
         classRow.addView(classBox);
 
-        ImageView browseBtn = new ImageView(this);
-        int btnPad = (int) (10 * getResources().getDisplayMetrics().density + 0.5f);
+        ImageView browseBtn = new ImageView(dialogContext);
+        int btnPad = (int) (12 * getResources().getDisplayMetrics().density + 0.5f);
         browseBtn.setPadding(btnPad, btnPad, btnPad, btnPad);
         browseBtn.setImageResource(R.drawable.folder_24px);
         TypedValue outValue = new TypedValue();
-        getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true);
+        dialogContext.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true);
         browseBtn.setBackgroundResource(outValue.resourceId);
-        browseBtn.setContentDescription("Browse Smali");
+        browseBtn.setContentDescription(getString(R.string.dex_browse_smali));
 
         AlertDialog[] addDialogHolder = new AlertDialog[1];
         browseBtn.setOnClickListener(v -> {
@@ -3758,7 +3898,7 @@ public class DexEditorActivity extends BaseActivity {
             props.extensions = new String[]{".smali", ".zip", ".apk", ".jar"};
             props.preferenceKey = "dex_add_browse";
             FilePickerDialog picker = new FilePickerDialog(DexEditorActivity.this, props);
-            picker.setTitle("Select Smali File, Folder, or Zip");
+            picker.setTitle(getString(R.string.dex_select_smali_title));
             picker.setDialogSelectionListener(files -> {
                 if (files == null || files.length == 0) return;
                 if (addDialogHolder[0] != null && addDialogHolder[0].isShowing()) {
@@ -3773,22 +3913,21 @@ public class DexEditorActivity extends BaseActivity {
 
         layout.addView(classRow);
 
-        addDialogHolder[0] = new MaterialAlertDialogBuilder(this)
-                .setTitle("Add")
+        addDialogHolder[0] = DialogUtil.showHorizontal(builder
+                .setTitle(R.string.add)
                 .setView(layout)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     String pkg = etPkg.getText() != null ? etPkg.getText().toString().trim() : "";
                     String cls = etClass.getText() != null ? etClass.getText().toString().trim() : "";
                     if (cls.isEmpty()) {
-                        Extensions.showMessage(this, "Class name cannot be empty");
+                        MpFeedback.show(this, getString(R.string.dex_class_name_empty), null);
                         return;
                     }
                     if (cls.endsWith(".smali")) cls = cls.substring(0, cls.length() - 6);
                     String fullPath = pkg.isEmpty() ? cls : pkg.replace('.', '/') + "/" + cls;
                     createAndSaveNewClass(fullPath, cls);
-                })
-                .show();
+                }));
     }
 
     private void createAndSaveNewClass(String fullPath, String simpleName) {
@@ -3813,7 +3952,7 @@ public class DexEditorActivity extends BaseActivity {
         progressDialog = new AlertProgress(this);
         progressDialog.setCancelable(false);
         progressDialog.setCanceledOnTouchOutside(false);
-        progressDialog.setMessage("Adding class...");
+        progressDialog.setMessage(getString(R.string.dex_adding_class));
         progressDialog.show();
         AppExecutors.io().execute(() -> {
             try {
@@ -3850,6 +3989,514 @@ public class DexEditorActivity extends BaseActivity {
                 });
             }
         });
+    }
+
+    /** Shows MT-Manager-style rename dialog for a single class or package node. */
+    public void showRenameDialog(TreeNode node) {
+        if (node == null || classTree == null || classTree.classMap == null) return;
+        final String oldSlash = node.getFullName();
+        final boolean isPackage = node.isDirectory();
+        final float density = getResources().getDisplayMetrics().density;
+        int pad = (int) (16 * density + 0.5f);
+
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+
+        LinearLayout layout = new LinearLayout(dialogContext);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(pad, pad / 2, pad, 0);
+
+        TextInputLayout nameBox = MpFields.outlinedText(dialogContext, null, null, false);
+        nameBox.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        EditText etName = (TextInputEditText) nameBox.getEditText();
+        etName.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        etName.setSingleLine(true);
+        etName.setText(oldSlash);
+        etName.setSelection(etName.getText().length());
+        etName.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                nameBox.setError(null);
+            }
+        });
+        layout.addView(nameBox);
+
+        LinearLayout optRow = new LinearLayout(dialogContext);
+        optRow.setOrientation(LinearLayout.HORIZONTAL);
+        optRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = (int) (6 * density + 0.5f);
+        optRow.setLayoutParams(rowLp);
+
+        MaterialCheckBox cbModifyStrings = MpFields.checkBox(dialogContext,
+                getString(R.string.dex_rename_modify_strings), true, null);
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        cbModifyStrings.setLayoutParams(cbLp);
+        optRow.addView(cbModifyStrings);
+
+        TextView helpBtn = new TextView(dialogContext);
+        helpBtn.setText("?");
+        helpBtn.setTypeface(null, Typeface.BOLD);
+        AppFont.applyTo(helpBtn);
+        helpBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        helpBtn.setTextColor(onSurfaceColor());
+        helpBtn.setGravity(Gravity.CENTER);
+        int helpSize = (int) (48 * density + 0.5f);
+        LinearLayout.LayoutParams helpLp = new LinearLayout.LayoutParams(helpSize, helpSize);
+        helpLp.setMarginStart((int) (4 * density + 0.5f));
+        helpBtn.setLayoutParams(helpLp);
+        TypedValue outValue = new TypedValue();
+        if (dialogContext.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)) {
+            helpBtn.setBackgroundResource(outValue.resourceId);
+        }
+        helpBtn.setContentDescription(getString(R.string.dex_rename_modify_strings));
+        helpBtn.setOnClickListener(v -> DialogUtil.showHorizontal(BaseDialog.builder(this)
+                .setTitle(R.string.dex_rename_modify_strings)
+                .setMessage(R.string.dex_rename_modify_strings_help)
+                .setPositiveButton(android.R.string.ok, null)));
+        optRow.addView(helpBtn);
+        layout.addView(optRow);
+
+        AlertDialog dialog = builder
+                .setTitle(R.string.rename)
+                .setView(layout)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, null)
+                .create();
+        try {
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setSoftInputMode(
+                        WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            }
+        } catch (Exception ignored) {
+        }
+        dialog.setOnShowListener(d -> {
+            etName.requestFocus();
+            try {
+                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(etName, InputMethodManager.SHOW_IMPLICIT);
+            } catch (Exception ignored) {
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String raw = etName.getText() != null ? etName.getText().toString() : "";
+                Set<String> allClasses = classTree.snapshotClassMap().keySet();
+                DexClassRenamer.ValidationResult vr = DexClassRenamer.validate(oldSlash, raw, isPackage, allClasses);
+                if (vr.error() != DexClassRenamer.ValidationError.NONE) {
+                    String msg = switch (vr.error()) {
+                        case EMPTY -> getString(R.string.dex_rename_empty_name);
+                        case INVALID_NAME -> getString(R.string.dex_rename_invalid_name);
+                        case SAME_NAME -> getString(R.string.dex_rename_same_name);
+                        case NO_CLASSES_IN_PACKAGE -> getString(R.string.dex_rename_no_classes);
+                        case TARGET_EXISTS -> getString(R.string.dex_rename_exists, vr.conflictClass());
+                        default -> getString(R.string.dex_rename_invalid_name);
+                    };
+                    nameBox.setError(msg);
+                    return;
+                }
+                dialog.dismiss();
+                executeRename(oldSlash, vr.normalizedTarget(), isPackage, cbModifyStrings.isChecked());
+            });
+        });
+        dialog.show();
+        DialogUtil.keepButtonsHorizontal(dialog);
+    }
+
+    private void executeRename(String oldSlash, String newSlash, boolean isPackage, boolean modifyCommonStrings) {
+        if (classTree == null) return;
+
+        final Set<String> openSmaliTabClasses = new HashSet<>();
+        final Map<String, String> openTabsContent = new HashMap<>();
+        for (int i = 0; i < tabs.size(); i++) {
+            EditorTab tab = tabs.get(i);
+            if (tab.type == 0) {
+                openSmaliTabClasses.add(tab.className);
+                UnifiedEditorFragment ef = getFragmentAtIndex(i);
+                String liveText = (ef != null && ef.getEditor() != null) ? ef.getEditor().getText().toString() : "";
+                if (!liveText.isEmpty()) {
+                    openTabsContent.put(tab.className, liveText);
+                } else if (tab.content != null && !tab.content.isEmpty()) {
+                    openTabsContent.put(tab.className, tab.content);
+                }
+            }
+        }
+        final Set<String> expandedPaths = new HashSet<>();
+        collectExpandedPaths(treeRoots, expandedPaths);
+
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        AlertProgress pd = new AlertProgress(this);
+        pd.setTitle(getString(R.string.rename));
+        pd.setMessage(getString(R.string.dex_rename_processing));
+        pd.setCancelable(false);
+        pd.setCanceledOnTouchOutside(false);
+        pd.setOnCancelListener(() -> cancelled.set(true));
+        pd.show();
+        progressDialog = pd;
+
+        AppExecutors.io().execute(() -> {
+            try {
+                Map<String, ClassDef> snapshot = classTree.snapshotClassMap();
+                Map<String, String> pendingMap = classTree.getPendingSmaliMap();
+
+                LinkedHashMap<String, String> renameMap = DexClassRenamer.buildRenameMap(
+                        oldSlash, newSlash, isPackage, snapshot.keySet());
+                if (renameMap.isEmpty()) {
+                    AppExecutors.runOnUiIfAlive(DexEditorActivity.this, pd::dismiss);
+                    return;
+                }
+                DexClassRenamer.RenameContext ctx = DexClassRenamer.prepare(renameMap, modifyCommonStrings);
+
+                Map<DexBackedDexFile, Boolean> dexRelevantCache = new HashMap<>();
+                List<Map.Entry<String, ClassDef>> candidates = new ArrayList<>();
+                for (Map.Entry<String, ClassDef> entry : snapshot.entrySet()) {
+                    if (cancelled.get()) break;
+                    String cls = entry.getKey();
+                    if (renameMap.containsKey(cls)
+                            || openTabsContent.containsKey(cls)
+                            || pendingMap.containsKey(cls)) {
+                        candidates.add(entry);
+                        continue;
+                    }
+                    ClassDef def = entry.getValue();
+                    if (def instanceof DexBackedClassDef backedDef) {
+                        Boolean dexHit = dexRelevantCache.get(backedDef.dexFile);
+                        if (dexHit == null) {
+                            dexHit = DexClassRenamer.dexMayReference(backedDef.dexFile, ctx);
+                            dexRelevantCache.put(backedDef.dexFile, dexHit);
+                        }
+                        if (!dexHit) {
+                            continue;
+                        }
+                    }
+                    if (DexClassRenamer.classMayReference(def, ctx)) {
+                        candidates.add(entry);
+                    }
+                }
+
+                if (cancelled.get()) {
+                    AppExecutors.runOnUiIfAlive(DexEditorActivity.this, pd::dismiss);
+                    return;
+                }
+
+                int resolvedVer = dexVersion > 0 ? dexVersion : classTree.getOpenedDexVersion();
+                final int targetVer = resolvedVer > 0 ? resolvedVer : 35;
+
+                final int total = candidates.size();
+                final AtomicInteger processed = new AtomicInteger(0);
+                final AtomicInteger totalReplaced = new AtomicInteger(0);
+                final AtomicInteger affectedClasses = new AtomicInteger(0);
+                final Map<String, ClassDef> assembledDefs = new ConcurrentHashMap<>();
+                final Map<String, String> rawPendingSmali = new ConcurrentHashMap<>();
+                final Map<String, String> updatedTabsSmali = new ConcurrentHashMap<>();
+                final List<String> targetErrors = Collections.synchronizedList(new ArrayList<>());
+                final List<String> failedRefClasses = Collections.synchronizedList(new ArrayList<>());
+
+                int numThreads = total > 16
+                        ? Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() - 1))
+                        : 1;
+                ExecutorService pool = numThreads > 1 ? Executors.newFixedThreadPool(numThreads) : null;
+                try {
+                    if (pool == null) {
+                        for (Map.Entry<String, ClassDef> entry : candidates) {
+                            if (cancelled.get()) break;
+                            processRenameCandidate(entry.getKey(), entry.getValue(), renameMap, ctx,
+                                    openSmaliTabClasses, openTabsContent, targetVer, assembledDefs, rawPendingSmali,
+                                    updatedTabsSmali, targetErrors, failedRefClasses,
+                                    totalReplaced, affectedClasses);
+                            int p = processed.incrementAndGet();
+                            if (p % 10 == 0 || p == total) {
+                                pd.setProgress(p, total);
+                            }
+                        }
+                    } else {
+                        List<Future<?>> futures = new ArrayList<>(numThreads);
+                        int chunk = Math.max(1, (total + numThreads - 1) / numThreads);
+                        for (int start = 0; start < total; start += chunk) {
+                            final int from = start;
+                            final int to = Math.min(start + chunk, total);
+                            futures.add(pool.submit(() -> {
+                                for (int idx = from; idx < to; idx++) {
+                                    if (cancelled.get()) return;
+                                    Map.Entry<String, ClassDef> entry = candidates.get(idx);
+                                    processRenameCandidate(entry.getKey(), entry.getValue(), renameMap, ctx,
+                                            openSmaliTabClasses, openTabsContent, targetVer, assembledDefs, rawPendingSmali,
+                                            updatedTabsSmali, targetErrors, failedRefClasses,
+                                            totalReplaced, affectedClasses);
+                                    int p = processed.incrementAndGet();
+                                    if (p % 10 == 0 || p == total) {
+                                        pd.setProgress(p, total);
+                                    }
+                                }
+                            }));
+                        }
+                        for (Future<?> f : futures) f.get();
+                    }
+                } finally {
+                    if (pool != null) pool.shutdownNow();
+                }
+
+                if (cancelled.get()) {
+                    AppExecutors.runOnUiIfAlive(DexEditorActivity.this, pd::dismiss);
+                    return;
+                }
+
+                if (!targetErrors.isEmpty()) {
+                    String errText = String.join("\n", targetErrors);
+                    AppExecutors.runOnUiIfAlive(DexEditorActivity.this, () -> {
+                        pd.dismiss();
+                        showErrorDialog(getString(R.string.dex_rename_target_failed, errText));
+                    });
+                    return;
+                }
+
+                classTree.applyClassRenames(renameMap, assembledDefs, rawPendingSmali);
+                final List<TreeNode> roots = classTree.buildFullTree();
+                final List<TreeNode> modified = classTree.buildEditedFullTree();
+
+                Set<String> mappedExpanded = remapExpandedPaths(expandedPaths, oldSlash, newSlash, isPackage);
+                addAncestorPaths(mappedExpanded, newSlash);
+                if (isPackage) mappedExpanded.add(newSlash);
+                restoreExpandedPaths(roots, mappedExpanded);
+
+                final int finalReplaced = totalReplaced.get();
+                final int finalAffected = affectedClasses.get();
+
+                AppExecutors.runOnUiIfAlive(DexEditorActivity.this, () -> {
+                    pd.dismiss();
+                    treeRoots.clear();
+                    treeRoots.addAll(roots);
+                    modifiedNodes.clear();
+                    modifiedNodes.addAll(modified);
+
+                    for (int i = 0; i < historyNodes.size(); i++) {
+                        TreeNode hn = historyNodes.get(i);
+                        String mapped = renameMap.get(hn.getFullName());
+                        if (mapped != null) {
+                            historyNodes.set(i, new TreeNode(
+                                    SmaliHelper.extractSimpleName(mapped), mapped, 0, false));
+                        }
+                    }
+
+                    // Pass 1: update open Smali tabs in place before shifting indices.
+                    for (int i = 0; i < tabs.size(); i++) {
+                        EditorTab tab = tabs.get(i);
+                        if (tab.type != 0) continue;
+                        String oldTabCls = tab.className;
+                        String newCls = renameMap.get(oldTabCls);
+                        String updatedSmali = updatedTabsSmali.get(oldTabCls);
+                        if (newCls != null) {
+                            String newTitle = SmaliHelper.extractSimpleName(newCls);
+                            tab.className = newCls;
+                            tab.title = newTitle;
+                            tab.subtitle = null;
+                            if (updatedSmali != null) {
+                                tab.content = updatedSmali;
+                                tab.originalContent = updatedSmali;
+                                tab.isModified = false;
+                            }
+                            UnifiedEditorFragment ef = getFragmentAtIndex(i);
+                            if (ef != null) {
+                                ef.updateClassInfo(newCls, newTitle);
+                                if (updatedSmali != null) {
+                                    ef.setText(updatedSmali);
+                                    tab.isModified = false;
+                                }
+                            }
+                        } else if (updatedSmali != null) {
+                            tab.content = updatedSmali;
+                            tab.originalContent = updatedSmali;
+                            tab.isModified = false;
+                            UnifiedEditorFragment ef = getFragmentAtIndex(i);
+                            if (ef != null) {
+                                ef.setText(updatedSmali);
+                                tab.isModified = false;
+                            }
+                        }
+                    }
+
+                    // Pass 2: remove stale Java/Graph tabs for renamed classes while preserving selection.
+                    boolean removedCurrentTab = false;
+                    boolean shiftedCurrentTab = false;
+                    for (int i = tabs.size() - 1; i >= 0; i--) {
+                        EditorTab tab = tabs.get(i);
+                        if (tab.type != 0 && renameMap.containsKey(tab.className)) {
+                            tabs.remove(i);
+                            if (i == currentTabIndex) {
+                                removedCurrentTab = true;
+                            } else if (i < currentTabIndex) {
+                                currentTabIndex--;
+                                shiftedCurrentTab = true;
+                            }
+                        }
+                    }
+                    tabAdapter.notifyDataSetChanged();
+                    tabsAdapter.notifyDataSetChanged();
+                    if (removedCurrentTab || shiftedCurrentTab) {
+                        if (tabs.isEmpty()) {
+                            currentTabIndex = -1;
+                            hideEditor();
+                        } else {
+                            currentTabIndex = Math.max(0, Math.min(currentTabIndex, tabs.size() - 1));
+                            viewPager.setCurrentItem(currentTabIndex, false);
+                        }
+                    }
+                    updateToolbar();
+
+                    needsModifiedTreeRebuild = false;
+                    needsExplorerRefresh = true;
+                    isChanged = true;
+                    refreshExplorerPage(0);
+                    refreshExplorerPage(1);
+
+                    Notify_MT.Notify(DexEditorActivity.this,
+                            getString(R.string.info),
+                            getString(R.string.dex_rename_result_fmt, finalReplaced, finalAffected),
+                            getString(R.string.close));
+
+                    if (!failedRefClasses.isEmpty() && !isFinishing() && !isDestroyed()) {
+                        StringBuilder errSb = new StringBuilder();
+                        int limit = Math.min(failedRefClasses.size(), 20);
+                        for (int i = 0; i < limit; i++) {
+                            if (i > 0) errSb.append("\n");
+                            errSb.append(failedRefClasses.get(i));
+                        }
+                        if (failedRefClasses.size() > 20) {
+                            errSb.append("\n... and ").append(failedRefClasses.size() - 20).append(" more.");
+                        }
+                        new MaterialAlertDialogBuilder(DexEditorActivity.this)
+                                .setTitle(R.string.replacement_errors)
+                                .setMessage(errSb.toString())
+                                .setPositiveButton(android.R.string.ok, null)
+                                .show();
+                    }
+                });
+            } catch (Exception e) {
+                AppExecutors.runOnUiIfAlive(DexEditorActivity.this, () -> {
+                    pd.dismiss();
+                    showErrorDialog(e.getMessage() != null ? e.getMessage() : e.toString());
+                });
+            }
+        });
+    }
+
+    private void processRenameCandidate(String cls,
+                                        ClassDef def,
+                                        Map<String, String> renameMap,
+                                        DexClassRenamer.RenameContext ctx,
+                                        Set<String> openSmaliTabClasses,
+                                        Map<String, String> openTabsContent,
+                                        int targetVer,
+                                        Map<String, ClassDef> assembledDefs,
+                                        Map<String, String> rawPendingSmali,
+                                        Map<String, String> updatedTabsSmali,
+                                        List<String> targetErrors,
+                                        List<String> failedRefClasses,
+                                        AtomicInteger totalReplaced,
+                                        AtomicInteger affectedClasses) {
+        boolean isRenamedTarget = renameMap.containsKey(cls);
+        try {
+            String smali = openTabsContent.containsKey(cls)
+                    ? openTabsContent.get(cls)
+                    : classTree.getSmaliByType(def);
+            DexClassRenamer.RewriteResult rr = DexClassRenamer.rewriteSmali(smali, ctx);
+            if (!isRenamedTarget && rr.replacements() == 0) {
+                return;
+            }
+            String targetName = isRenamedTarget ? renameMap.get(cls) : cls;
+            try {
+                ClassDef newDef = Smali.assemble(rr.text(), SharedSmaliUtils.ASSEMBLE_OPTIONS, targetVer);
+                String expectedType = "L" + targetName + ";";
+                if (!expectedType.equals(newDef.getType())) {
+                    String mismatchMsg = "assembled type mismatch (" + newDef.getType() + ")";
+                    if (isRenamedTarget) {
+                        targetErrors.add(cls + ": " + mismatchMsg);
+                        return;
+                    }
+                    rawPendingSmali.put(cls, rr.text());
+                    failedRefClasses.add(cls + " (Saved as raw): " + mismatchMsg);
+                } else {
+                    assembledDefs.put(targetName, newDef);
+                }
+            } catch (Exception asmEx) {
+                String msg = asmEx.getMessage() != null ? asmEx.getMessage() : asmEx.toString();
+                if (isRenamedTarget) {
+                    targetErrors.add(cls + ": " + msg);
+                    return;
+                }
+                rawPendingSmali.put(cls, rr.text());
+                failedRefClasses.add(cls + " (Saved as raw): " + msg);
+            }
+            totalReplaced.addAndGet(rr.replacements());
+            affectedClasses.incrementAndGet();
+            if (openSmaliTabClasses.contains(cls)) {
+                updatedTabsSmali.put(cls, rr.text());
+            }
+        } catch (Exception e) {
+            String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            if (isRenamedTarget) {
+                targetErrors.add(cls + ": " + msg);
+            } else {
+                failedRefClasses.add(cls + ": " + msg);
+            }
+        }
+    }
+
+    private static void collectExpandedPaths(List<TreeNode> nodes, Set<String> out) {
+        if (nodes == null) return;
+        for (TreeNode n : nodes) {
+            if (n.isDirectory() && n.isExpanded()) {
+                out.add(n.getFullName());
+            }
+            if (!n.getChildren().isEmpty()) {
+                collectExpandedPaths(n.getChildren(), out);
+            }
+        }
+    }
+
+    private static Set<String> remapExpandedPaths(Set<String> expanded,
+                                                    String oldSlash,
+                                                    String newSlash,
+                                                    boolean isPackage) {
+        Set<String> out = new HashSet<>();
+        if (!isPackage) {
+            out.addAll(expanded);
+            return out;
+        }
+        String prefix = oldSlash + "/";
+        for (String p : expanded) {
+            if (p.equals(oldSlash)) {
+                out.add(newSlash);
+            } else if (p.startsWith(prefix)) {
+                out.add(newSlash + p.substring(oldSlash.length()));
+            } else {
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
+    private static void addAncestorPaths(Set<String> out, String slashPath) {
+        int idx = 0;
+        while ((idx = slashPath.indexOf('/', idx)) != -1) {
+            out.add(slashPath.substring(0, idx));
+            idx++;
+        }
+    }
+
+    private static void restoreExpandedPaths(List<TreeNode> nodes, Set<String> expanded) {
+        if (nodes == null || expanded.isEmpty()) return;
+        for (TreeNode n : nodes) {
+            if (n.isDirectory() && expanded.contains(n.getFullName())) {
+                n.setExpanded(true);
+            }
+            if (!n.getChildren().isEmpty()) {
+                restoreExpandedPaths(n.getChildren(), expanded);
+            }
+        }
     }
 
     private static class ImportItem {
@@ -4035,6 +4682,25 @@ public class DexEditorActivity extends BaseActivity {
         }
     }
 
+    private void updateDrawerHomeState() {
+        if (drawerDexHome == null || drawerDexHomeTitle == null || drawerDexHomeIcon == null) return;
+        boolean isHomeSelected = viewPager == null || viewPager.getVisibility() != View.VISIBLE;
+        int onSurface = onSurfaceColor();
+        int selectedColor = themeColor(com.google.android.material.R.attr.colorPrimary, onSurface);
+        int surface = surfaceColor();
+        int selectedBg = themeColor(com.google.android.material.R.attr.colorSecondaryContainer, 0xFFD6E3F0);
+
+        drawerDexHomeTitle.setTextColor(isHomeSelected ? selectedColor : onSurface);
+        drawerDexHomeIcon.setImageTintList(ColorStateList.valueOf(isHomeSelected ? selectedColor : onSurface));
+        drawerDexHome.setBackgroundColor(isHomeSelected ? selectedBg : surface);
+
+        if (drawerArscSwitch != null && drawerArscSwitchTitle != null && drawerArscSwitchIcon != null) {
+            drawerArscSwitchTitle.setTextColor(onSurface);
+            drawerArscSwitchIcon.setImageTintList(ColorStateList.valueOf(onSurface));
+            drawerArscSwitch.setBackgroundColor(surface);
+        }
+    }
+
     public class TabsAdapter extends RecyclerView.Adapter<TabsAdapter.ViewHolder> {
         private int swipedPosition = -1;
 
@@ -4048,126 +4714,109 @@ public class DexEditorActivity extends BaseActivity {
         @SuppressLint("SetTextI18n")
         @Override
         public void onBindViewHolder(@NonNull ViewHolder holder, @SuppressLint("RecyclerView") int position) {
-            boolean isSelected;
-            int skyColor = Color.parseColor("#00B0FF");
+            int selectedColor = themeColor(com.google.android.material.R.attr.colorPrimary, onSurfaceColor());
             float swipeWidth = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 120, getResources().getDisplayMetrics());
 
             // Reset sticky state
             holder.mainView.animate().cancel();
             holder.mainView.setTranslationX(position == swipedPosition ? swipeWidth : 0);
 
-            if (position == 0) {
-                isSelected = viewPager.getVisibility() != View.VISIBLE;
-                holder.title.setText(R.string.dex_editor_plus);
-                int onSurface = onSurfaceColor();
-                holder.title.setTextColor(isSelected ? skyColor : onSurface);
-                holder.path.setVisibility(View.GONE);
-                holder.icon.setImageResource(R.drawable.baseline_home_24);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    holder.icon.setImageTintList(ColorStateList.valueOf(isSelected ? skyColor : onSurface));
-                } else holder.icon.setColorFilter(new LightingColorFilter(onSurface, isSelected ? skyColor : onSurface));
-                holder.mainView.setOnClickListener(v -> {
-                    hideEditor();
-                    drawerLayout.closeDrawer(GravityCompat.START);
-                });
-                holder.menuView.setVisibility(View.GONE);
-                holder.mainView.setOnTouchListener(null);
+            EditorTab tab = tabs.get(position);
+            boolean isSelected = (viewPager.getVisibility() == View.VISIBLE && position == currentTabIndex);
+            holder.title.setText((tab.isModified ? "*" : "") + tab.title);
+            int onSurface = onSurfaceColor();
+            holder.title.setTextColor(isSelected ? selectedColor : onSurface);
+
+            holder.path.setVisibility(View.VISIBLE);
+            holder.path.setText(tab.className);
+            if (tab.type == 1) {
+                holder.icon.setImageResource(R.drawable.ic_java_mt);
+            } else if (tab.type == 2) {
+                holder.icon.setImageResource(R.drawable.ic_flow_diagram);
             } else {
-                int tabIndex = position - 1;
-                EditorTab tab = tabs.get(tabIndex);
-                isSelected = (viewPager.getVisibility() == View.VISIBLE && tabIndex == currentTabIndex);
-                holder.title.setText((tab.isModified ? "*" : "") + tab.title); // highlight the spcific edited classes with star
-                int onSurface = onSurfaceColor();
-                holder.title.setTextColor(isSelected ? skyColor : onSurface);
-
-                holder.path.setVisibility(View.VISIBLE);
-                holder.path.setText(tab.className);
-                if (tab.type == 1) {
-                    holder.icon.setImageResource(R.drawable.ic_java_mt);
-                } else if (tab.type == 2) {
-                    holder.icon.setImageResource(R.drawable.ic_flow_diagram);
-                } else {
-                    holder.icon.setImageResource(R.drawable.ic_edit_mt);
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    holder.icon.setImageTintList(ColorStateList.valueOf(isSelected ? skyColor : onSurface));
-                } else holder.icon.setColorFilter(new LightingColorFilter(onSurface, isSelected ? skyColor : onSurface));
-
-                holder.mainView.setOnClickListener(v -> {
-                    int currentPos = holder.getBindingAdapterPosition();
-                    if (currentPos == RecyclerView.NO_POSITION) return;
-
-                    if (v.getTranslationX() != 0) {
-                        v.animate().translationX(0).setDuration(150).start();
-                        swipedPosition = -1;
-                        return;
-                    }
-
-                    final int targetTabIndex = currentPos - 1;
-                    showEditor(targetTabIndex);
-                    drawerLayout.closeDrawer(GravityCompat.START);
-                });
-
-                holder.mainView.setOnTouchListener(new View.OnTouchListener() {
-                    private final int touchSlop = ViewConfiguration.get(getApplicationContext()).getScaledTouchSlop();
-                    private float startX;
-                    private float initialX;
-                    private boolean isDragging = false;
-
-                    @SuppressLint("ClickableViewAccessibility")
-                    @Override
-                    public boolean onTouch(View v, MotionEvent event) {
-                        switch (event.getAction()) {
-                            case MotionEvent.ACTION_DOWN:
-                                initialX = event.getRawX();
-                                startX = v.getTranslationX();
-                                isDragging = false;
-                                break;
-                            case MotionEvent.ACTION_MOVE:
-                                float diff = event.getRawX() - initialX;
-                                if (Math.abs(diff) > touchSlop || isDragging) {
-                                    isDragging = true;
-                                    v.setTranslationX(Math.max(0, Math.min(startX + diff, swipeWidth)));
-                                    v.getParent().requestDisallowInterceptTouchEvent(true);
-                                    return true;
-                                }
-                                break;
-                            case MotionEvent.ACTION_UP:
-                            case MotionEvent.ACTION_CANCEL:
-                                if (isDragging) {
-                                    float target = v.getTranslationX() > swipeWidth / 3 ? swipeWidth : 0;
-                                    v.animate().translationX(target).setDuration(150).start();
-                                    int oldSwiped = swipedPosition;
-                                    swipedPosition = target > 0 ? holder.getBindingAdapterPosition() : -1;
-                                    if (oldSwiped != -1 && oldSwiped != swipedPosition)
-                                        notifyItemChanged(oldSwiped);
-                                    return true;
-                                }
-                                break;
-                        }
-                        return false;
-                    }
-                });
-
-                holder.menuView.setVisibility(View.VISIBLE);
-                holder.menuClose.setOnClickListener(v -> {
-                    int currentPos = holder.getBindingAdapterPosition();
-                    if (currentPos != RecyclerView.NO_POSITION) {
-                        swipedPosition = -1;
-                        holder.mainView.setTranslationX(0);
-                        closeTab(currentPos - 1);
-                    }
-                });
-                holder.menuLocate.setOnClickListener(v -> {
-                    int currentPos = holder.getBindingAdapterPosition();
-                    if (currentPos != RecyclerView.NO_POSITION) {
-                        swipedPosition = -1;
-                        holder.mainView.animate().translationX(0).setDuration(200).start();
-                        locateClass(tabs.get(currentPos - 1).className);
-                        drawerLayout.closeDrawers();
-                    }
-                });
+                holder.icon.setImageResource(R.drawable.ic_edit_mt);
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                holder.icon.setImageTintList(ColorStateList.valueOf(isSelected ? selectedColor : onSurface));
+            } else {
+                holder.icon.setColorFilter(new LightingColorFilter(onSurface, isSelected ? selectedColor : onSurface));
+            }
+
+            holder.mainView.setOnClickListener(v -> {
+                int currentPos = holder.getBindingAdapterPosition();
+                if (currentPos == RecyclerView.NO_POSITION) return;
+
+                if (v.getTranslationX() != 0) {
+                    v.animate().translationX(0).setDuration(150).start();
+                    swipedPosition = -1;
+                    return;
+                }
+
+                showEditor(currentPos);
+                drawerLayout.closeDrawer(GravityCompat.START);
+            });
+
+            holder.mainView.setOnTouchListener(new View.OnTouchListener() {
+                private final int touchSlop = ViewConfiguration.get(getApplicationContext()).getScaledTouchSlop();
+                private float startX;
+                private float initialX;
+                private boolean isDragging = false;
+
+                @SuppressLint("ClickableViewAccessibility")
+                @Override
+                public boolean onTouch(View v, MotionEvent event) {
+                    switch (event.getAction()) {
+                        case MotionEvent.ACTION_DOWN:
+                            initialX = event.getRawX();
+                            startX = v.getTranslationX();
+                            isDragging = false;
+                            break;
+                        case MotionEvent.ACTION_MOVE:
+                            float diff = event.getRawX() - initialX;
+                            if (Math.abs(diff) > touchSlop || isDragging) {
+                                isDragging = true;
+                                v.setTranslationX(Math.max(0, Math.min(startX + diff, swipeWidth)));
+                                v.getParent().requestDisallowInterceptTouchEvent(true);
+                                return true;
+                            }
+                            break;
+                        case MotionEvent.ACTION_UP:
+                        case MotionEvent.ACTION_CANCEL:
+                            if (isDragging) {
+                                float target = v.getTranslationX() > swipeWidth / 3 ? swipeWidth : 0;
+                                v.animate().translationX(target).setDuration(150).start();
+                                int oldSwiped = swipedPosition;
+                                swipedPosition = target > 0 ? holder.getBindingAdapterPosition() : -1;
+                                if (oldSwiped != -1 && oldSwiped != swipedPosition) {
+                                    notifyItemChanged(oldSwiped);
+                                }
+                                return true;
+                            }
+                            break;
+                    }
+                    return false;
+                }
+            });
+
+            holder.menuView.setVisibility(View.VISIBLE);
+            holder.menuClose.setOnClickListener(v -> {
+                int currentPos = holder.getBindingAdapterPosition();
+                if (currentPos != RecyclerView.NO_POSITION) {
+                    swipedPosition = -1;
+                    holder.mainView.setTranslationX(0);
+                    closeTab(currentPos);
+                }
+            });
+            holder.menuLocate.setOnClickListener(v -> {
+                int currentPos = holder.getBindingAdapterPosition();
+                if (currentPos != RecyclerView.NO_POSITION) {
+                    swipedPosition = -1;
+                    holder.mainView.animate().translationX(0).setDuration(200).start();
+                    locateClass(tabs.get(currentPos).className);
+                    drawerLayout.closeDrawers();
+                }
+            });
+
             // A soft material container tone instead of a hard-coded light blue, which
             // vanished against a light surface and glared against a dark one.
             holder.mainView.setBackgroundColor(isSelected
@@ -4216,11 +4865,7 @@ public class DexEditorActivity extends BaseActivity {
 
         @Override
         public int getItemCount() {
-            return tabs.size() + 1;
-        }
-
-        private void hideEditor() {
-            DexEditorActivity.this.hideEditor();
+            return tabs.size();
         }
 
         public static class ViewHolder extends RecyclerView.ViewHolder {
@@ -4243,5 +4888,82 @@ public class DexEditorActivity extends BaseActivity {
                 menuLocate = itemView.findViewById(R.id.menu_locate);
             }
         }
+    }
+
+    private void resolveResourceIdsInCurrentSmali() {
+        UnifiedEditorFragment frag = getCurrentFragment();
+        if (frag == null || frag.getEditor() == null) return;
+        String currentText = frag.getEditor().getText().toString();
+        java.util.List<String> dexPaths = getIntent().getStringArrayListExtra("SelectedDexFiles");
+        String explicitApk = getIntent().getStringExtra("apkPath");
+        java.io.File candidate = io.github.abdurazaaqmohammed.feature.dex.DexResourceIdResolver
+                .findCandidateArscOrApk(dexPaths, explicitApk);
+        if (candidate != null) {
+            applyResourceResolutionFromFile(frag, candidate, currentText);
+            return;
+        }
+        io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog.Properties props =
+                new io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog.Properties();
+        props.selection_type = io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog.FILE_SELECT;
+        props.selection_mode = io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog.SINGLE_MODE;
+        props.extensions = new String[]{"apk", "arsc", "zip"};
+        io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog picker =
+                new io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog(this, props);
+        picker.setTitle(getString(R.string.dex_resolve_res_pick_apk));
+        picker.setDialogSelectionListener(paths -> {
+            if (paths != null && paths.length > 0) {
+                applyResourceResolutionFromFile(frag, new java.io.File(paths[0]), currentText);
+            }
+        });
+        picker.show();
+    }
+
+    private void applyResourceResolutionFromFile(UnifiedEditorFragment frag,
+                                                 java.io.File apkOrArsc,
+                                                 String originalSmali) {
+        io.github.abdurazaaqmohammed.util.misc.AppExecutors.io().execute(() -> {
+            try {
+                // Extraction scans the whole snapshot; keep it off the UI thread.
+                if (io.github.abdurazaaqmohammed.feature.dex.DexResourceIdResolver
+                        .extractUniqueResourceIds(originalSmali).isEmpty()) {
+                    io.github.abdurazaaqmohammed.util.misc.AppExecutors.runOnUiIfAlive(this,
+                            () -> Extensions.showMessage(this, R.string.dex_resolve_res_none_found));
+                    return;
+                }
+                java.util.Map<Integer, String> resMap =
+                        io.github.abdurazaaqmohammed.feature.dex.DexResourceIdResolver
+                                .loadResourceMapFromFile(apkOrArsc);
+                io.github.abdurazaaqmohammed.feature.dex.DexResourceIdResolver.AnnotationResult result =
+                        io.github.abdurazaaqmohammed.feature.dex.DexResourceIdResolver
+                                .annotateSmaliResourceIdsWithReport(originalSmali, resMap);
+                io.github.abdurazaaqmohammed.util.misc.AppExecutors.runOnUiIfAlive(this, () -> {
+                    // The editor is editable while the table loads; never replace
+                    // newer content with the snapshot that was sent to the worker.
+                    if (frag != getCurrentFragment() || frag.getEditor() == null
+                            || !frag.getEditor().getText().toString().equals(originalSmali)) {
+                        Extensions.showMessage(this, R.string.dex_resolve_res_stale);
+                        return;
+                    }
+                    if (result.resolvedIds == 0 || result.text.equals(originalSmali)) {
+                        Extensions.showMessage(this, R.string.dex_resolve_res_none_found);
+                        return;
+                    }
+                    io.github.rosemoe.sora.text.Content content = frag.getEditor().getText();
+                    int lastLine = content.getLineCount() - 1;
+                    int lastColumn = content.getColumnCount(lastLine);
+                    content.beginBatchEdit();
+                    try {
+                        content.replace(0, 0, lastLine, lastColumn, result.text);
+                    } finally {
+                        content.endBatchEdit();
+                    }
+                    Extensions.showMessage(this, getString(R.string.dex_resolve_res_applied,
+                            result.resolvedIds));
+                });
+            } catch (Exception e) {
+                io.github.abdurazaaqmohammed.util.misc.AppExecutors.runOnUiIfAlive(this,
+                        () -> showErrorDialog(e.getMessage()));
+            }
+        });
     }
 }

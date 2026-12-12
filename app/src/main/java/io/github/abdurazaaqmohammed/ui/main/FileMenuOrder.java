@@ -26,18 +26,24 @@ public final class FileMenuOrder {
     public static final String PROPERTIES = "properties";
     public static final String SHARE = "share";
     public static final String OPEN_WITH = "open_with";
+    public static final String COMPILE = "compile";
+    public static final String OPEN_DATABASE = "open_database";
     public static final String BOOKMARK = "bookmark";
     public static final String PIN_FOLDER = "pin_folder";
     public static final String SYMLINK = "symlink";
+    public static final String BATCH_CHMOD = "batch_chmod";
     public static final String CMD = "cmd";
     public static final String CHECK = "check";
+    public static final String VERIFY_ARCHIVE = "verify_archive";
     public static final String BATCH_SIGN = "batch_sign";
     public static final String BATCH_OPT = "batch_opt";
     public static final String BATCH_INSTALL = "batch_install";
     public static final String EXTRACT = "extract";
     public static final String CMP_ZIP = "cmp_zip";
     public static final String CMP_ARSC = "cmp_arsc";
+    public static final String CMP_AXML = "cmp_axml";
     public static final String CMP_TEXT = "cmp_text";
+    public static final String CMP_HEX = "cmp_hex";
     public static final String CMP_HASH = "cmp_hash";
     public static final String CMP_APK = "cmp_apk";
     public static final String CMP_DEX = "cmp_dex";
@@ -55,12 +61,12 @@ public final class FileMenuOrder {
     public static final String WEB_PREVIEW_REFRESH = "web_preview_refresh";
 
     public static final String[] DEFAULT_ORDER = {
-            COPY, MOVE, RENAME, DELETE, SHARE, OPEN_WITH,
+            COPY, MOVE, RENAME, DELETE, SHARE, OPEN_WITH, COMPILE, OPEN_DATABASE,
             WEB_PREVIEW_OPEN, WEB_PREVIEW_PROJECT, WEB_PREVIEW_ADD_LIBRARY,
             WEB_PREVIEW_INSPECT, WEB_PREVIEW_REFRESH,
-            COMPRESS, EXTRACT, SPLIT, MERGE_SPLIT, BOOKMARK, PIN_FOLDER, SYMLINK, PROPERTIES,
-            RESTORE, CMD, CHECK, HIDE, BATCH_SIGN, BATCH_OPT, BATCH_INSTALL,
-            CMP_ZIP, CMP_ARSC, CMP_TEXT, CMP_HASH, CMP_APK, CMP_DEX,
+            COMPRESS, EXTRACT, SPLIT, MERGE_SPLIT, BOOKMARK, PIN_FOLDER, SYMLINK, BATCH_CHMOD, PROPERTIES,
+            RESTORE, CMD, CHECK, VERIFY_ARCHIVE, HIDE, BATCH_SIGN, BATCH_OPT, BATCH_INSTALL,
+            CMP_ZIP, CMP_ARSC, CMP_AXML, CMP_TEXT, CMP_HEX, CMP_HASH, CMP_APK, CMP_DEX,
             BATCH_CROP, BATCH_EXIF, BATCH_STRIP_META
     };
 
@@ -181,18 +187,24 @@ public final class FileMenuOrder {
             case PROPERTIES -> context.getString(R.string.properties);
             case SHARE -> context.getString(R.string.share);
             case OPEN_WITH -> context.getString(R.string.open_with);
+            case COMPILE -> context.getString(R.string.compile);
+            case OPEN_DATABASE -> context.getString(R.string.database_open_folder);
             case BOOKMARK -> context.getString(R.string.bookmark);
             case PIN_FOLDER -> context.getString(R.string.pin_folder);
             case SYMLINK -> context.getString(R.string.symlink);
+            case BATCH_CHMOD -> context.getString(R.string.batch_permissions);
             case CMD -> context.getString(R.string.command_helper);
             case CHECK -> context.getString(R.string.checksums);
+            case VERIFY_ARCHIVE -> context.getString(R.string.archive_integrity_title);
             case BATCH_SIGN -> context.getString(R.string.batch_sign);
             case BATCH_OPT -> context.getString(R.string.batch_optimize);
             case BATCH_INSTALL -> context.getString(R.string.batch_install);
             case EXTRACT -> context.getString(R.string.extract) + (direction != null && !direction.isEmpty() ? ' ' + direction : "");
             case CMP_ZIP -> context.getString(R.string.compare_zip);
             case CMP_ARSC -> context.getString(R.string.compare_arsc);
+            case CMP_AXML -> context.getString(R.string.compare_axml);
             case CMP_TEXT -> context.getString(R.string.compare_text);
+            case CMP_HEX -> context.getString(R.string.compare_hex);
             case CMP_HASH -> context.getString(R.string.compare_hashes);
             case CMP_APK -> context.getString(R.string.compare_apks);
             case CMP_DEX -> context.getString(R.string.compare_dex);
@@ -236,17 +248,22 @@ public final class FileMenuOrder {
             case PROPERTIES -> R.drawable.baseline_info_24;
             case SHARE -> R.drawable.baseline_share_24;
             case OPEN_WITH -> R.drawable.baseline_open_in_new_24;
+            case COMPILE -> R.drawable.gavel_24px;
+            case OPEN_DATABASE -> R.drawable.ic_database_24px;
             case BOOKMARK -> android.R.drawable.ic_input_get;
             case PIN_FOLDER -> R.drawable.keep_24px;
             case SYMLINK -> R.drawable.ic_link_24;
+            case BATCH_CHMOD -> R.drawable.lock_24px;
             case CMD -> R.drawable.terminal_24px;
             case CHECK -> R.drawable.tag_24px;
+            case VERIFY_ARCHIVE -> R.drawable.baseline_check_circle_24;
             case BATCH_SIGN, BATCH_OPT, BATCH_INSTALL -> R.drawable.apk_document_24px;
             case EXTRACT -> R.drawable.baseline_compress_24;
             case SPLIT -> R.drawable.call_split_24px;
             case MERGE_SPLIT -> R.drawable.baseline_compress_24;
-            case CMP_ZIP, CMP_ARSC -> R.drawable.baseline_swap_horiz_24;
+            case CMP_ZIP, CMP_ARSC, CMP_AXML -> R.drawable.baseline_swap_horiz_24;
             case CMP_TEXT, CMP_HASH, CMP_APK, CMP_DEX -> R.drawable.baseline_swap_horiz_24;
+            case CMP_HEX -> R.drawable.hex_keyboard_24px;
             case BATCH_CROP -> R.drawable.edit_24px;
             case BATCH_EXIF -> R.drawable.baseline_text_snippet_24;
             case BATCH_STRIP_META -> R.drawable.baseline_delete_24;
@@ -261,13 +278,15 @@ public final class FileMenuOrder {
                 try {
                     int icon = ExtensionIcons.resId(context,
                             ExtensionRegistry.fileMenuIconName(id), 0);
-                    // External plugins cannot ship icons; mark with the tools glyph.
-                    if (icon == 0 && id != null && id.startsWith("ext:")) {
+                    // Plugins cannot ship icons, and any id missing from the
+                    // switch above must never yield 0: DialogAdapter crashes
+                    // loading drawable resource 0 for such rows.
+                    if (icon == 0) {
                         icon = R.drawable.tools_24px;
                     }
                     yield icon;
                 } catch (Exception ignored) {
-                    yield 0;
+                    yield R.drawable.tools_24px;
                 }
             }
         };

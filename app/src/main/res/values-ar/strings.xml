@@ -1,4 +1,5 @@
 <resources>
+
     <string name="app_name" translatable="false">MPlite</string>
     <string name="success_saved">تم حفظ الملف بنجاح في %s</string>
     <string name="enable_logs">حفظ السجلات</string>
@@ -44,7 +45,7 @@
     <string name="func">الوظائف</string>
     <string name="pkg_name_save">حفظ الملفات باسم الحزمة بدلاً من اسم التطبيق</string>
     <string name="invalid_pkg_name">اسم الحزمة غير صالح</string>
-    <string name="me_confirm_remove">إزالة %1$d إذن (أذونات) محددة نهائيًا؟ سيتم إنشاء نسخة احتياطية (.bak) أولاً.</string>
+    <string name="me_confirm_remove">إزالة %1$d إذن (أذونات) غير محددة نهائيًا؟ سيتم إنشاء نسخة احتياطية (.bak) أولاً.</string>
     <string name="me_perms_updated">تم تحديث %1$d من الأذونات</string>
     <string name="disabled">معطل</string>
     <string name="split">مقسم</string>
@@ -128,7 +129,6 @@
     <string name="about_by_author">بواسطة %1$s</string>
     <string name="about_open_source_projects">المشاريع مفتوحة المصدر المستخدمة</string>
     <string name="about_tap_for_license">اضغط على مشروع لعرض ترخيصه ورابط المصدر</string>
-
     <string name="go_to">انتقال إلى</string>
     <string name="arsc_copy_id">معرف (ID)</string>
     <string name="arsc_goto_id">الانتقال إلى المعرف</string>
@@ -161,7 +161,6 @@
     <string name="usedpt">%1$d%%</string>
     <string name="used">المستخدم: %1$s المتاح: %2$s</string>
     <string name="signed_by">موقّع بواسطة</string>
-
     <string name="auto_copy">النسخ التلقائي للأمر إلى الحافظة</string>
     <string name="auto_copy_desc">نسخ الأمر المُنشأ تلقائياً عند اختيار ملف التعريف</string>
     <string name="profiles">ملفات التعريف (Profiles)</string>
@@ -472,8 +471,6 @@
     <string name="replacement_errors">أخطاء الاستبدال</string>
     <string name="fix_first">الإصلاح أولاً</string>
     <string name="search_exceed">تجاوز عدد نتائج البحث الحد المسموح به، تم إيقاف البحث</string>
-    
-    <!-- ApkToolsHandler strings -->
     <string name="select_activity">تحديد النشاط (Activity)</string>
     <string name="choose_font">اختيار خط (ttf/otf)</string>
     <string name="next_button">التالي</string>
@@ -546,8 +543,6 @@
     <string name="cont">استمرار</string>
     <string name="generating_flowchart">جارٍ إنشاء المخطط الانسيابي…</string>
     <string name="generating">جارٍ الإنشاء…</string>
-
-    <!-- Layout Inspector -->
     <string name="github" translatable="false">GitHub</string>
     <string name="accessibility_service_description">نحن نستخدم خدمة إمكانية الوصول لمراقبة أحداث تغير حالة النافذة. تتم معالجة جميع البيانات دون اتصال ولا يتم الاحتفاظ بأي سجلات.</string>
     <string name="checking_for_update">جارٍ التحقق من وجود تحديث</string>
@@ -607,7 +602,6 @@
     <string name="pref_show_grid_lines_summary">عرض خطوط الشبكة على المكبر</string>
     <string name="tips">1. يمكن النقر على كل من النص والأيقونة الموجودة على المكبر.\n2. اسحب على المكبر للضبط الدقيق.\n3. إذا كان هاتفك يعاني من بطء عند اختيار الألوان، قلل سرعة الالتقاط.\n4. إذا طُلب منك تحديد تطبيق واحد أو الشاشة بأكملها، حدد الشاشة بأكملها.</string>
     <string name="tips_label">نصائح</string>
-
     <string name="ellipsis">…</string>
     <string name="flowchart">مخطط انسيابي</string>
     <string name="graphview">عرض الرسم البياني</string>
@@ -945,6 +939,8 @@
     <string name="sidebar_layout_inspector">فاحص التخطيط</string>
     <string name="sidebar_tools">مركز الأدوات</string>
     <string name="show_plugin_groups_sidebar">إظهار الإضافات في الشريط الجانبي</string>
+    <string name="left_menu_hide_headers">إخفاء عناوين القائمة اليسرى</string>
+    <string name="right_menu_hide_headers">إخفاء عناوين القائمة اليمنى</string>
     <string name="plugin_open">فتح</string>
     <string name="plugin_create_shortcut">إنشاء اختصار</string>
     <string name="plugin_expand">توسيع</string>
@@ -1781,7 +1777,6 @@
     <string name="progress_pause">إيقاف مؤقت</string>
     <string name="resume">استئناف</string>
     <string name="cancel">إلغاء</string>
-    <!-- Progress dialog: pause / cancel controls -->
     <string name="progress_paused">موقوف مؤقتًا</string>
     <string name="progress_cancelling">جارٍ الإلغاء…</string>
     <string name="progress_cancel_confirm">هل تريد إلغاء هذه العملية؟</string>
@@ -2031,6 +2026,21 @@
     <string name="settings_imported">تم استيراد الإعدادات بنجاح</string>
     <string name="export_settings_failed">فشل تصدير الإعدادات</string>
     <string name="import_settings_failed">فشل استيراد الإعدادات</string>
+    <string name="auto_backup_settings">النسخ الاحتياطي التلقائي للتفضيلات</string>
+    <string name="auto_backup_settings_summary">حفظ التفضيلات تلقائياً مع كل تغيير داخل مجلد MP Manager</string>
+    <string name="auto_backup_path_label">ملف النسخ التلقائي: %1$s</string>
+    <string name="first_run_folder_title">مجلد MP Manager الخارجي</string>
+    <string name="first_run_folder_message">هل تريد الإبقاء على المجلد الخارجي الافتراضي (%1$s) للسجلات والنسخ الاحتياطية أم اختيار مجلد مخصص؟ إذا اخترت مجلدك المخصص السابق سيتم البحث فيه تلقائياً عن نسخة تفضيلاتك.</string>
+    <string name="first_run_choose_folder">اختيار مجلد</string>
+    <string name="first_run_keep_default">استخدام الافتراضي</string>
+    <string name="first_run_restore_title">تم العثور على نسخة تفضيلات</string>
+    <string name="first_run_restore_message">تم العثور على نسخة احتياطية تلقائية سابقة للتفضيلات:\n%1$s\n\nتاريخ آخر حفظ: %2$s\n\nهل تريد استعادة تفضيلاتك السابقة؟</string>
+    <string name="first_run_restore_action">استعادة</string>
+    <string name="first_run_skip_action">تخطي</string>
+    <string name="first_run_settings_layout_unified">قائمة موحدة</string>
+    <string name="first_run_settings_layout_tabs">تبويبات</string>
+    <string name="first_run_settings_layout_unified_desc">كل الإعدادات في صفحة واحدة طويلة مع شريط البحث (الافتراضي).</string>
+    <string name="first_run_settings_layout_tabs_desc">تقسيم الإعدادات إلى 5 تبويبات سفلية مع البحث بينها.</string>
     <string name="remember_password">تذكر كلمة المرور</string>
     <string name="confirm_move_f">هل أنت متأكد أنك تريد نقل %1$s؟</string>
     <string name="owner_updated">تم تحديث المالك</string>
@@ -2040,8 +2050,6 @@
     <string name="icon_saved">تم تصدير الأيقونة إلى %1$s</string>
     <string name="apply_crop">تطبيق القص</string>
     <string name="crop_canvas">قص اللوحة</string>
-
-    <!-- أدوات تقسيم ودمج الأرشيفات والملفات -->
     <string name="split_file">تقسيم</string>
     <string name="merge_split_files">دمج الأجزاء</string>
     <string name="split_dialog_title">تقسيم الملف</string>
@@ -2059,8 +2067,6 @@
     <string name="delete_parts_after_merge">حذف الأجزاء بعد الدمج</string>
     <string name="split_missing_parts">لم يتم العثور على أجزاء أخرى لهذا الملف داخل هذا المجلد.</string>
     <string name="output_filename">اسم الملف الناتج:</string>
-
-    <!-- أدوات فحص وتعديل تطبيقات فلاتر -->
     <string name="flutter_tools">أدوات فلاتر</string>
     <string name="flutter_tools_title">فحص وتعديل Flutter</string>
     <string name="flutter_engine_version">كوميت المحرك: %1$s</string>
@@ -2073,8 +2079,6 @@
     <string name="flutter_search_hint">بحث في الروابط والنصوص…</string>
     <string name="flutter_copied">تم النسخ إلى الحافظة</string>
     <string name="flutter_strings_count">تم العثور على %1$d نص/رابط</string>
-
-    <!-- Android OTA Payload Dumper & Inspector -->
     <string name="payload_search_hint">بحث في الأقسام (boot, vendor, system…)…</string>
     <string name="payload_partitions_count">تم العثور على %1$d قسم (%2$s غير مضغوط)</string>
     <string name="payload_extract_partition">استخراج القسم (.img)</string>
@@ -2084,8 +2088,6 @@
     <string name="payload_extract_success">تم استخراج القسم: %1$s</string>
     <string name="payload_extract_all_success">تم استخراج %1$d قسم بنجاح</string>
     <string name="payload_copy_hash">نسخ تجزئة SHA-256</string>
-
-    <!-- Safety warnings for sensitive tools -->
     <string name="safety_warning_title">⚠️ تحذير للأمان</string>
     <string name="warning_dont_show_again">لا تُظهر هذا التحذير مرة أخرى</string>
     <string name="warning_proceed">فهمت، متابعة</string>
@@ -2093,8 +2095,6 @@
     <string name="setedit_write_confirm_title">تأكيد الكتابة</string>
     <string name="setedit_write_confirm_msg">أنت على وشك الكتابة في جدول %1$s بامتيازات الروت:\n\n%2$s = %3$s\n\nالكتابة إلى إعدادات النظام أو الخصائص قد تسبب عدم استقرار جهازك. هل تريد المتابعة؟</string>
     <string name="dumper_open_warning">تقوم هذه الأداة بقراءة الأقسام الخام ويمكنها تفليش الصور إليها مباشرة (dd إلى أجهزة الكتل).\n\nتفليش صورة غير متوافقة أو تالفة أو خاطئة قد يتسبب في تعطيل جهازك بشكل دائم — بما في ذلك الأقسام الحرجة مثل boot أو المودم أو الفيرموير.\n\nالصور المسحوبة قد تحتوي أيضاً على بيانات حساسة (IMEI، المفاتيح، البيانات الشخصية)، لذا احتفظ بها وشاركها بحذر.\n\nاستخدم الأداة على مسؤوليتك الخاصة.</string>
-
-    <!-- Partition Dumper -->
     <string name="tool_partition_dumper">ساحب الأقسام (Partition Dumper)</string>
     <string name="tool_partition_dumper_subtitle">استخراج وتفريغ أقسام الهاردوير والأقسام الديناميكية بصيغة .img</string>
     <string name="set_edit_subtitle">تعديل إعدادات النظام العامة والآمنة وخصائص أندرويد</string>
@@ -2112,8 +2112,6 @@
     <string name="title_success">تمت العملية بنجاح</string>
     <string name="partition_root_required">عملية سحب الأقسام تتطلب صلاحيات الروت (Root / su).</string>
     <string name="partition_count_summary">%1$d قسم متاح للسحب</string>
-
-    <!-- Partition Action Dialog: Copy vs Flash -->
     <string name="partition_action_dialog_title">خيارات القسم: %1$s</string>
     <string name="partition_opt_copy">أخذ نسخة احتياطية (Copy / Backup)</string>
     <string name="partition_opt_flash">تفليش صورة على هذا القسم (Flash to Partition)</string>
@@ -2127,10 +2125,10 @@
     <string name="property_image_type">نوع الصورة</string>
     <string name="partition_flash_unsparse_to_file">حفظ صورة خام (.img)</string>
     <string name="partition_unsparse_success">تم فك ضغط الصورة بنجاح إلى ملف Raw:\n%1$s\n(الحجم: %2$s)</string>
-
     <string name="compress_single_file_only">%1$s يضغط ملفًا واحدًا في كل مرة — حدد ملفًا واحدًا، أو استخدم صيغة .tar (مثل .tar.zst) لعدة ملفات.</string>
     <string name="deep_optimize_safe_mode">الوضع الآمن (عندما يحل التطبيق الموارد بالاسم، احتفظ بالمدخلات المطابقة لأي سلسلة)</string>
     <string name="out_of_memory_operation">لا توجد ذاكرة حرة كافية لهذه العملية. جرّب ملفًا أصغر، أو أغلق التطبيقات الأخرى وأعد المحاولة.</string>
+    <string name="not_enough_storage_space">لا توجد مساحة تخزين فارغة كافية. أفرغ بعض المساحة من الذاكرة الداخلية وأعد المحاولة.</string>
     <string name="storage_provider_label">MPlite</string>
     <string name="storage_provider_internal">التخزين الداخلي</string>
     <string name="storage_provider_appdata">بيانات Android (روت/Shizuku)</string>
@@ -2422,17 +2420,11 @@
     <string name="frida_console_sort_name">الاسم</string>
     <string name="frida_console_sort_updated">تاريخ التحديث</string>
     <string name="frida_console_sort_installed">تاريخ التثبيت</string>
-
-    <!-- Folder Diff & Compare -->
     <string name="compare_folders">مقارنة الفولدرات</string>
     <string name="comparing_folders">جاري مقارنة الفولدرين…</string>
     <string name="compare_folders_err">يجب فتح مجلدين صالحين في اللوحتين للمقارنة</string>
     <string name="compare_folders_result">اكتملت المقارنة: %1$d جديد (أخضر)، %2$d معدل (أصفر)، %3$d متطابق</string>
-
-    <!-- SQLite Database Viewer & Editor -->
     <string name="sqlite_viewer">عارض قواعد بيانات SQLite</string>
-
-    <!-- App Ops & Permission Inspector -->
     <string name="app_ops">App Ops</string>
     <string name="app_ops_subtitle">صلاحيات التشغيل الفعلية، عمليات النظام الدقيقة والقيود</string>
     <string name="app_ops_banner_hint">تعتمد منصة النظام على App Ops للتحقق الفعلي، وتستطيع أوامر الروت والمستوى المرتفع تغييرها. بعض الوظائف عبارة عن وصول خاص في إعدادات النظام وليست مجرد ops مثل: الوصول لجميع الملفات، الوصول للاستخدام، المنبهات الدقيقة، وتعديل إعدادات النظام.</string>
@@ -2511,7 +2503,6 @@
     <string name="app_ops_mode_deny_hard">حظر (رفض كامل)</string>
     <string name="app_ops_toast_mode_set">تم تعيين وضع %1$s إلى %2$s</string>
     <string name="folder_sizes_cache_reset">تمت إعادة تعيين كاش مساحات المجلدات. جاري إعادة الحساب…</string>
-    <!-- Jiagu unpacker -->
     <string name="jiagu_dumper_title">مُستخرِج Jiagu</string>
     <string name="jiagu_dumper_subtitle">استخراج ملفات DEX غير المُغلّفة من التطبيقات المحمية (صلاحيات الروت)</string>
     <string name="jiagu_root_required">يحتاج مُستخرِج Jiagu إلى صلاحيات الروت: يقرأ ملفات DEX المفكوكة من ذاكرة العملية الجارية.</string>
@@ -2667,8 +2658,6 @@
 <string name="app_icon_follow_theme">اتباع السمة</string>
 <string name="with_warning_suffix">\u0020مع تحذير</string>
 <string name="warning_word">تحذير</string>
-
-    <!-- DEX Browser -->
     <string name="dex_browser">مستكشف DEX</string>
     <string name="dex_browser_search_hint">ابحث باسم الفئة أو الحزمة…</string>
     <string name="dex_browser_no_classes">لم يتم العثور على فئات</string>
@@ -2684,8 +2673,6 @@
     <string name="dex_browser_detail_interfaces">الواجهات:</string>
     <string name="dex_browser_detail_methods">الدوال (%d):</string>
     <string name="dex_browser_detail_fields">الحقول (%d):</string>
-
-    <!-- File Crypto Workspace -->
     <string name="file_crypto_title">فك التشفير وتحليل الملفات</string>
     <string name="file_crypto_subtitle">كشف الترميز والضغط والتشفير · معاينة · مفاتيح · دفعات</string>
     <string name="crypto_copy_report">نسخ التقرير</string>
@@ -2955,4 +2942,152 @@
     <string name="translation_filter_non_translatable">تصفية النصوص غير القابلة للترجمة</string>
     <string name="translation_noise_filter_on">تم استبعاد %1$d نص غير قابل للترجمة</string>
     <string name="translation_noise_filter_off">عرض كل %1$d نص (التصفية متوقفة)</string>
+    <string name="sig_aligned_resign_required">تمت محاذاة APK؛ يلزم إعادة التوقيع للتحقق من V2/V3</string>
+    <string name="frida_prop_key">المفتاح</string>
+    <string name="minimized_processes_menu_side">قائمة العمليات المصغّرة</string>
+    <string name="minimized_processes_display_mode">عرض العمليات المصغّرة</string>
+    <string name="minimized_display_grouped">مجمّعة (كارت واحد + نافذة منبثقة)</string>
+    <string name="minimized_display_individual">متفردة (كل عملية لوحدها)</string>
+    <string name="perm_risk_high">عالي</string>
+    <string name="perm_risk_medium">متوسط</string>
+    <string name="perm_risk_normal">عادي</string>
+    <string name="perm_filter_all">الكل (%1$d)</string>
+    <string name="perm_filter_high">عالي (%1$d)</string>
+    <string name="perm_filter_medium">متوسط (%1$d)</string>
+    <string name="perm_filter_normal">عادي (%1$d)</string>
+    <string name="perm_search_hint">تصفية الأذونات…</string>
+    <string name="perm_no_matches">لا توجد أذونات مطابقة</string>
+    <string name="perm_summary_with_high">%1$d (%2$d عالي)</string>
+    <string name="perm_meta_format">الحماية: %1$s · اضغط مطولاً للنسخ</string>
+    <string name="perm_prot_dangerous">خطير</string>
+    <string name="perm_prot_normal">عادي</string>
+    <string name="perm_prot_signature">توقيع النظام</string>
+    <string name="perm_prot_privileged">مميّز</string>
+    <string name="perm_prot_appop">وصول خاص</string>
+    <string name="perm_prot_custom">مخصّص</string>
+    <string name="perm_prot_apk_declared">مُعرّف في التطبيق</string>
+    <string name="perm_desc_camera">الوصول إلى الكاميرا لالتقاط الصور أو تسجيل الفيديو أو مسح الرموز.</string>
+    <string name="perm_desc_record_audio">تسجيل الصوت عبر الميكروفون للمكالمات أو الملاحظات الصوتية أو الالتقاط.</string>
+    <string name="perm_desc_fine_location">الوصول إلى الموقع الدقيق عبر GPS والشبكة للملاحة أو الاكتشاف القريب أو التتبع.</string>
+    <string name="perm_desc_coarse_location">الوصول إلى الموقع التقريبي للمنطقة عبر Wi-Fi أو أبراج الاتصال.</string>
+    <string name="perm_desc_bg_location">الوصول إلى موقع الجهاز حتى عند إغلاق التطبيق أو عمله في الخلفية.</string>
+    <string name="perm_desc_contacts">قراءة جهات الاتصال المحفوظة على الجهاز أو تعديلها.</string>
+    <string name="perm_desc_call_log">قراءة سجل المكالمات الهاتفية أو تعديله.</string>
+    <string name="perm_desc_phone_call">إجراء المكالمات الهاتفية أو الرد عليها مباشرة.</string>
+    <string name="perm_desc_phone_state">قراءة حالة الهاتف والشريحة ومعلومات الشبكة وحالة المكالمة النشطة.</string>
+    <string name="perm_desc_sms">قراءة رسائل SMS وMMS أو استقبالها أو إرسالها.</string>
+    <string name="perm_desc_calendar">قراءة أحداث التقويم أو تعديلها.</string>
+    <string name="perm_desc_sensors">قراءة بيانات المستشعرات الحيوية أو الجسدية مثل معدل ضربات القلب.</string>
+    <string name="perm_desc_manage_storage">صلاحية قراءة وكتابة كاملة لجميع الملفات في وحدة التخزين المشتركة.</string>
+    <string name="perm_desc_storage">قراءة أو كتابة الملفات على وحدة التخزين الخارجية المشتركة.</string>
+    <string name="perm_desc_media_read">الوصول إلى الصور أو الفيديوهات أو الملفات الصوتية المخزنة على الجهاز.</string>
+    <string name="perm_desc_install_packages">إظهار طلب لتثبيت حزم APK على الجهاز.</string>
+    <string name="perm_desc_delete_packages">طلب إلغاء تثبيت التطبيقات من الجهاز.</string>
+    <string name="perm_desc_overlay">رسم نوافذ عائمة أو واجهات فوق التطبيقات الأخرى.</string>
+    <string name="perm_desc_write_settings">تعديل إعدادات النظام العامة مثل السطوع أو نغمة الرنين.</string>
+    <string name="perm_desc_usage_stats">مراقبة التطبيقات التي تفتحها ومدة استخدامك لها.</string>
+    <string name="perm_desc_screen_capture">التقاط أو تسجيل فيديو وصوت شاشة الجهاز.</string>
+    <string name="perm_desc_query_packages">سرد جميع التطبيقات المثبتة على الجهاز.</string>
+    <string name="perm_desc_accessibility">مراقبة محتوى الشاشة وتنفيذ إجراءات واجهة تلقائية عبر خدمات إمكانية الوصول.</string>
+    <string name="perm_desc_device_admin">استخدام صلاحيات مسؤول الجهاز مثل قفل الهاتف أو مسح البيانات.</string>
+    <string name="perm_desc_vpn">توجيه وفحص حركة شبكة الجهاز عبر نفق VPN.</string>
+    <string name="perm_desc_notif_listener">قراءة الإشعارات وإغلاقها من جميع التطبيقات.</string>
+    <string name="perm_desc_read_logs">قراءة سجلات تشخيص النظام التي قد تحتوي على معلومات حساسة.</string>
+    <string name="perm_desc_superuser">طلب صلاحيات الروت أو المستخدم الخارق بتحكم غير مقيد في النظام.</string>
+    <string name="perm_desc_post_notifications">إظهار التنبيهات ورسائل الإشعارات في شريط الحالة.</string>
+    <string name="perm_desc_bluetooth">اكتشاف أجهزة البلوتوث القريبة أو الإقران بها أو الإعلان عنها أو التواصل معها.</string>
+    <string name="perm_desc_nearby_wifi">اكتشاف أجهزة Wi-Fi القريبة والاتصال بها.</string>
+    <string name="perm_desc_activity_recognition">التعرف على النشاط البدني مثل المشي أو الجري أو القيادة.</string>
+    <string name="perm_desc_audio_settings">ضبط توجيه الصوت العام ومستوى الصوت وإعدادات السماعة والميكروفون.</string>
+    <string name="perm_desc_foreground_service">الاستمرار في تشغيل مهام نشطة بالخلفية مع إشعار دائم.</string>
+    <string name="perm_desc_foreground_sync">مزامنة البيانات أو نقلها في الخلفية عبر خدمة أمامية.</string>
+    <string name="perm_desc_boot_completed">التشغيل تلقائياً بعد انتهاء إقلاع الجهاز.</string>
+    <string name="perm_desc_kill_bg">إنهاء عمليات الخلفية للتطبيقات الأخرى لتفريغ الذاكرة.</string>
+    <string name="perm_desc_battery_opt">طلب استثناء من تحسين البطارية لإبقاء مهام الخلفية نشطة.</string>
+    <string name="perm_desc_exact_alarm">جدولة المنبهات أو المهام في أوقات دقيقة.</string>
+    <string name="perm_desc_full_screen_intent">إطلاق تنبيهات ملء الشاشة مثل المكالمات الواردة أو المنبهات حتى عند القفل.</string>
+    <string name="perm_desc_wifi_change">تبديل أو تغيير حالة اتصال Wi-Fi أو الشبكة.</string>
+    <string name="perm_desc_nfc">التواصل مع بطاقات أو أجهزة أو ملصقات NFC القريبة.</string>
+    <string name="perm_desc_biometric">التحقق من المستخدم عبر البصمة أو فتح الوجه.</string>
+    <string name="perm_desc_ad_id">الوصول إلى معرّف الإعلانات للجهاز لتتبع الإعلانات والتحليلات.</string>
+    <string name="perm_desc_billing">إدارة المشتريات داخل التطبيق أو التحقق من التراخيص عبر Play Store.</string>
+    <string name="perm_desc_usb_host">التواصل مباشرة مع أجهزة وملحقات USB المتصلة.</string>
+    <string name="perm_desc_internet">فتح اتصالات الشبكة لإرسال واستقبال البيانات عبر الإنترنت.</string>
+    <string name="perm_desc_network_state">التحقق من وجود اتصال بالإنترنت أو بيانات الهاتف.</string>
+    <string name="perm_desc_wifi_state">عرض حالة وتفاصيل اتصال Wi-Fi الحالي.</string>
+    <string name="perm_desc_wake_lock">إبقاء المعالج أو الشاشة مستيقظة أثناء المهام النشطة أو التشغيل.</string>
+    <string name="perm_desc_vibrate">تشغيل اهتزاز الجهاز للتنبيه أو التفاعل.</string>
+    <string name="perm_desc_push">استقبال الإشعارات الفورية عبر خدمات المراسلة السحابية.</string>
+    <string name="perm_desc_dynamic_receiver">إذن داخلي من AndroidX لتقييد مستقبلات البث الخاصة بالتطبيق.</string>
+    <string name="perm_desc_badge">قراءة أو تحديث شارات إشعارات أيقونة التطبيق على المشغل.</string>
+    <string name="perm_desc_hardware">يصرّح بمتطلب عتاد في الجهاز أو يصل إليه.</string>
+    <string name="perm_desc_declared_by_apk">إذن داخلي مُعرّف بواسطة هذا الـ APK لحماية مكوناته الخاصة.</string>
+    <string name="perm_desc_custom_fallback">إذن مخصّص مُعرّف بواسطة تطبيق أو مكتبة SDK أو الشركة المصنعة.</string>
+    <string name="search_settings">ابحث في الإعدادات…</string>
+    <string name="settings_no_results">لا توجد إعدادات مطابقة</string>
+    <string name="settings_layout">تخطيط الإعدادات</string>
+    <string name="settings_layout_unified">صفحة موحدة واحدة</string>
+    <string name="settings_layout_unified_summary">إظهار جميع الإعدادات في صفحة واحدة بدلاً من علامات التبويب. أوقف هذا للعودة إلى علامات التبويب.</string>
+    <string name="shell_tmp_requires_privilege">المسار /data/local/tmp يتطلب صلاحية Root أو Shizuku</string>
+    <string name="shell_termux_permission_requested">امنح صلاحية Termux لتشغيل الأمر</string>
+    <string name="shell_detached_timeout">[تم فصل العملية عن الجلسة لعدم استجابتها للإيقاف]</string>
+    <string name="process_cannot_stop_self">لا يمكن إيقاف MP Manager إجبارياً من داخل نفسه</string>
+    <string name="right_menu_section_search">البحث والتصفية</string>
+    <string name="right_menu_section_view">العرض والفرز</string>
+    <string name="right_menu_section_workspace">مساحة العمل والمهام</string>
+    <string name="right_menu_section_app">التطبيق</string>
+    <string name="right_menu_reset_confirm">إعادة ترتيب القائمة اليمين للوضع الافتراضي وإظهار العناصر المخفية؟</string>
+    <string name="dex_resolve_res_ids">تحليل معرّفات الموارد @0x7f</string>
+    <string name="dex_resolve_res_none_found">لم يتم العثور على معرّفات موارد @0x7f مطابقة في هذا التبويب</string>
+    <string name="dex_resolve_res_applied">تمت إضافة أسماء %1$d معرّف مورد في تبويب Smali الحالي</string>
+    <string name="dex_resolve_res_pick_apk">اختر ملف APK أو resources.arsc</string>
+    <string name="dex_resolve_res_stale">تغيّر محتوى التبويب أثناء تحليل الموارد؛ يُرجى المحاولة مجدداً</string>
+    <string name="dex_rename_modify_strings">تعديل النصوص الشائعة لاسم الكلاس</string>
+    <string name="dex_rename_modify_strings_help">يقوم أيضًا بتحديث النصوص المطابقة لاسم الكلاس المعاد تسميته، مثل \"a.a\" و\"a/a\" و\"La/a;\" و\"[La/a;\". يتم تحديث تواقيع الأنواع العامة (Signature) دائمًا.</string>
+    <string name="dex_rename_invalid_name">اسم كلاس أو حزمة غير صالح</string>
+    <string name="dex_rename_empty_name">لا يمكن أن يكون الاسم فارغًا</string>
+    <string name="dex_rename_same_name">الاسم الجديد مطابق للاسم الحالي</string>
+    <string name="dex_rename_no_classes">لا توجد كلاسات داخل هذه الحزمة</string>
+    <string name="dex_rename_exists">الكلاس الهدف موجود بالفعل: %1$s</string>
+    <string name="dex_rename_processing">جاري إعادة التسمية...</string>
+    <string name="dex_rename_result_fmt">تم الاستبدال %1$d مرة في %2$d كلاس.</string>
+    <string name="dex_rename_target_failed">تم إلغاء إعادة التسمية بسبب فشل تجميع الكلاس المُعاد تسميته:\n%1$s</string>
+    <string name="editor_status_jump_title">الانتقال إلى سطر</string>
+    <string name="editor_status_jump_hint">السطر أو السطر:العمود (مثل 42 أو 42:10)</string>
+    <string name="editor_status_jump_invalid">رقم سطر غير صالح</string>
+    <string name="font_metrics_preview_fmt">معاينة %1$dsp | أعلى: %2$.1f  صعود: %3$.1f  هبوط: %4$.1f  أسفل: %5$.1f  تباعد: %6$.1f</string>
+    <string name="font_metrics_sfnt_fmt">%1$s · %2$d جدول · %3$d UPM · hhea(%4$d / %5$d / فراغ %6$d)</string>
+    <string name="batch_rename_natural_sort">ترتيب رقمي طبيعي (1، 2، …، 10)</string>
+
+
+    
+    <!-- ApkToolsHandler strings -->
+
+    <!-- Layout Inspector -->
+
+    <!-- Progress dialog: pause / cancel controls -->
+
+    <!-- أدوات تقسيم ودمج الأرشيفات والملفات -->
+
+    <!-- أدوات فحص وتعديل تطبيقات فلاتر -->
+
+    <!-- Android OTA Payload Dumper & Inspector -->
+
+    <!-- Safety warnings for sensitive tools -->
+
+    <!-- Partition Dumper -->
+
+    <!-- Partition Action Dialog: Copy vs Flash -->
+
+
+    <!-- Folder Diff & Compare -->
+
+    <!-- SQLite Database Viewer & Editor -->
+
+    <!-- App Ops & Permission Inspector -->
+    <!-- Jiagu unpacker -->
+
+    <!-- DEX Browser -->
+
+    <!-- File Crypto Workspace -->
 </resources>

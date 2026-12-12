@@ -11,8 +11,10 @@ import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
 
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -40,8 +42,10 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.ActionBar;
+import androidx.lifecycle.ViewModelProvider;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
+import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -81,6 +85,14 @@ public class HexEditorActivity extends BaseActivity {
 
     /** Upper bound for byte ranges read for copy-as / delete, keeping the copy and digest buffers sane. */
     private static final int MAX_MENU_BYTES = 4 * 1024 * 1024;
+    private static final String KEY_EDIT_RESULT = "hex_edit_result";
+    public static final class SaveState extends EditorSaveState {
+        ParkedHexState document;
+        boolean localCommitted;
+    }
+
+    private SaveState saveState;
+    private final Runnable saveObserver = this::onSaveChanged;
 
     private File file;
     private RandomAccessFile raf;
@@ -88,6 +100,7 @@ public class HexEditorActivity extends BaseActivity {
     private boolean readOnly;
     private boolean writable;
     private volatile boolean busy;
+    private ProgressManager activeSaveProgress;
     private boolean pendingRootWrite;
     private HexPageCache pageCache;
     private final HexViewport viewport = new HexViewport();
@@ -304,6 +317,12 @@ public class HexEditorActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        saveState = new ViewModelProvider(this).get(SaveState.class);
+        if (savedInstanceState != null) {
+            saveState.restoreResult(savedInstanceState.getParcelable(KEY_EDIT_RESULT));
+        }
+        if (saveState.result() != null) setEditorResult(757, saveState.result());
+        busy = saveState.isSaving();
         setContentView(R.layout.activity_hex_editor);
 
         String path = getIntent().getStringExtra("path");
@@ -338,23 +357,10 @@ public class HexEditorActivity extends BaseActivity {
             return;
         }
 
-        ParkedHexState parked = takeParkedState(ParkedHexState.class);
-        if (parked != null && parked.originalSize == originalSize) {
-            mods.putAll(parked.mods);
-            structural = parked.structural;
-            size = parked.size;
-            chunks.clear();
-            chunks.addAll(parked.chunks);
-            if (structural) rebuildIndex();
-            undoStack.addAll(parked.undoStack);
-            redoStack.addAll(parked.redoStack);
-            cursorPos = parked.cursorPos;
-            nibbleHigh = parked.nibbleHigh;
-            selStart = parked.selStart;
-            selEnd = parked.selEnd;
-            pendingRootWrite = parked.pendingRootWrite;
-            readOnly = parked.readOnly;
-            viewport.resize(size);
+        ParkedHexState parked = saveState.document != null ? saveState.document
+                : takeParkedState(ParkedHexState.class);
+        if (parked != null && (parked == saveState.document || parked.originalSize == originalSize)) {
+            restoreDocument(parked);
         }
 
         MaterialToolbar toolbar = findViewById(R.id.hexToolbar);
@@ -504,6 +510,18 @@ public class HexEditorActivity extends BaseActivity {
             replaceArea.setVisibility(expanding ? View.VISIBLE : View.GONE);
             arrow.setText(expanding ? "▾" : "▸");
         });
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (adapter != null) saveState.attach(saveObserver);
+    }
+
+    @Override
+    protected void onStop() {
+        saveState.detach(saveObserver);
+        super.onStop();
     }
 
     @Override
@@ -1311,20 +1329,21 @@ public class HexEditorActivity extends BaseActivity {
         inspectorBigEndian = inspectorPanel.findViewById(R.id.inspectorBigEndian);
         inspectorBigEndian.setOnCheckedChangeListener((b, checked) -> updateInspector());
 
-        String[] labels = {"Signed Byte", "Unsigned Byte", "Signed Short", "Unsigned Short",
-                "Signed Int", "Unsigned Int", "Signed Long", "Unsigned Long", "Float", "Double"};
+        String[] labels = {"Int8 (Signed)", "UInt8 (Unsigned)", "Int16", "UInt16", "Int16 LE",
+                "Int32", "UInt32", "Int32 LE", "Int64", "UInt64", "Float32", "Double", "Binary (8-bit)", "ASCII"};
         inspectorValues = new TextView[labels.length];
         for (int i = 0; i < labels.length; i++) {
             TextView label = new TextView(this);
             label.setText(labels[i]);
             label.setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, Color.WHITE));
-            label.setTextSize(18);
-            label.setPadding(0, dp(10), 0, dp(2));
+            label.setTextSize(16);
+            label.setPadding(0, dp(8), 0, dp(2));
             rows.addView(label);
 
             TextView value = new TextView(this);
             value.setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY));
-            value.setTextSize(15);
+            value.setTextDirection(View.TEXT_DIRECTION_LTR);
+            value.setTextSize(14);
             value.setTextIsSelectable(true);
             value.setPadding(0, 0, 0, dp(4));
             rows.addView(value);
@@ -1342,21 +1361,22 @@ public class HexEditorActivity extends BaseActivity {
         int[] b = new int[8];
         for (int i = 0; i < 8; i++) b[i] = readByte(cursorPos + i);
 
-        StringBuilder raw = new StringBuilder();
-        for (int i = 0; i < 8; i++) raw.append(String.format(Locale.US, "%02X ", b[i]));
-        inspectorRawHex.setText(raw.toString().trim());
-
-        long u16 = unsigned(b, 0, 2, be), u32 = unsigned(b, 0, 4, be), u64 = unsigned(b, 0, 8, be);
-        setInspectorValue(0, b[0] >= 0 ? String.valueOf((byte) b[0]) : null);
-        setInspectorValue(1, b[0] >= 0 ? String.valueOf(b[0] & 0xFF) : null);
-        setInspectorValue(2, b[1] >= 0 ? String.valueOf((short) u16) : null);
-        setInspectorValue(3, b[1] >= 0 ? Long.toUnsignedString(u16) : null);
-        setInspectorValue(4, b[3] >= 0 ? String.valueOf((int) u32) : null);
-        setInspectorValue(5, b[3] >= 0 ? Long.toUnsignedString(u32) : null);
-        setInspectorValue(6, b[7] >= 0 ? String.valueOf(u64) : null);
-        setInspectorValue(7, b[7] >= 0 ? Long.toUnsignedString(u64) : null);
-        setInspectorValue(8, b[3] >= 0 ? String.valueOf(Float.intBitsToFloat((int) u32)) : null);
-        setInspectorValue(9, b[7] >= 0 ? String.valueOf(Double.longBitsToDouble(u64)) : null);
+        HexDataDecoder.DecodedValues d = HexDataDecoder.decode(cursorPos, b, be);
+        inspectorRawHex.setText(d.offsetHexAndDec);
+        setInspectorValue(0, d.int8);
+        setInspectorValue(1, d.uint8);
+        setInspectorValue(2, d.int16);
+        setInspectorValue(3, d.uint16);
+        setInspectorValue(4, d.int16Le);
+        setInspectorValue(5, d.int32);
+        setInspectorValue(6, d.uint32);
+        setInspectorValue(7, d.int32Le);
+        setInspectorValue(8, d.int64);
+        setInspectorValue(9, d.uint64);
+        setInspectorValue(10, d.float32);
+        setInspectorValue(11, d.float64);
+        setInspectorValue(12, d.binary8);
+        setInspectorValue(13, d.ascii);
     }
 
     private void setInspectorValue(int index, String value) {
@@ -1609,30 +1629,28 @@ public class HexEditorActivity extends BaseActivity {
 
 
     private void saveChanges() {
-        saveChanges(null);
+        saveChanges(false);
     }
 
-    private void saveChanges(Runnable onSaved) {
+    private void saveChanges(boolean finishAfterSave) {
         if (busy) return;
         if (!hasUnsavedChanges()) {
-            if (onSaved != null) onSaved.run();
+            if (finishAfterSave) finish();
             return;
         }
         if (readOnly) {
-            if (onSaved == null) Extensions.showMessage(this, getString(R.string.hex_read_only));
+            if (!finishAfterSave) Extensions.showMessage(this, getString(R.string.hex_read_only));
             else finish();
             return;
         }
-        if (PrivilegeManager.Staging.needsWriteConfirm(rootOriginalPath)) {
-            new MaterialAlertDialogBuilder(this)
-                    .setTitle(getString(R.string.editor_write_system))
-                    .setMessage(getString(R.string.editor_write_system_msg, rootOriginalPath))
-                    .setPositiveButton(android.R.string.ok, (d, w) -> saveChangesRoot(onSaved))
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show();
+        boolean needsConfirm = PrivilegeManager.Staging.needsWriteConfirm(rootOriginalPath);
+        String target = rootOriginalPath != null ? rootOriginalPath
+                : (file != null ? file.getAbsolutePath() : null);
+        if (DeadManWarningDialog.guardSystemWrite(this, target, needsConfirm,
+                () -> saveChangesRoot(null, finishAfterSave))) {
             return;
         }
-        saveChangesRoot(onSaved);
+        saveChangesRoot(null, finishAfterSave);
     }
 
     private boolean hasUnsavedChanges() {
@@ -1640,58 +1658,100 @@ public class HexEditorActivity extends BaseActivity {
     }
 
     private void saveChangesRoot(Runnable onSaved) {
-        if (busy) return;
-        busy = true;
-        ProgressManager pm = new ProgressManager(this, false).show();
-        pm.setText(getString(R.string.saving));
-        AppExecutors.io().execute(() -> {
-          boolean localCommitted = false;
-          try {
-            backupForSave();
-            if (structural) {
-                rebuildFileFromChunks();
+        saveChangesRoot(onSaved, false);
+    }
+
+    private void saveChangesRoot(Runnable onSaved, boolean finishAfterSave) {
+        if (busy || !AppExecutors.isActivityAlive(this)) return;
+        SaveState owner = saveState;
+        ParkedHexState document = (ParkedHexState) createParkedStateForMinimize();
+        owner.document = document;
+        owner.localCommitted = false;
+        Context context = getApplicationContext();
+        File target = file;
+        String original = rootOriginalPath;
+        String atomicSaveError = getString(R.string.hex_atomic_save_failed);
+        Intent result = new Intent().setData(Uri.fromFile(target));
+        String archive = getIntent().getStringExtra("zipFilePath");
+        if (archive == null) archive = getIntent().getStringExtra("zf");
+        String entry = getIntent().getStringExtra("zipEntryPath");
+        if (archive != null) result.putExtra("zipFilePath", archive);
+        if (entry != null) result.putExtra("zipEntryPath", entry);
+        owner.start(() -> {
+            backupForSave(context, target, original);
+            if (document.structural) {
+                rebuildFileFromChunks(target, document.chunks, atomicSaveError);
             } else {
-                try (RandomAccessFile w = new RandomAccessFile(file, "rw")) {
-                    for (Map.Entry<Long, Integer> entry : mods.entrySet()) {
-                        w.seek(entry.getKey());
-                        w.writeByte(entry.getValue());
+                try (RandomAccessFile w = new RandomAccessFile(target, "rw")) {
+                    for (Map.Entry<Long, Integer> change : document.mods.entrySet()) {
+                        w.seek(change.getKey());
+                        w.writeByte(change.getValue());
                     }
                 }
             }
-            localCommitted = true;
-            if (rootOriginalPath != null) PrivilegeManager.Staging.writeBack(this, file, rootOriginalPath);
-            pageCache.clear();
-            AppExecutors.runOnUiIfAlive(HexEditorActivity.this, () -> {
-                busy = false;
-                pm.dismiss();
-                if (isDestroyed()) return;
-                originalSize = size;
+            owner.localCommitted = true;
+            if (original != null) PrivilegeManager.Staging.writeBack(context, target, original);
+            return result;
+        }, onSaved, finishAfterSave);
+    }
+
+    private void onSaveChanged() {
+        if (!AppExecutors.isActivityAlive(this)) return;
+        if (saveState.result() != null) setEditorResult(757, saveState.result());
+        if (saveState.isSaving()) {
+            busy = true;
+            if (activeSaveProgress == null) {
+                activeSaveProgress = new ProgressManager(this, false).show();
+                activeSaveProgress.setText(getString(R.string.saving));
+            }
+            return;
+        }
+        EditorSaveState.Completion completion = saveState.takeCompletion();
+        if (completion == null) return;
+        busy = false;
+        dismissSaveProgress(activeSaveProgress);
+        try {
+            if (completion.error == null || saveState.localCommitted) {
+                // Structural saves replace the inode; the recreated editor may
+                // have opened its read handle before the worker committed it.
+                if (raf != null) raf.close();
+                raf = new RandomAccessFile(file, writable ? "rw" : "r");
+                pageCache = new HexPageCache(raf.getChannel());
+                originalSize = raf.length();
                 resetChunks();
-                pendingRootWrite = false;
+                pendingRootWrite = completion.error != null && rootOriginalPath != null;
                 undoStack.clear();
                 redoStack.clear();
-                if (adapter != null) adapter.notifyDataSetChanged();
-                updateStatus();
+            }
+            if (adapter != null) adapter.notifyDataSetChanged();
+            updateStatus();
+            if (completion.error != null) new ErrorUtil(this).showError(completion.error);
+            else {
                 Extensions.showMessage(this, R.string.saved);
-                if (onSaved != null) onSaved.run();
-            });
-          } catch (Exception error) {
-            boolean committed = localCommitted;
-            AppExecutors.runOnUiIfAlive(HexEditorActivity.this, () -> {
-                busy = false;
+                completion.notifySaved();
+                if (completion.finishAfterSave) finish();
+            }
+        } catch (IOException error) {
+            new ErrorUtil(this).showError(error);
+        }
+        saveState.document = null;
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putParcelable(KEY_EDIT_RESULT, saveState.result());
+        saveState.detach(saveObserver);
+    }
+
+    private void dismissSaveProgress(ProgressManager pm) {
+        if (activeSaveProgress == pm) activeSaveProgress = null;
+        if (pm != null) {
+            try {
                 pm.dismiss();
-                if (committed && rootOriginalPath != null) {
-                    // The staged file now holds the full virtual document. Rebase
-                    // chunks so a failed root push cannot read old offsets from it.
-                    originalSize = size;
-                    resetChunks();
-                    pendingRootWrite = true;
-                    pageCache.clear();
-                }
-                if (!isDestroyed()) new ErrorUtil(this).showError(error);
-            });
-          }
-        });
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     /**
@@ -1699,9 +1759,11 @@ public class HexEditorActivity extends BaseActivity {
      * mid-write cannot corrupt the original. Only used once a length-changing
      * edit happened; plain byte edits keep the fast in-place save path.
      */
-    private void rebuildFileFromChunks() throws IOException {
+    private static void rebuildFileFromChunks(File file, List<Chunk> chunks, String atomicSaveError)
+            throws IOException {
         File temp = File.createTempFile("mp-hex-", ".tmp", file.getParentFile());
-        try (RandomAccessFile out = new RandomAccessFile(temp, "rw")) {
+        try (RandomAccessFile source = new RandomAccessFile(file, "r");
+             RandomAccessFile out = new RandomAccessFile(temp, "rw")) {
             out.setLength(0);
             byte[] buf = new byte[64 * 1024];
             for (Chunk c : chunks) {
@@ -1712,40 +1774,32 @@ public class HexEditorActivity extends BaseActivity {
                 long remaining = c.length;
                 long src = c.origOffset;
                 while (remaining > 0) {
-                    int n;
-                    synchronized (raf) {
-                        raf.seek(src);
-                        n = raf.read(buf, 0, (int) Math.min(buf.length, remaining));
-                    }
+                    source.seek(src);
+                    int n = source.read(buf, 0, (int) Math.min(buf.length, remaining));
                     if (n <= 0) throw new IOException("Unexpected end of source file");
                     out.write(buf, 0, n);
                     src += n;
                     remaining -= n;
                 }
             }
+        } catch (IOException error) {
+            temp.delete();
+            throw error;
         }
         if (!temp.renameTo(file)) {
             temp.delete();
-            throw new IOException(getString(R.string.hex_atomic_save_failed));
+            throw new IOException(atomicSaveError);
         }
-        try {
-            raf.close();
-        } catch (IOException ignored) {
-        }
-        raf = new RandomAccessFile(file, "rw");
-        pageCache = new HexPageCache(raf.getChannel());
-        size = raf.length();
-        originalSize = size;
     }
 
-    private void backupForSave() {
+    private static void backupForSave(Context context, File file, String rootOriginalPath) {
         try {
-            if (!UiPrefs.genBackup(this)) return;
+            if (!UiPrefs.genBackup(context)) return;
             if (rootOriginalPath != null) {
-                if (PrivilegeManager.Files.fileOpsOn(this) && PrivilegeManager.Files.exists(this, rootOriginalPath)) {
-                    if (!PrivilegeManager.Files.exists(this, rootOriginalPath + ".bak")) {
-                        PrivilegeManager.Files.copyFile(this, rootOriginalPath, rootOriginalPath + ".bak", true);
-                        PrivilegeManager.Files.preserveTime(this, rootOriginalPath, rootOriginalPath + ".bak");
+                if (PrivilegeManager.Files.fileOpsOn(context) && PrivilegeManager.Files.exists(context, rootOriginalPath)) {
+                    if (!PrivilegeManager.Files.exists(context, rootOriginalPath + ".bak")) {
+                        PrivilegeManager.Files.copyFile(context, rootOriginalPath, rootOriginalPath + ".bak", true);
+                        PrivilegeManager.Files.preserveTime(context, rootOriginalPath, rootOriginalPath + ".bak");
                     }
                 }
             } else if (file != null && file.isFile()) {
@@ -1803,7 +1857,7 @@ public class HexEditorActivity extends BaseActivity {
                 .setMessage(getString(R.string.hex_discard_unsaved))
                 .setNegativeButton(R.string.minimize, (d, w) ->
                         MinimizedEditors.minimize(this, R.string.hex_editor, getHexMinimizeTitle()))
-                .setPositiveButton(R.string.save, (d, w) -> saveChanges(this::finish))
+                .setPositiveButton(R.string.save, (d, w) -> saveChanges(true))
                 .setNeutralButton(R.string.delete, (d, w) -> finish())
                 .show();
     }
@@ -1829,6 +1883,28 @@ public class HexEditorActivity extends BaseActivity {
                 selEnd,
                 pendingRootWrite,
                 readOnly);
+    }
+
+    private void restoreDocument(ParkedHexState parked) {
+        mods.clear();
+        mods.putAll(parked.mods);
+        structural = parked.structural;
+        originalSize = parked.originalSize;
+        size = parked.size;
+        chunks.clear();
+        chunks.addAll(parked.chunks);
+        if (structural) rebuildIndex();
+        undoStack.clear();
+        undoStack.addAll(parked.undoStack);
+        redoStack.clear();
+        redoStack.addAll(parked.redoStack);
+        cursorPos = parked.cursorPos;
+        nibbleHigh = parked.nibbleHigh;
+        selStart = parked.selStart;
+        selEnd = parked.selEnd;
+        pendingRootWrite = parked.pendingRootWrite;
+        readOnly = parked.readOnly;
+        viewport.resize(size);
     }
 
     private static final class ParkedHexState implements MinimizedEditors.ParkedState {
@@ -1984,6 +2060,8 @@ public class HexEditorActivity extends BaseActivity {
 
     @Override
     protected void onDestroy() {
+        saveState.detach(saveObserver);
+        dismissSaveProgress(activeSaveProgress);
         super.onDestroy();
         dragHandler.removeCallbacks(dragAutoScroll);
         if (raf != null) try {

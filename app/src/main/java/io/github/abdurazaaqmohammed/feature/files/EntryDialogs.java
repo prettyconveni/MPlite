@@ -1,7 +1,11 @@
 package io.github.abdurazaaqmohammed.feature.files;
 
 import io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
+import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
+import io.github.abdurazaaqmohammed.privilege.api.DeadManProtectionManager;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.feature.apk.SignWrapper;
 import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
@@ -12,15 +16,16 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.text.TextUtils;
+import android.text.InputType;
 import android.text.format.Formatter;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.os.Build;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -136,8 +141,13 @@ public class EntryDialogs {
             return;
         }
         MaterialAlertDialogBuilder renameDialog = dialogUtil.getDialogBuilder();
-        View rnm = LayoutInflater.from(context).inflate(R.layout.enter_name, null);
-        EditText renameInput = rnm.findViewById(R.id.m_et_edittext);
+        Context dialogContext = renameDialog.getContext();
+        com.google.android.material.textfield.TextInputLayout rnm =
+                MpFields.outlinedText(dialogContext, context.getString(R.string.enter_name), null, false);
+        rnm.setEndIconMode(com.google.android.material.textfield.TextInputLayout.END_ICON_CLEAR_TEXT);
+        EditText renameInput = rnm.getEditText();
+        if (renameInput == null) return;
+        renameInput.setSingleLine(true);
         renameInput.setText(fileName);
         boolean renameIsFile = isInZip ? (entry != null && !entry.isDirectory()) : (file != null && file.isFile());
         renameInput.setOnLongClickListener(v -> {
@@ -151,12 +161,12 @@ public class EntryDialogs {
         final boolean zipIsApk = zipFile != null && ApkIconHelper.isApkArchiveName(zipFile.getName());
         final SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(context);
         final boolean[] sign = {zipIsApk && settings.getBoolean("autosign", true)};
-        LinearLayout container = new LinearLayout(context);
+        LinearLayout container = new LinearLayout(dialogContext);
         container.setOrientation(LinearLayout.VERTICAL);
         container.addView(rnm, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         if (zipIsApk) {
-            View signRow = LayoutInflater.from(context).inflate(R.layout.dialog_sign_option, container, false);
+            View signRow = LayoutInflater.from(dialogContext).inflate(R.layout.dialog_sign_option, container, false);
             MaterialCheckBox autosign = signRow.findViewById(R.id.autosign);
             autosign.setChecked(sign[0]);
             autosign.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -217,18 +227,25 @@ public class EntryDialogs {
                             return;
                         }
                         File dest = new File(ogFolder, s);
-                        if (dest.exists() && !RenameHelper.sameFile(file, dest)) {
-                            RenameHelper.askSwapName(context, dialogUtil, file, dest, s, pane1, null);
-                            return;
-                        }
-                        if (RenameHelper.renameFile(context, file, dest)) {
-                            context.refreshPaneAfterChange(pane1, s);
-                            context.flashPaneItem(pane1, s);
-                        } else {
-                            Extensions.showMessage(context,
-                                    context.rss.getString(R.string.failed_to_renamex, fileName),
-                                    FileUtils.describeWriteProblem(context, dest));
-                        }
+                        Runnable executeRename = () -> {
+                            if (dest.exists() && !RenameHelper.sameFile(file, dest)) {
+                                RenameHelper.askSwapName(context, dialogUtil, file, dest, s, pane1, null);
+                                return;
+                            }
+                            if (RenameHelper.renameFile(context, file, dest)) {
+                                context.refreshPaneAfterChange(pane1, s);
+                                context.flashPaneItem(pane1, s);
+                            } else {
+                                Extensions.showMessage(context,
+                                        context.rss.getString(R.string.failed_to_renamex, fileName),
+                                        FileUtils.describeWriteProblem(context, dest));
+                            }
+                        };
+                        DeadManWarningDialog.confirmFileOp(context,
+                                DeadManProtectionManager.OperationType.RENAME_OR_MOVE,
+                                java.util.Arrays.asList(file.getAbsolutePath(), dest.getAbsolutePath()),
+                                PrivilegeManager.Files.fileOpsOn(context),
+                                executeRename);
                     }
                 });
         AlertDialog ad = renameDialog.create();
@@ -304,7 +321,8 @@ public class EntryDialogs {
         File zipFile = isInZip ? entry.getZipFile() : null;
         TextView customMsgView = null;
         String binMode = RecycleBin.mode(context);
-        final CheckBox recycleCb;
+        final MaterialCheckBox recycleCb;
+        Context dialogContext = deleteDialog.getContext();
         boolean targetInsideBinCalc = false;
         if (!isInZip) {
             File curDir = pane1 ? context.pane1Folder : context.pane2Folder;
@@ -324,23 +342,22 @@ public class EntryDialogs {
         final boolean isTargetInsideBin = targetInsideBinCalc;
         if (isInZip && zipFile.getName().endsWith(".apk")) {
             recycleCb = null;
-            LinearLayout ll = (LinearLayout) LayoutInflater.from(context).inflate(R.layout.item_modified_dialog, null);
+            LinearLayout ll = (LinearLayout) LayoutInflater.from(dialogContext).inflate(R.layout.item_modified_dialog, null);
             customMsgView = ll.findViewById(R.id.modifiedText);
             customMsgView.setText(context.rss.getString(R.string.confirm_delete_f, filesToDisplay));
-            CheckBox autosign = ll.findViewById(R.id.autosign);
+            MaterialCheckBox autosign = ll.findViewById(R.id.autosign);
             autosign.setChecked(sign[0] = settings.getBoolean("autosign", true));
             autosign.setOnCheckedChangeListener((buttonView, isChecked) -> settings.edit().putBoolean("autosign", sign[0] = isChecked).apply());
             ll.findViewById(R.id.sign_settings).setOnClickListener(context.uiHelper.showSignSettingsDialog());
             deleteDialog.setView(ll);
         } else if (!isInZip && !isTargetInsideBin && RecycleBin.MODE_ASK.equals(binMode)) {
-            recycleCb = new CheckBox(context);
-            recycleCb.setText(R.string.recycle_bin);
-            recycleCb.setChecked(RecycleBin.lastChoiceEnabled(context));
-            LinearLayout ll = new LinearLayout(context);
+            recycleCb = MpFields.checkBox(dialogContext, context.getString(R.string.recycle_bin),
+                    RecycleBin.lastChoiceEnabled(context), null);
+            LinearLayout ll = new LinearLayout(dialogContext);
             ll.setOrientation(LinearLayout.VERTICAL);
-            int pad = (int) (20 * context.getResources().getDisplayMetrics().density + 0.5f);
+            int pad = (int) (20 * dialogContext.getResources().getDisplayMetrics().density + 0.5f);
             ll.setPadding(pad, pad / 2, pad, 0);
-            TextView msg = customMsgView = new TextView(context);
+            TextView msg = customMsgView = new TextView(dialogContext);
             msg.setText(context.rss.getString(R.string.confirm_delete_f, filesToDisplay));
             ll.addView(msg);
             ll.addView(recycleCb);
@@ -439,31 +456,50 @@ public class EntryDialogs {
                     }
                 });
             };
+            Runnable proceedWithAuth = () -> {
+                if (sign[0]) SignWrapper.requireAuth(context, sw -> {
+                    wrapper[0] = sw;
+                    doDelete.run();
+                });
+                else doDelete.run();
+            };
             Runnable checkAndRun = () -> {
+                List<String> targetPaths = new ArrayList<>();
                 boolean inKeyDir = false;
-                if (!isInZip && file != null) {
-                    String path = file.getAbsolutePath();
-                    if (PathGuards.isPathInKeyDirectory(path)) {
-                        inKeyDir = true;
+                if (!isInZip) {
+                    if (multi) {
+                        for (int idx : state.selectedPositions()) {
+                            if (idx >= 0 && idx < values.length && values[idx] instanceof File f) {
+                                String p = f.getAbsolutePath();
+                                targetPaths.add(p);
+                                if (PathGuards.isPathInKeyDirectory(p)) inKeyDir = true;
+                            }
+                        }
+                    } else if (file != null) {
+                        String p = file.getAbsolutePath();
+                        targetPaths.add(p);
+                        if (PathGuards.isPathInKeyDirectory(p)) inKeyDir = true;
+                    }
+                }
+                boolean elevatedDelete = PrivilegeManager.Files.fileOpsOn(context);
+                if (!targetPaths.isEmpty() && DeadManProtectionManager.isEnabled(context)) {
+                    DeadManProtectionManager.RiskReport report = DeadManProtectionManager.assessFileOperation(
+                            DeadManProtectionManager.OperationType.DELETE, targetPaths, elevatedDelete);
+                    if (report.requiresConfirmation) {
+                        DeadManWarningDialog.confirmReport(context, report,
+                                context.getString(R.string.delete), proceedWithAuth, null);
+                        return;
                     }
                 }
                 if (inKeyDir) {
                     new MaterialAlertDialogBuilder(context)
                             .setTitle(R.string.warning_dangerous_directory)
                             .setMessage(R.string.warn_delete_s)
-                            .setPositiveButton(R.string.delete, (d, w) -> {
-                                if (sign[0]) SignWrapper.requireAuth(context, sw -> {
-                                    wrapper[0] = sw;
-                                    doDelete.run();
-                                }); else doDelete.run();
-                            })
+                            .setPositiveButton(R.string.delete, (d, w) -> proceedWithAuth.run())
                             .setNegativeButton(android.R.string.cancel, null)
                             .show();
                 } else {
-                    if (sign[0]) SignWrapper.requireAuth(context, sw -> {
-                        wrapper[0] = sw;
-                        doDelete.run();
-                    }); else doDelete.run();
+                    proceedWithAuth.run();
                 }
             };
             checkAndRun.run();
@@ -550,6 +586,8 @@ public class EntryDialogs {
                     SafFs.delete(saf);
                 } else if (!FileUtils.deleteTreeParallel(file, countingDeleter(pm, removed, total))) {
                     throw new IOException(context.getString(R.string.delete_failed, file.getName()));
+                } else {
+                    PrivilegeManager.Staging.purgeForDeletedPath(context, file.getAbsolutePath());
                 }
             }
         }
@@ -582,10 +620,11 @@ public class EntryDialogs {
 
         MaterialAlertDialogBuilder moveDialog = dialogUtil.getDialogBuilder();
         if (isApk) {
-            LinearLayout ll = (LinearLayout) LayoutInflater.from(context).inflate(R.layout.item_modified_dialog, null);
+            Context dialogContext = moveDialog.getContext();
+            LinearLayout ll = (LinearLayout) LayoutInflater.from(dialogContext).inflate(R.layout.item_modified_dialog, null);
             TextView customMsgView = ll.findViewById(R.id.modifiedText);
             customMsgView.setText(context.rss.getString(R.string.confirm_move_f, filesToDisplay));
-            CheckBox autosign = ll.findViewById(R.id.autosign);
+            MaterialCheckBox autosign = ll.findViewById(R.id.autosign);
             autosign.setChecked(sign[0] = settings.getBoolean("autosign", true));
             autosign.setOnCheckedChangeListener((buttonView, isChecked) -> settings.edit().putBoolean("autosign", sign[0] = isChecked).apply());
             ll.findViewById(R.id.sign_settings).setOnClickListener(context.uiHelper.showSignSettingsDialog());
@@ -645,6 +684,7 @@ public class EntryDialogs {
                 String srcName = src.getName();
                 String destName = srcName.substring(0, srcName.length() - 4);
                 File dest = new File(parent, destName);
+                boolean replace = false;
                 if (parent instanceof SafFile) {
                     File[] children = parent.listFiles();
                     if (children != null) {
@@ -688,19 +728,26 @@ public class EntryDialogs {
                         String newName = getDuplicateRestoreName(context, destName, parent, useElevated);
                         dest = new File(parent, newName);
                     } else if (action == CopyConflictDialog.ACTION_REPLACE) {
-                        try {
-                            removeTargetForRestoreReplace(context, dest, useElevated);
-                            if (dirHasEntry(context, parent, dest.getName(), useElevated)) {
-                                throw new java.io.IOException("Cannot replace " + dest.getName());
-                            }
-                        } catch (Exception e) {
-                            String detail = e.getMessage() != null ? e.getMessage() : e.toString();
-                            context.handler.post(() -> Extensions.showMessage(context, detail));
-                            continue;
-                        }
+                        replace = true;
                     }
                 }
 
+                if (RenameHelper.sameFile(src, dest)) continue;
+                if (!DeadManWarningDialog.awaitConfirmFileOp(context,
+                        DeadManProtectionManager.OperationType.RENAME_OR_MOVE,
+                        List.of(src.getAbsolutePath(), dest.getAbsolutePath()), useElevated)) break;
+                if (replace) {
+                    try {
+                        removeTargetForRestoreReplace(context, dest, useElevated);
+                        if (dirHasEntry(context, parent, dest.getName(), useElevated)) {
+                            throw new java.io.IOException("Cannot replace " + dest.getName());
+                        }
+                    } catch (Exception e) {
+                        String detail = e.getMessage() != null ? e.getMessage() : e.toString();
+                        context.handler.post(() -> Extensions.showMessage(context, detail));
+                        continue;
+                    }
+                }
                 if (RenameHelper.renameFile(context, src, dest)) {
                     anyRenamed = true;
                     lastRestoredName = dest.getName();
@@ -783,12 +830,17 @@ public class EntryDialogs {
         if (parent == null) return;
 
         MaterialAlertDialogBuilder restoreDialog = dialogUtil.getDialogBuilder();
-        View view = LayoutInflater.from(context).inflate(R.layout.enter_name, null);
-        EditText input = view.findViewById(R.id.m_et_edittext);
+        Context dialogContext = restoreDialog.getContext();
+        com.google.android.material.textfield.TextInputLayout nameField = MpFields.outlinedText(
+                dialogContext, context.getString(R.string.enter_name), null, false);
+        nameField.setEndIconMode(com.google.android.material.textfield.TextInputLayout.END_ICON_CLEAR_TEXT);
+        EditText input = nameField.getEditText();
+        if (input == null) return;
+        input.setSingleLine(true);
         input.setText(defaultRestoreName(backupName));
         restoreDialog
                 .setTitle(context.rss.getString(R.string.restore_backup))
-                .setView(view)
+                .setView(nameField)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(context.rss.getString(R.string.restore), null);
         AlertDialog ad = restoreDialog.create();
@@ -840,6 +892,7 @@ public class EntryDialogs {
                 }
             }
             boolean useElevated = PrivilegeManager.Files.fileOpsOn(context);
+            boolean replace = false;
             if (dirHasEntry(context, parent, dest.getName(), useElevated) && !RenameHelper.sameFile(src, dest)) {
                 CopyConflictDialog.Conflict conflict = new CopyConflictDialog.Conflict(
                         src, src.getName(), src.length(), src.lastModified(),
@@ -851,10 +904,17 @@ public class EntryDialogs {
                 if (action == CopyConflictDialog.ACTION_KEEP_BOTH) {
                     dest = new File(parent, getDuplicateRestoreName(context, dest.getName(), parent, useElevated));
                 } else if (action == CopyConflictDialog.ACTION_REPLACE) {
-                    removeTargetForRestoreReplace(context, dest, useElevated);
-                    if (dirHasEntry(context, parent, dest.getName(), useElevated)) {
-                        throw new java.io.IOException("Cannot replace " + dest.getName());
-                    }
+                    replace = true;
+                }
+            }
+            if (RenameHelper.sameFile(src, dest)) return;
+            if (!DeadManWarningDialog.awaitConfirmFileOp(context,
+                    DeadManProtectionManager.OperationType.RENAME_OR_MOVE,
+                    List.of(src.getAbsolutePath(), dest.getAbsolutePath()), useElevated)) return;
+            if (replace) {
+                removeTargetForRestoreReplace(context, dest, useElevated);
+                if (dirHasEntry(context, parent, dest.getName(), useElevated)) {
+                    throw new java.io.IOException("Cannot replace " + dest.getName());
                 }
             }
             String restoredName = dest.getName();
@@ -956,9 +1016,10 @@ public class EntryDialogs {
         }
         File parentFile2 = file.getParentFile();
         String parentFileName = parentFile2.getName();
-        MaterialAlertDialogBuilder compressDialog = dialogUtil.getDialogBuilder();
+        MaterialAlertDialogBuilder compressDialog = BaseDialog.builder(context);
+        Context dialogContext = compressDialog.getContext();
         compressDialog.setTitle(context.rss.getString(R.string.compress));
-        View compressView = LayoutInflater.from(context).inflate(R.layout.compress_dialog, null);
+        View compressView = BaseDialog.inflate(dialogContext, R.layout.compress_dialog);
 
         TextInputEditText filenameEditText = compressView.findViewById(R.id.filename_compress_edittext);
         filenameEditText.setText((multi ? parentFileName : FilenameUtils.removeExtension(fileName)) + ".zip");
@@ -967,7 +1028,7 @@ public class EntryDialogs {
         String[] archiveFormats = ArchiveUtil.getSupportedCreateExts();
         AutoCompleteTextView archiveFormatInput = compressView.findViewById(R.id.compress_format);
         archiveFormatInput.setText(archiveFormats[0]);
-        archiveFormatInput.setAdapter(new ArrayAdapter<>(context, R.layout.dropdownitem, archiveFormats));
+        archiveFormatInput.setAdapter(new ArrayAdapter<>(dialogContext, R.layout.dropdownitem, archiveFormats));
         // Keep the filename extension in sync with the picked format, so
         // "name.zip" + switching to .7z does not produce "name.zip.7z".
         archiveFormatInput.setOnItemClickListener((parent2, view2, position2, id2) -> {
@@ -987,7 +1048,7 @@ public class EntryDialogs {
         compressLevelInput.setText(settings.getString("compressLevel", CompressionLevel.NO_COMPRESSION.name()));
         List<String> compressionLevels = new ArrayList<>();
         for (CompressionLevel cl : CompressionLevel.values()) compressionLevels.add(cl.name());
-        compressLevelInput.setAdapter(new ArrayAdapter<>(context, R.layout.dropdownitem, compressionLevels));
+        compressLevelInput.setAdapter(new ArrayAdapter<>(dialogContext, R.layout.dropdownitem, compressionLevels));
         compressLevelInput.setOnItemClickListener((parent2, view1, position2, id1) -> settings.edit().putString("compressLevel", compressionLevels.get(position2)).apply());
         compressDialog.setView(compressView);
         compressDialog.setNegativeButton(context.rss.getString(android.R.string.cancel), null);
@@ -1004,19 +1065,20 @@ public class EntryDialogs {
             if (outputZip.exists()) {
                 File existing = outputZip;
                 String existingFormat = format;
-                dialogUtil.getDialogBuilder()
+                MaterialAlertDialogBuilder outputExistsDialog = BaseDialog.builder(context);
+                outputExistsDialog
                         .setTitle(context.rss.getString(R.string.output_exists_title))
                         .setMessage(context.rss.getString(R.string.output_exists_msg, existing.getName()))
                         .setPositiveButton(context.rss.getString(R.string.create_new_file), (d, w) -> runCompress(FileUtils.getUnusedFile(existing), existingFormat, file, fileName, multi, compressView, pm))
                         .setNeutralButton(context.rss.getString(R.string.add_to_existing), (d, w) -> runCompress(existing, existingFormat, file, fileName, multi, compressView, pm))
-                        .setNegativeButton(context.rss.getString(android.R.string.cancel), null)
-                        .show();
+                        .setNegativeButton(context.rss.getString(android.R.string.cancel), null);
+                DialogUtil.showHorizontal(outputExistsDialog);
                 return;
             }
             runCompress(outputZip, format, file, fileName, multi, compressView, pm);
         });
         pm.setText(context.rss.getString(R.string.compressing));
-        context.handler.post(compressDialog::show);
+        context.handler.post(() -> DialogUtil.showHorizontal(compressDialog));
     }
 
     /** Formats that compress exactly one stream (no container), so they only

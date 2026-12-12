@@ -65,6 +65,10 @@
             android:shadowRadius="3"
             android:visibility="gone" />
 
+        <!-- F6 triage (§8.111): translucent-black scrim + white/#CCCCCC text
+             sit over arbitrary video frames in every theme — intentional,
+             theme-independent literals, not tokens (a surface/on-surface
+             token would break contrast over bright video in light themes). -->
         <LinearLayout
             android:id="@+id/seekOverlay"
             android:layout_width="wrap_content"
@@ -150,12 +154,12 @@
 
         android:minHeight="?attr/actionBarSize"
         app:titleTextColor="?attr/colorOnSurface"
-        app:subtitleTextColor="@android:color/darker_gray">
+        app:subtitleTextColor="?attr/colorOnSurfaceVariant">
 
         <ImageButton
             android:id="@+id/btnMinimize"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_gravity="end"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_arrow_down_mt"
@@ -163,17 +167,27 @@
 
         <ImageButton
             android:id="@+id/btnLock"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_gravity="end"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/lock_24px"
             android:contentDescription="@string/lock_controls" />
 
         <ImageButton
+            android:id="@+id/btnPip"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="end"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_picture_in_picture_24"
+            android:visibility="gone"
+            android:contentDescription="@string/picture_in_picture" />
+
+        <ImageButton
             android:id="@+id/btnSettings"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_gravity="end"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/baseline_settings_24"

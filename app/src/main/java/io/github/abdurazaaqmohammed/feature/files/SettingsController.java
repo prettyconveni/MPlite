@@ -2,7 +2,11 @@ package io.github.abdurazaaqmohammed.feature.files;
 
 
 import io.github.abdurazaaqmohammed.ui.common.util.Haptics;
+import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
+import io.github.abdurazaaqmohammed.feature.system.DeadManProtectedRulesDialog;
+import io.github.abdurazaaqmohammed.privilege.api.DeadManProtectionManager;
 import io.github.abdurazaaqmohammed.feature.apk.InstallerConfig;
+import io.github.abdurazaaqmohammed.util.misc.SettingsAutoBackupManager;
 import io.github.abdurazaaqmohammed.util.misc.SettingsBackupHelper;
 import io.github.abdurazaaqmohammed.ui.main.SignatureKeyDialog;
 import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
@@ -121,6 +125,7 @@ public class SettingsController {
     private final ExternalSettingLauncher externalSettingLauncher;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable refreshBottomBarsUi;
+    private TextView autoBackupPathText;
 
     public SettingsController(MainActivity activity) {
         this(activity, activity, activity::launchExternalSetting);
@@ -402,6 +407,54 @@ public class SettingsController {
             refreshSidebar();
         });
 
+        CompoundButton sidebarHideHeadersToggle = settingsDialog.findViewById(R.id.sidebarHideHeadersToggle);
+        if (sidebarHideHeadersToggle != null) {
+            sidebarHideHeadersToggle.setChecked(settings.getBoolean("sidebar_hide_section_headers", false));
+            sidebarHideHeadersToggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                settings.edit().putBoolean("sidebar_hide_section_headers", isChecked).apply();
+                refreshSidebar();
+            });
+        }
+
+        CompoundButton rightMenuHideHeadersToggle = settingsDialog.findViewById(R.id.rightMenuHideHeadersToggle);
+        if (rightMenuHideHeadersToggle != null) {
+            rightMenuHideHeadersToggle.setChecked(settings.getBoolean("right_menu_hide_section_headers", false));
+            rightMenuHideHeadersToggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                settings.edit().putBoolean("right_menu_hide_section_headers", isChecked).apply();
+                refreshRightMenu();
+            });
+        }
+
+        AutoCompleteTextView minimizedMenuTv = settingsDialog.findViewById(R.id.minimizedProcessesMenuTv);
+        if (minimizedMenuTv != null) {
+            String[] menuSides = {
+                    activity.getString(R.string.shortcut_cat_right),
+                    activity.getString(R.string.shortcut_cat_left)
+            };
+            minimizedMenuTv.setAdapter(dropdownAdapter(menuSides));
+            minimizedMenuTv.setText(menuSides[UiPrefs.isMinimizedProcessesInLeftMenu(activity) ? 1 : 0], false);
+            minimizedMenuTv.setOnItemClickListener((p, v, pos, id) -> {
+                UiPrefs.setMinimizedProcessesMenuSide(activity,
+                        pos == 1 ? UiPrefs.MINIMIZED_MENU_LEFT : UiPrefs.MINIMIZED_MENU_RIGHT);
+                if (host != null) host.refreshMinimizedProcessesUi();
+            });
+        }
+
+        AutoCompleteTextView minimizedDisplayTv = settingsDialog.findViewById(R.id.minimizedProcessesDisplayTv);
+        if (minimizedDisplayTv != null) {
+            String[] displayModes = {
+                    activity.getString(R.string.minimized_display_grouped),
+                    activity.getString(R.string.minimized_display_individual)
+            };
+            minimizedDisplayTv.setAdapter(dropdownAdapter(displayModes));
+            minimizedDisplayTv.setText(displayModes[UiPrefs.isMinimizedProcessesIndividual(activity) ? 1 : 0], false);
+            minimizedDisplayTv.setOnItemClickListener((p, v, pos, id) -> {
+                UiPrefs.setMinimizedProcessesDisplayMode(activity,
+                        pos == 1 ? UiPrefs.MINIMIZED_DISPLAY_INDIVIDUAL : UiPrefs.MINIMIZED_DISPLAY_GROUPED);
+                if (host != null) host.refreshMinimizedProcessesUi();
+            });
+        }
+
         CompoundButton showRestoreDialogToggle = settingsDialog.findViewById(R.id.showRestoreDialogToggle);
         if (showRestoreDialogToggle != null) {
             showRestoreDialogToggle.setChecked(UiPrefs.showRestoreDialog(activity));
@@ -437,6 +490,16 @@ public class SettingsController {
         });
         checkUpdateNow.setVisibility(checkForUpdates ? View.GONE : View.VISIBLE);
         checkUpdateNow.setOnClickListener(v1 -> UpdateUtil.checkForUpdates(true, activity));
+
+        CompoundButton autoBackupSwitch = settingsDialog.findViewById(R.id.autoBackupSettingsSwitch);
+        autoBackupPathText = settingsDialog.findViewById(R.id.autoBackupPathText);
+        updateAutoBackupPathText();
+        if (autoBackupSwitch != null) {
+            autoBackupSwitch.setOnCheckedChangeListener(null);
+            autoBackupSwitch.setChecked(SettingsAutoBackupManager.isAutoBackupEnabled(activity));
+            autoBackupSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
+                    SettingsAutoBackupManager.setAutoBackupEnabled(activity, isChecked));
+        }
 
         View btnExport = settingsDialog.findViewById(R.id.btn_export_settings);
         if (btnExport != null) btnExport.setOnClickListener(v -> performExportSettings());
@@ -916,10 +979,12 @@ public class SettingsController {
         String current = AppCompatDelegate.getApplicationLocales().toLanguageTags();
         int selected = matchLocaleTagIndex(langTags, current);
         languageTv.setText(langLabels[selected], false);
-        languageTv.setOnItemClickListener((p, v, pos, id) ->
-                AppCompatDelegate.setApplicationLocales(langTags[pos].isEmpty()
-                        ? LocaleListCompat.getEmptyLocaleList()
-                        : LocaleListCompat.forLanguageTags(langTags[pos])));
+        languageTv.setOnItemClickListener((p, v, pos, id) -> {
+            AppCompatDelegate.setApplicationLocales(langTags[pos].isEmpty()
+                    ? LocaleListCompat.getEmptyLocaleList()
+                    : LocaleListCompat.forLanguageTags(langTags[pos]));
+            SettingsAutoBackupManager.scheduleAutoBackup();
+        });
     }
 
     private static int matchLocaleTagIndex(String[] langTags, String current) {
@@ -1365,6 +1430,8 @@ public class SettingsController {
         root.findViewById(R.id.pickAppPathBtn).setOnClickListener(v ->
                 pickDirInto(appPathTv, "settings_app_path", chosen -> {
                     settings.edit().putString("app_path_dir", chosen).apply();
+                    updateAutoBackupPathText();
+                    SettingsAutoBackupManager.onAppPathDirChanged(activity);
                 }));
 
         TextView apkExtractPathTv = root.findViewById(R.id.apkExtractPathTv);
@@ -1468,6 +1535,11 @@ public class SettingsController {
             UiPrefs.setShowFilePermissions(activity, checked);
             refreshFileLists();
         });
+
+        CompoundButton iconTapToggle = root.findViewById(R.id.iconTapToggle);
+        iconTapToggle.setChecked(UiPrefs.iconTapTogglesSelection(activity));
+        iconTapToggle.setOnCheckedChangeListener((v, checked) ->
+                UiPrefs.setIconTapTogglesSelection(activity, checked));
 
         AutoCompleteTextView compressTv = root.findViewById(R.id.compressLevelTv);
         List<String> levels = new ArrayList<>();
@@ -1584,6 +1656,9 @@ public class SettingsController {
         workingModeTv.setOnItemClickListener((parent, view, position, id) -> {
             String picked = modeLabels.get(position);
             if (picked.equals(labelRoot)) {
+                // Root is requested here when the user explicitly picks Root.
+                // Capture the prior mode so a denial restores it exactly.
+                final WorkingModePrefs.WorkingMode previousMode = WorkingModePrefs.get(activity);
                 workingModeTv.setText(labelRoot, false);
                 Extensions.showMessage(activity, "Checking root…");
                 AppExecutors.io().execute(() -> {
@@ -1596,9 +1671,13 @@ public class SettingsController {
                                 rootFileOpsToggle.setChecked(true);
                             }
                         } else {
+                            // Denied: persisted mode was never changed, so just
+                            // restore the dropdown to the previously selected mode.
                             Extensions.showMessage(activity, R.string.root_denied_msg);
-                            workingModeTv.setText(WorkingModePrefs.get(activity) == WorkingModePrefs.WorkingMode.SHIZUKU
-                                    ? labelShizuku : labelNonRoot, false);
+                            workingModeTv.setText(previousMode == WorkingModePrefs.WorkingMode.SHIZUKU
+                                    ? labelShizuku
+                                    : previousMode == WorkingModePrefs.WorkingMode.ROOT
+                                            ? labelRoot : labelNonRoot, false);
                         }
                         applyModeUi.run();
                     });
@@ -1695,7 +1774,10 @@ public class SettingsController {
             }
         });
 
-        rootFileOpsToggle.setChecked(settings.getBoolean("root_file_ops", false));
+        // Default on when unset (explicit user "off" is respected): selecting
+        // Root mode enables root file operations by default.
+        rootFileOpsToggle.setChecked(settings.getBoolean("root_file_ops",
+                !settings.contains("root_file_ops")));
         rootFileOpsToggle.setOnCheckedChangeListener((v, checked) -> settings.edit().putBoolean("root_file_ops", checked).apply());
 
         shizukuFileOpsToggle.setChecked(settings.getBoolean("shizuku_file_ops", false));
@@ -1722,6 +1804,87 @@ public class SettingsController {
         rootExtractorToggle.setOnCheckedChangeListener((v, checked) -> settings.edit().putBoolean("root_extractor", checked).apply());
 
         rebootMenuBtn.setOnClickListener(v -> showRebootDialog());
+
+        setupDeadManProtectionCard(root);
+    }
+
+    private void setupDeadManProtectionCard(ViewFinder root) {
+        TextView statusTv = root.findViewById(R.id.deadManStatusTv);
+        MaterialSwitch guardToggle = root.findViewById(R.id.deadManProtectionToggle);
+        MaterialSwitch scriptAuditToggle = root.findViewById(R.id.deadManScriptAuditToggle);
+        MaterialButton rulesBtn = root.findViewById(R.id.deadManRulesBtn);
+        if (guardToggle == null) return;
+
+        Runnable refreshStatus = () -> {
+            boolean enabled = DeadManProtectionManager.isEnabled(activity);
+            if (scriptAuditToggle != null) {
+                scriptAuditToggle.setEnabled(enabled);
+            }
+            AppExecutors.io().execute(() -> {
+                DeadManProtectionManager.EnvironmentState env =
+                        DeadManProtectionManager.inspectEnvironmentCached();
+                AppExecutors.runOnUiIfAlive(activity, () -> {
+                    if (statusTv == null) return;
+                    int msgRes = !enabled
+                            ? R.string.dead_man_status_disabled
+                            : (env.dfrootAtRisk ? R.string.dead_man_status_enabled_dfroot : R.string.dead_man_status_enabled);
+                    statusTv.setText(msgRes);
+                    int attr = (!enabled || env.dfrootAtRisk)
+                            ? com.google.android.material.R.attr.colorError
+                            : com.google.android.material.R.attr.colorPrimary;
+                    int fallback = (!enabled || env.dfrootAtRisk) ? 0xFFFF5252 : 0xFF4CAF50;
+                    statusTv.setTextColor(com.google.android.material.color.MaterialColors.getColor(
+                            statusTv, attr, fallback));
+                });
+            });
+        };
+
+        final boolean[] suppressGuardChange = {false};
+        guardToggle.setChecked(DeadManProtectionManager.isEnabled(activity));
+        guardToggle.setOnCheckedChangeListener((btn, checked) -> {
+            if (suppressGuardChange[0]) return;
+            if (checked) {
+                DeadManProtectionManager.setEnabled(activity, true);
+                refreshStatus.run();
+            } else {
+                DeadManWarningDialog.confirmDisableProtection(activity,
+                        () -> {
+                            DeadManProtectionManager.setEnabled(activity, false);
+                            refreshStatus.run();
+                        },
+                        () -> {
+                            suppressGuardChange[0] = true;
+                            guardToggle.setChecked(true);
+                            suppressGuardChange[0] = false;
+                            refreshStatus.run();
+                        });
+            }
+        });
+
+        if (scriptAuditToggle != null) {
+            final boolean[] suppressAuditChange = {false};
+            scriptAuditToggle.setChecked(DeadManProtectionManager.isScriptAuditEnabled(activity));
+            scriptAuditToggle.setOnCheckedChangeListener((btn, checked) -> {
+                if (suppressAuditChange[0]) return;
+                if (checked) {
+                    DeadManProtectionManager.setScriptAuditEnabled(activity, true);
+                } else {
+                    DeadManWarningDialog.confirmDisableProtection(activity,
+                            () -> DeadManProtectionManager.setScriptAuditEnabled(activity, false),
+                            () -> {
+                                suppressAuditChange[0] = true;
+                                scriptAuditToggle.setChecked(true);
+                                suppressAuditChange[0] = false;
+                            });
+                }
+            });
+        }
+
+        if (rulesBtn != null) {
+            rulesBtn.setOnClickListener(v -> DeadManProtectedRulesDialog.show(activity));
+        }
+
+        refreshStatus.run();
     }
 
     private void setupInstallInfoSetting(ViewFinder root) {
@@ -1813,6 +1976,14 @@ public class SettingsController {
         }
     }
 
+    private void refreshRightMenu() {
+        if (host == null) return;
+        try {
+            host.refreshRightMenuDrawer();
+        } catch (Exception ignored) {
+        }
+    }
+
     private void applySystemThemeFlag(boolean system) {
         if (host != null) host.setSystemTheme(system);
     }
@@ -1876,27 +2047,42 @@ public class SettingsController {
                         case 3: message = activity.getString(R.string.power_off_the_device); break;
                         default: return;
                     }
-                    new MaterialAlertDialogBuilder(activity)
-                            .setTitle(options[which])
-                            .setMessage(message)
-                            .setPositiveButton(activity.getString(R.string.confirm), (d2, w2) -> {
-                                try {
-                                    switch (which) {
-                                        case 0: PrivilegeManager.Root.reboot(activity, null); break;
-                                        case 1: PrivilegeManager.Root.reboot(activity, "recovery"); break;
-                                        case 2: PrivilegeManager.Root.reboot(activity, "bootloader"); break;
-                                        case 3: PrivilegeManager.Root.reboot(activity, "-p"); break;
-                                    }
-                                    Extensions.showMessage(activity, "Rebooting...");
-                                } catch (Exception e) {
-                                    Extensions.showMessage(activity, "Reboot failed: " + e.getMessage());
-                                }
-                            })
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .show();
+                    Runnable doReboot = () -> {
+                        try {
+                            switch (which) {
+                                case 0: PrivilegeManager.Root.reboot(activity, null); break;
+                                case 1: PrivilegeManager.Root.reboot(activity, "recovery"); break;
+                                case 2: PrivilegeManager.Root.reboot(activity, "bootloader"); break;
+                                case 3: PrivilegeManager.Root.reboot(activity, "-p"); break;
+                            }
+                            Extensions.showMessage(activity, "Rebooting...");
+                        } catch (Exception e) {
+                            Extensions.showMessage(activity, "Reboot failed: " + e.getMessage());
+                        }
+                    };
+                    if (DeadManProtectionManager.isEnabled(activity)) {
+                        DeadManProtectionManager.RiskReport report = DeadManProtectionManager.assessFileOperation(
+                                DeadManProtectionManager.OperationType.REBOOT_CRITICAL,
+                                java.util.Collections.singletonList("/"), true);
+                        DeadManWarningDialog.confirmReport(activity, report,
+                                activity.getString(R.string.confirm), doReboot, null);
+                    } else {
+                        new MaterialAlertDialogBuilder(activity)
+                                .setTitle(options[which])
+                                .setMessage(message)
+                                .setPositiveButton(activity.getString(R.string.confirm), (d2, w2) -> doReboot.run())
+                                .setNegativeButton(android.R.string.cancel, null)
+                                .show();
+                    }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    private void updateAutoBackupPathText() {
+        if (autoBackupPathText == null) return;
+        autoBackupPathText.setText(activity.getString(R.string.auto_backup_path_label,
+                SettingsAutoBackupManager.getAutoBackupFile(activity).getAbsolutePath()));
     }
 
     private void performExportSettings() {
@@ -1917,12 +2103,18 @@ public class SettingsController {
                 } else {
                     target = selected;
                 }
-                try {
-                    SettingsBackupHelper.exportToFile(activity, target);
-                    Extensions.showMessage(activity, activity.getString(R.string.settings_exported) + ": " + target.getName());
-                } catch (Exception e) {
-                    Extensions.showMessage(activity, activity.getString(R.string.export_settings_failed) + ": " + e.getMessage());
-                }
+                AppExecutors.io().execute(() -> {
+                    try {
+                        SettingsBackupHelper.exportToFile(activity, target);
+                        AppExecutors.runOnUiIfAlive(activity, () ->
+                                Extensions.showMessage(activity,
+                                        activity.getString(R.string.settings_exported) + ": " + target.getName()));
+                    } catch (Exception e) {
+                        AppExecutors.runOnUiIfAlive(activity, () ->
+                                Extensions.showMessage(activity,
+                                        activity.getString(R.string.export_settings_failed) + ": " + e.getMessage()));
+                    }
+                });
             }
         });
         picker.show();
@@ -1940,15 +2132,30 @@ public class SettingsController {
         picker.setDialogSelectionListener(files -> {
             if (files != null && files.length > 0 && files[0] != null) {
                 File source = new File(files[0]);
-                try {
-                    SettingsBackupHelper.importFromFile(activity, source);
-                    Extensions.showMessage(activity, activity.getString(R.string.settings_imported));
-                    refreshFileLists();
-                    refreshSidebar();
-                    if (refreshBottomBarsUi != null) refreshBottomBarsUi.run();
-                } catch (Exception e) {
-                    Extensions.showMessage(activity, activity.getString(R.string.import_settings_failed) + ": " + e.getMessage());
-                }
+                AppExecutors.io().execute(() -> {
+                    try {
+                        String restoredLocales = SettingsBackupHelper.importFromFileReturningLocales(activity, source);
+                        AppExecutors.runOnUiIfAlive(activity, () -> {
+                            Extensions.showMessage(activity, activity.getString(R.string.settings_imported));
+                            refreshTheme();
+                            AppFont.invalidate();
+                            refreshFileLists();
+                            refreshSidebar();
+                            if (refreshBottomBarsUi != null) refreshBottomBarsUi.run();
+                            boolean localeChanged = SettingsBackupHelper.applyAppLocalesIfNeeded(restoredLocales);
+                            if (!localeChanged) {
+                                if (host != null && host != activity && !host.isFinishing() && !host.isDestroyed()) {
+                                    host.recreate();
+                                }
+                                activity.recreate();
+                            }
+                        });
+                    } catch (Exception e) {
+                        AppExecutors.runOnUiIfAlive(activity, () ->
+                                Extensions.showMessage(activity,
+                                        activity.getString(R.string.import_settings_failed) + ": " + e.getMessage()));
+                    }
+                });
             }
         });
         picker.show();

@@ -37,7 +37,15 @@ public final class ToolRegistry {
                     R.drawable.baseline_delete_24, R.string.cat_storage, "tools", true, false),
             new Definition("storagemanager", R.string.storage_manager, R.string.storage_subtitle,
                     R.drawable.archive_24px, R.string.cat_storage, null, false, false),
+            new Definition("archive_passwords", R.string.archive_passwords_tool_title,
+                    R.string.archive_passwords_tool_subtitle,
+                    R.drawable.lock_24px, R.string.cat_storage, "tools", false, false),
             new Definition("ftp_server", R.string.ftp_server, R.string.tool_ftp_subtitle,
+                    R.drawable.cloud_upload_24px, R.string.cat_network, "tools", true, false),
+            new Definition("http_server", R.string.http_file_server, R.string.http_file_server_subtitle,
+                    R.drawable.cloud_upload_24px, R.string.cat_network, "tools", true, false),
+            new Definition("lan_transfer", R.string.lan_transfer_title,
+                    R.string.lan_transfer_subtitle,
                     R.drawable.cloud_upload_24px, R.string.cat_network, "tools", true, false),
             new Definition("network_client", R.string.network_connections, R.string.tool_network_subtitle,
                     R.drawable.cloud_download_24px, R.string.cat_network, "tools", true, false),
@@ -47,12 +55,16 @@ public final class ToolRegistry {
                     R.drawable.code_24px, R.string.cat_network, "plugins", true, false),
             new Definition("sqlite_editor", R.string.sqlite_viewer, R.string.tool_sqlite_subtitle,
                     R.drawable.ic_disk_drive_24px, R.string.cat_storage, "tools", false, false),
+            new Definition("native_re", R.string.native_re_title, R.string.native_re_subtitle,
+                    R.drawable.ic_inspect, R.string.cat_device, "tools", false, false),
             new Definition("partition_dumper", R.string.tool_partition_dumper, R.string.tool_partition_dumper_subtitle,
                     R.drawable.ic_disk_drive_24px, R.string.cat_device, "tools", false, false),
             new Definition("app_ops", R.string.app_ops, R.string.app_ops_subtitle,
                     R.drawable.ic_shield_24, R.string.cat_device, "tools", false, false),
             new Definition("set_edit", R.string.set_edit, R.string.set_edit_subtitle,
                     R.drawable.baseline_settings_24, R.string.cat_device, "tools", false, false),
+            new Definition("process_monitor", R.string.process_monitor_title, R.string.process_monitor_subtitle,
+                    R.drawable.ic_inspect, R.string.cat_device, "tools", false, false),
             new Definition("command_shell", R.string.command_shell, R.string.command_shell_subtitle,
                     R.drawable.terminal_24px, R.string.cat_device, "tools", true, false),
             new Definition("terminal", R.string.terminal_title, R.string.terminal_subtitle,
@@ -89,7 +101,25 @@ public final class ToolRegistry {
     }
 
     public static List<ToolItem> visibleTools(Context context) {
-        boolean root = PrivilegeManager.Root.isRootAvailable(context);
+        // Only probe su when the user already picked Root mode in Settings;
+        // listing tools must never trigger a first-launch root prompt.
+        return visibleTools(context, PrivilegeManager.Root.isRootMode(context)
+                && PrivilegeManager.Root.isRootAvailable(context));
+    }
+
+    /**
+     * Same visibility as {@link #visibleTools} without probing for root:
+     * root-only tools appear only once root has already been confirmed
+     * elsewhere. Catalog and picker surfaces that merely list shortcuts use
+     * this so opening them never execs {@code su} unsolicited — a su prompt
+     * can pause the foreground screen (see MainSettingsActivity drafts).
+     * Explicit tool surfaces keep using the probing {@link #visibleTools}.
+     */
+    public static List<ToolItem> visibleToolsCached(Context context) {
+        return visibleTools(context, PrivilegeManager.Root.isRootAvailableCached(context));
+    }
+
+    private static List<ToolItem> visibleTools(Context context, boolean root) {
         List<ToolItem> tools = new ArrayList<>();
         for (Definition definition : DEFINITIONS) {
             if (!definition.rootOnly || root) tools.add(definition.localize(context));
@@ -142,7 +172,8 @@ public final class ToolRegistry {
         String canonical = canonicalId(id);
         for (Definition definition : DEFINITIONS) {
             if (definition.id.equals(canonical)) {
-                return !definition.rootOnly || PrivilegeManager.Root.isRootAvailable(context);
+                return !definition.rootOnly || (PrivilegeManager.Root.isRootMode(context)
+                        && PrivilegeManager.Root.isRootAvailable(context));
             }
         }
         return false;

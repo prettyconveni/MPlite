@@ -42,16 +42,17 @@ import android.text.TextUtils;
 import java.io.*;
 import java.util.*;
 
-import bin.zip.ZipEntry;
-import bin.zip.ZipFile;
-import bin.zip.ZipOutputStream;
-
 import com.apk.axml.aXMLDecoder;
 import com.apk.axml.aXMLEncoder;
+import com.reandroid.apk.ApkModule;
+import com.reandroid.archive.ZipEntryMap;
+import com.reandroid.arsc.chunk.PackageBlock;
+import com.reandroid.arsc.chunk.TableBlock;
 
 import java.util.regex.*;
 import org.xmlpull.v1.*;
-import mt.modder.hub.arsc.*;
+import io.github.abdurazaaqmohammed.feature.apk.ApkCoexistenceCloner;
+import io.github.abdurazaaqmohammed.utils.ApkZipAlignUtil;
 
 /* 
  Author @developer-krushna
@@ -62,11 +63,7 @@ public class ApkCloner {
 	// Paths for APK files and temporary directory
 	private String outApk; // Path for the output APK
 	private String srcApk; // Path for the source APK
-	private String tempApk; // Path for the temporary directory
 	private final ApkClonerCallBack mCallBack; // Callback interface for progress and messages
-	private final String AndroidManifest = "AndroidManifest.xml"; // Name of the AndroidManifest file
-	private final String resourcesArsc = "resources.arsc";
-	private final String processing = "Processing ";
 	private String OldPackageName;
 	private String newPackageName;
 	private final Context mContext;
@@ -104,110 +101,56 @@ public class ApkCloner {
 		srcApk = input;
 		OldPackageName = oldpkg;
 		newPackageName = newPkg;
-		outApk = input.replace(".apk", "_clone.apk"); // Output APK with "_dp" suffix
-		tempApk = new File(srcApk).getParentFile().toString() + "/.temp"; // Temporary directory path
+		String out = input.replaceFirst("(?i)\\.apk$", "_clone.apk");
+		if (out.equals(input)) out = input + "_clone.apk";
+		outApk = out;
+	}
+
+	public String getOutApk() {
+		return outApk;
 	}
 
 	// Main method to process the APK
 	public void processApk() throws Exception {
-		// Delete existing output APK file
-		new File(outApk).delete();
-
-		try (ZipFile zipFile = new ZipFile(srcApk)) { // Open source APK as a zip file
-			
-			// Prepare the temporary zip output stream
-			ZipOutputStream zipOutputStream = new ZipOutputStream(new File(tempApk));
-			zipOutputStream.setLevel(1); // Set compression level
-			zipOutputStream.setMethod(ZipOutputStream.STORED); // Set storage method
-
-			// Lists to track dex files and all files in the zip
-			Enumeration<ZipEntry> entries = zipFile.getEntries();
-			ArrayList<String> dexList = new ArrayList<>();
-			ArrayList<String> totalFilesInZip = new ArrayList<>();
-
-			// Copy specific entries to the temporary zip
-			while (entries.hasMoreElements()) {
-				ZipEntry nextElement = entries.nextElement();
-				String name = nextElement.getName();
-				totalFilesInZip.add(name);
-
-				// Copy dex files and ignore other files
-				if ((name.startsWith("classes") && name.endsWith("dex")) || name.startsWith("./")) {
-					zipOutputStream.copyZipEntry(nextElement, zipFile);
-					dexList.add(name);
+		File outFile = new File(outApk);
+		if (!outFile.equals(new File(srcApk))) {
+			outFile.delete();
+		}
+		mCallBack.onMessage("Processing AndroidManifest.xml");
+		try (ApkModule module = ApkModule.loadApkFile(new File(srcApk))) {
+			if (module.getAndroidManifest() == null) {
+				throw new IOException("APK has no AndroidManifest.xml");
+			}
+			// Reuse the coexistence rewriter: package, provider authorities,
+			// custom permissions, and relative component names.
+			ApkCoexistenceCloner.CloneReport report =
+					ApkCoexistenceCloner.cloneManifestForCoexistence(module, newPackageName);
+			TableBlock table = module.getTableBlock();
+			if (table != null) {
+				for (PackageBlock pkg : table.listPackages()) {
+					pkg.setName(newPackageName.trim());
 				}
 			}
-			zipOutputStream.close();
+			mCallBack.onMessage("Processing resources.arsc");
 
-			// Create the final output APK
-			try (ZipOutputStream zos = new ZipOutputStream(new File(outApk))) {
-				zos.setMethod(ZipOutputStream.DEFLATED);
+			// The clone is unsigned for now; drop stale V1/V2 signature data.
+			ZipEntryMap archive = module.getZipEntryMap();
+			archive.removeIf(Pattern.compile("(?i)^META-INF/(MANIFEST\\.MF|.*\\.(SF|RSA|DSA|EC))$"));
+			archive.remove("stamp-cert-sha256");
+			module.setApkSignatureBlock(null);
 
-				// Retrieve AndroidManifest entry from the APK
-				ZipEntry manifestEntry = zipFile.getEntry(AndroidManifest);
-				// Modify the AndroidManifest binary XML data
-				mCallBack.onMessage(processing + AndroidManifest);
-				byte[] manifestData = getModifiedBinXmlData(zipFile.getInputStream(manifestEntry), mContext, OldPackageName, newPackageName);
-				
-				// Add the modified AndroidManifest to the output APK
-				zos.putNextEntry(AndroidManifest);
-				zos.write(manifestData);
-				zos.closeEntry();
-
-				// Retrieve resources.arsc entry from the APK
-				mCallBack.onMessage(processing + resourcesArsc);
-				ZipEntry arscEntry = zipFile.getEntry(resourcesArsc);
-                if(arscEntry != null && arscEntry.getSize() > 50) { // It's possible to have valid APK with no or empty ARSC!
-                    byte[] arscData = processArsc(zipFile.getInputStream(arscEntry));
-                    zos.putNextEntry(resourcesArsc);
-                    // Write arsc data with progress tracking
-                    ByteArrayInputStream bis = new ByteArrayInputStream(arscData);
-                    byte[] buffer = new byte[2048];
-                    int length;
-                    int totalBytes = arscData.length;
-                    int copiedBytes = 0;
-                    while ((length = bis.read(buffer)) > 0) {
-                        zos.write(buffer, 0, length);
-                        copiedBytes += length;
-                        mCallBack.onProgress(copiedBytes, totalBytes); // Update progress
-                    }
-                }
-				zos.closeEntry();
-
-				// Copy other files from the temporary zip to the final output APK
-				mCallBack.onMessage(processing.replace(" ","") + "...");
-				Enumeration<ZipEntry> entry = zipFile.getEntries();
-				int copiedFiles = 0;
-				while (entry.hasMoreElements()) {
-					ZipEntry newEntry = entry.nextElement();
-					// Avoid duplicating the AndroidManifest and resources.arsc
-					if (!newEntry.getName().equals(AndroidManifest) && !newEntry.getName().equals(resourcesArsc)) {
-						zos.copyZipEntry(newEntry, zipFile);
-						copiedFiles++;
-						mCallBack.onProgress(copiedFiles, totalFilesInZip.size()); // Update progress
-					}
-				}
-
-				// Clean up the temporary directory
-				new File(tempApk).delete();
-				zipFile.close();
-			} 
-		}
-	}
-
-	// Method to process and return new arsc file data
-	private byte [] processArsc(InputStream arsc) throws Exception {
-		BinaryResourceFile resourceFile = BinaryResourceFile.fromInputStream(arsc);
-		for (Chunk chunk : resourceFile.getChunks()) {
-			ResourceTableChunk tableChunk = (ResourceTableChunk) chunk;
-			for (PackageChunk packageChunk : tableChunk.getPackages()) {
-				packageChunk.setPackageName(newPackageName.trim());		
+			String refresh = module.refreshTable();
+			if (refresh != null) mCallBack.onMessage(refresh);
+			mCallBack.onMessage("Writing APK...");
+			module.writeApk(outFile);
+			for (String warning : report.validationWarnings) {
+				mCallBack.onMessage("Warning: " + warning);
 			}
 		}
-		return resourceFile.toByteArray();
-
+		ApkZipAlignUtil.ensureInstallable(outFile);
+		mCallBack.onProgress(1, 1);
 	}
-	
+
 	// Utility method to read all bytes from an InputStream
 	public static byte[] readAllBytes(InputStream is) throws IOException {
 		ByteArrayOutputStream bos = new ByteArrayOutputStream();

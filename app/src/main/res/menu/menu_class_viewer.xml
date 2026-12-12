@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_bytecode_class"
+        android:icon="@drawable/code_24px"
+        android:title="@string/class_menu_bytecode"
+        app:iconTint="?attr/colorOnSurface"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_edit_class"
+        android:icon="@drawable/edit_24px"
+        android:title="@string/class_menu_edit"
+        app:iconTint="?attr/colorOnSurface"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_copy_class"
+        android:icon="@drawable/baseline_content_copy_24"
+        android:title="@string/class_menu_copy"
+        app:iconTint="?attr/colorOnSurface"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_share_class"
+        android:icon="@drawable/baseline_share_24"
+        android:title="@string/class_menu_share"
+        app:iconTint="?attr/colorOnSurface"
+        app:showAsAction="ifRoom" />
+</menu>

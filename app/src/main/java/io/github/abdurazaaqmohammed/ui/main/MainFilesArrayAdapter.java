@@ -1,5 +1,7 @@
 package io.github.abdurazaaqmohammed.ui.main;
 
+import io.github.abdurazaaqmohammed.feature.database.DatabaseFormat;
+import io.github.abdurazaaqmohammed.feature.database.DatabaseOpen;
 import io.github.abdurazaaqmohammed.feature.files.BackupOpenPolicy;
 import io.github.abdurazaaqmohammed.feature.system.SystemImageMountManager;
 
@@ -63,6 +65,8 @@ import io.github.abdurazaaqmohammed.ui.main.SwipeTouchListener;
 import io.github.abdurazaaqmohammed.ui.main.UIHelper;
 import io.github.abdurazaaqmohammed.ui.editor.CompareTextActivity;
 import io.github.abdurazaaqmohammed.ui.editor.CompareArscDialog;
+import io.github.abdurazaaqmohammed.ui.editor.CompareAxmlActivity;
+import io.github.abdurazaaqmohammed.ui.editor.CompareHexActivity;
 import io.github.abdurazaaqmohammed.ui.editor.CompareDexOptionsDialog;
 import io.github.abdurazaaqmohammed.ui.editor.CompareZipDialog;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveBrowseUtil;
@@ -71,6 +75,7 @@ import io.github.abdurazaaqmohammed.util.io.SafFile;
 import io.github.abdurazaaqmohammed.util.io.SafFs;
 import io.github.abdurazaaqmohammed.privilege.internal.RootFile;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.feature.files.BatchPermissionsDialog;
 import io.github.abdurazaaqmohammed.feature.files.EntryDialogs;
 import io.github.abdurazaaqmohammed.feature.files.FileOpener;
 import io.github.abdurazaaqmohammed.feature.files.SplitDialog;
@@ -116,6 +121,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
     private final FileIconLoader iconLoader;
     private final ApkManifestEditor manifestEditor;
     private final ChecksumDialogs checksumDialogs;
+    private final ArchiveIntegrityDialog archiveIntegrityDialog;
     private final FilePropertiesDialog propertiesDialog;
     private final FileOperationsHelper fileOps;
     public FileOperationsHelper getFileOperations() {
@@ -503,6 +509,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
         manifestEditor = new ApkManifestEditor(context, dialogUtil, uiHelper);
         listPrefs = new ListPrefs(context);
         checksumDialogs = new ChecksumDialogs(context, dialogUtil);
+        archiveIntegrityDialog = new ArchiveIntegrityDialog(context, dialogUtil);
         propertiesDialog = new FilePropertiesDialog(context, dialogUtil, checksumDialogs);
         fileOps = new FileOperationsHelper(context, dialogUtil, this);
         apkTools = new ApkToolsHandler(context, dialogUtil, uiHelper, pane1, manifestEditor);
@@ -958,6 +965,7 @@ final View.OnClickListener originalClickListener;
         final List<Object> finalDexCompare1;
         final List<Object> finalDexCompare2;
         final ProjectStructureReport finalWebPreviewReport;
+        final String decompiledApkBuildType;
 
         RowMenuState(int finalPosition, File file, ZipEntryInfo entry, String fileName, Object item,
                      boolean multi, List<FileMenuOrder.MenuItem> visibleMenu, Set<String> disabledIds,
@@ -966,7 +974,8 @@ final View.OnClickListener originalClickListener;
                      List<File> pluginFiles, List<ExternalActions.Entry> externalFileEntries,
                      List<Uri> externalFileUris, Object finalCompareFile1, Object finalCompareFile2,
                      List<Object> finalDexCompare1, List<Object> finalDexCompare2,
-                     ProjectStructureReport finalWebPreviewReport) {
+                     ProjectStructureReport finalWebPreviewReport,
+                     String decompiledApkBuildType) {
             this.finalPosition = finalPosition;
             this.file = file;
             this.entry = entry;
@@ -987,6 +996,7 @@ final View.OnClickListener originalClickListener;
             this.finalDexCompare1 = finalDexCompare1;
             this.finalDexCompare2 = finalDexCompare2;
             this.finalWebPreviewReport = finalWebPreviewReport;
+            this.decompiledApkBuildType = decompiledApkBuildType;
         }
     }
 
@@ -1036,6 +1046,10 @@ final View.OnClickListener originalClickListener;
             visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.SYMLINK,
                     FileMenuOrder.labelFor(context, FileMenuOrder.SYMLINK, direction)));
         }
+        if (!isInZip && ((multi && !selectedPositions.isEmpty()) || file != null)) {
+            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.BATCH_CHMOD,
+                    FileMenuOrder.labelFor(context, FileMenuOrder.BATCH_CHMOD, direction)));
+        }
         if (isTargetFolder) {
             disabledIds.add(FileMenuOrder.OPEN_WITH);
         }
@@ -1049,6 +1063,7 @@ final View.OnClickListener originalClickListener;
             disabledIds.add(FileMenuOrder.BATCH_CROP);
             disabledIds.add(FileMenuOrder.BATCH_EXIF);
             disabledIds.add(FileMenuOrder.BATCH_STRIP_META);
+            disabledIds.add(FileMenuOrder.BATCH_CHMOD);
             disabledIds.add(FileMenuOrder.CMD);
         }
 
@@ -1068,9 +1083,23 @@ final View.OnClickListener originalClickListener;
         String shareLabel = isTargetFolder ? context.getString(R.string.share_zip) : FileMenuOrder.labelFor(context, FileMenuOrder.SHARE, direction);
         visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.SHARE, shareLabel));
         visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.OPEN_WITH, FileMenuOrder.labelFor(context, FileMenuOrder.OPEN_WITH, direction)));
+        if (!isInZip && !multi && file != null && file.isDirectory()) {
+            DatabaseFormat.Kind kind = DatabaseFormat.detect(file).kind;
+            if (kind == DatabaseFormat.Kind.REALM
+                    || kind == DatabaseFormat.Kind.LEVELDB
+                    || kind == DatabaseFormat.Kind.ROCKSDB) {
+                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.OPEN_DATABASE,
+                        FileMenuOrder.labelFor(context, FileMenuOrder.OPEN_DATABASE, direction)));
+            }
+        }
         visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.BOOKMARK, FileMenuOrder.labelFor(context, FileMenuOrder.BOOKMARK, direction)));
         visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.CMD, FileMenuOrder.labelFor(context, FileMenuOrder.CMD, direction)));
         visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.CHECK, FileMenuOrder.labelFor(context, FileMenuOrder.CHECK, direction)));
+        if (!isInZip && !multi && file != null && !(file instanceof SafFile) && !(file instanceof ShizukuFile)
+                && file.isFile() && ArchiveBrowseUtil.isBrowsable(file)) {
+            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.VERIFY_ARCHIVE,
+                    FileMenuOrder.labelFor(context, FileMenuOrder.VERIFY_ARCHIVE, direction)));
+        }
 
         if (!isInZip) {
             boolean canRestore = false;
@@ -1094,6 +1123,10 @@ final View.OnClickListener originalClickListener;
         if (multi && !isInZip) {
             boolean allApks = true;
             for (int bp : selectedPositions) {
+                if (bp < 0 || bp >= values.length) {
+                    allApks = false;
+                    break;
+                }
                 Object selected = values[bp];
                 if (!(selected instanceof File) || !((File) selected).getName().toLowerCase(Locale.ENGLISH).endsWith(".apk")) {
                     allApks = false;
@@ -1107,6 +1140,9 @@ final View.OnClickListener originalClickListener;
             }
             boolean hasImage = false;
             for (int bp : selectedPositions) {
+                if (bp < 0 || bp >= values.length) {
+                    continue;
+                }
                 Object selected = values[bp];
                 if (selected instanceof File && FileUtils.isImageFile(((File) selected).getName())) {
                     hasImage = true;
@@ -1215,12 +1251,22 @@ final View.OnClickListener originalClickListener;
             boolean isArsc2 = ext2.equals("arsc") || ext2.equals("apk");
             if (isZip1 && isZip2) visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.CMP_ZIP, FileMenuOrder.labelFor(context, FileMenuOrder.CMP_ZIP, direction)));
             if (isArsc1 && isArsc2) visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.CMP_ARSC, FileMenuOrder.labelFor(context, FileMenuOrder.CMP_ARSC, direction)));
+            if (isAxmlComparable(name1, ext1) && isAxmlComparable(name2, ext2))
+                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.CMP_AXML, FileMenuOrder.labelFor(context, FileMenuOrder.CMP_AXML, direction)));
             if (!isZip1 && !isZip2 && !ext1.equals("arsc") && !ext2.equals("arsc")) {
                 visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.CMP_TEXT, FileMenuOrder.labelFor(context, FileMenuOrder.CMP_TEXT, direction)));
                 if (o1 instanceof File && o2 instanceof File
                         && !((File) o1).isDirectory() && !((File) o2).isDirectory())
                     visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.CMP_HASH, FileMenuOrder.labelFor(context, FileMenuOrder.CMP_HASH, direction)));
             }
+            boolean hexFile1 = o1 instanceof File
+                    ? ((File) o1).isFile()
+                    : !((ZipEntryInfo) o1).isDirectory();
+            boolean hexFile2 = o2 instanceof File
+                    ? ((File) o2).isFile()
+                    : !((ZipEntryInfo) o2).isDirectory();
+            if (hexFile1 && hexFile2)
+                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.CMP_HEX, FileMenuOrder.labelFor(context, FileMenuOrder.CMP_HEX, direction)));
             if (ext1.equals("apk") && ext2.equals("apk")
                     && o1 instanceof File && o2 instanceof File)
                 visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.CMP_APK, FileMenuOrder.labelFor(context, FileMenuOrder.CMP_APK, direction)));
@@ -1287,10 +1333,19 @@ final View.OnClickListener originalClickListener;
             }
         }
 
+        String decompiledApkBuildType = null;
+        if (!multi && !isInZip && file != null && !(file instanceof SafFile) && file.isDirectory() && file.canRead()) {
+            decompiledApkBuildType = MainActivity.detectDecompiledApkBuildType(file);
+            if (decompiledApkBuildType != null) {
+                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.COMPILE,
+                        FileMenuOrder.labelFor(context, FileMenuOrder.COMPILE, direction)));
+            }
+        }
+
         return new RowMenuState(finalPosition, file, entry, fileName, item, multi, visibleMenu, disabledIds,
                 targetPaths, allAlreadyHidden, foldersToPin, removePin, pluginFiles,
                 externalFileEntries, externalFileUris, compareFile1, compareFile2,
-                dexCompareItems1, dexCompareItems2, webPreviewReport);
+                dexCompareItems1, dexCompareItems2, webPreviewReport, decompiledApkBuildType);
     }
 
     private void dispatchRowMenuAction(RowMenuState s, String actionId) {
@@ -1344,6 +1399,36 @@ final View.OnClickListener originalClickListener;
                             .putExtra("zip2", s.finalCompareFile2 instanceof ZipEntryInfo ? ((ZipEntryInfo) s.finalCompareFile2).getZipFile().getAbsolutePath() : null)
                     );
                     return;
+                case FileMenuOrder.CMP_HEX: {
+                    Object hexFile1 = s.finalCompareFile1;
+                    Object hexFile2 = s.finalCompareFile2;
+                    if (hexFile1 == null || hexFile2 == null) return;
+                    String hexName1 = hexFile1 instanceof File
+                            ? ((File) hexFile1).getName()
+                            : ((ZipEntryInfo) hexFile1).getName();
+                    String hexName2 = hexFile2 instanceof File
+                            ? ((File) hexFile2).getName()
+                            : ((ZipEntryInfo) hexFile2).getName();
+                    AppExecutors.io().execute(() -> {
+                        try {
+                            File f1 = resolveCompareFile(hexFile1);
+                            File f2 = resolveCompareFile(hexFile2);
+                            if (f1 != null && f2 != null) {
+                                AppExecutors.runOnUiIfAlive(context, () ->
+                                        context.startActivity(new Intent(context, CompareHexActivity.class)
+                                                .putExtra("file1", f1.getAbsolutePath())
+                                                .putExtra("file2", f2.getAbsolutePath())
+                                                .putExtra("name1", hexName1)
+                                                .putExtra("name2", hexName2)));
+                            }
+                        } catch (Exception e) {
+                            if (!io.github.abdurazaaqmohammed.util.io.TransferCancelledException.isCancellation(e)) {
+                                AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
+                            }
+                        }
+                    });
+                    return;
+                }
                 case FileMenuOrder.CMP_ZIP:
                     new CompareZipDialog(context,
                             s.finalCompareFile1 instanceof File ? (File) s.finalCompareFile1 : ((ZipEntryInfo) s.finalCompareFile1).getZipFile(),
@@ -1367,6 +1452,59 @@ final View.OnClickListener originalClickListener;
                     return;
                 case FileMenuOrder.CMP_HASH:
                     checksumDialogs.showCompareHashesDialog((File) s.finalCompareFile1, (File) s.finalCompareFile2);
+                    return;
+                case FileMenuOrder.CMP_AXML: {
+                    Object axml1 = s.finalCompareFile1;
+                    Object axml2 = s.finalCompareFile2;
+                    if (needsAxmlStaging(axml1) || needsAxmlStaging(axml2)) {
+                        // A nested APK/ZIP/JAR entry is an archive, not an XML
+                        // document: stage it to a real file (like the hex
+                        // comparator does) so the activity opens it as an
+                        // archive instead of reading it as XML text.
+                        String label1 = axml1 instanceof File
+                                ? ((File) axml1).getName() : ((ZipEntryInfo) axml1).getName();
+                        String label2 = axml2 instanceof File
+                                ? ((File) axml2).getName() : ((ZipEntryInfo) axml2).getName();
+                        AppExecutors.io().execute(() -> {
+                            try {
+                                File f1 = resolveAxmlCompareFile(axml1);
+                                File f2 = resolveAxmlCompareFile(axml2);
+                                if (f1 != null && f2 != null) {
+                                    AppExecutors.runOnUiIfAlive(context, () ->
+                                            context.startActivity(new Intent(context, CompareAxmlActivity.class)
+                                                    .putExtra("file1", f1.getAbsolutePath())
+                                                    .putExtra("file2", f2.getAbsolutePath())
+                                                    .putExtra("label1", label1)
+                                                    .putExtra("label2", label2)));
+                                }
+                            } catch (Exception e) {
+                                if (!io.github.abdurazaaqmohammed.util.io.TransferCancelledException.isCancellation(e)) {
+                                    AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
+                                }
+                            }
+                        });
+                        return;
+                    }
+                    context.startActivity(new Intent(context, CompareAxmlActivity.class)
+                            .putExtra("file1", axml1 instanceof File
+                                    ? ((File) axml1).getAbsolutePath()
+                                    : ((ZipEntryInfo) axml1).getFullPath())
+                            .putExtra("file2", axml2 instanceof File
+                                    ? ((File) axml2).getAbsolutePath()
+                                    : ((ZipEntryInfo) axml2).getFullPath())
+                            .putExtra("isZip1", axml1 instanceof ZipEntryInfo)
+                            .putExtra("isZip2", axml2 instanceof ZipEntryInfo)
+                            .putExtra("zip1", axml1 instanceof ZipEntryInfo
+                                    ? ((ZipEntryInfo) axml1).getZipFile().getAbsolutePath() : null)
+                            .putExtra("zip2", axml2 instanceof ZipEntryInfo
+                                    ? ((ZipEntryInfo) axml2).getZipFile().getAbsolutePath() : null));
+                    return;
+                }
+                case FileMenuOrder.VERIFY_ARCHIVE:
+                    if (file != null && !(file instanceof SafFile) && !(file instanceof ShizukuFile)
+                            && file.isFile() && !isInZip) {
+                        archiveIntegrityDialog.show(file);
+                    }
                     return;
                 case FileMenuOrder.CHECK:
                     if (isInZip) {
@@ -1504,6 +1642,11 @@ final View.OnClickListener originalClickListener;
                             if (finalPosition >= 0) notifyItemChanged(finalPosition);
                             else context.reloadCurrentFolder();
                         });
+                    }
+                    return;
+                case FileMenuOrder.COMPILE:
+                    if (file != null && s.decompiledApkBuildType != null) {
+                        context.showBuildApkDialog(file, s.decompiledApkBuildType, true);
                     }
                     return;
                 default:
@@ -1650,7 +1793,15 @@ final View.OnClickListener originalClickListener;
                         case FileMenuOrder.OPEN_WITH:
                             if (isInZip) {
                                 fileOpener.openWithZipEntry(item, fileName);
+                            } else if (multi && openSelectedTextEditors()) {
+                                // Multiple text files selected: open them all as
+                                // editor tabs instead of a single-file chooser.
                             } else fileOpener.showOpenWithDialog(file, fileName);
+                            break;
+                        case FileMenuOrder.OPEN_DATABASE:
+                            if (!isInZip && file != null && file.isDirectory()) {
+                                DatabaseOpen.openDirectory(context, file);
+                            }
                             break;
                         case FileMenuOrder.BOOKMARK:
                             if (!isInZip) context.addBookmark(file);
@@ -1667,6 +1818,20 @@ final View.OnClickListener originalClickListener;
                                 propertiesDialog.showCreateSymlinkDialog(file, pane1);
                             }
                             break;
+                        case FileMenuOrder.BATCH_CHMOD: {
+                            List<String> permPaths = new ArrayList<>();
+                            for (File selectedFile : s.pluginFiles) {
+                                permPaths.add(selectedFile.getAbsolutePath());
+                            }
+                            BatchPermissionsDialog.showBatchChmodChownDialog(context, permPaths, () -> {
+                                clearSelection();
+                                context.reloadCurrentFolder();
+                                if (context.isSameLocationInPanes()) {
+                                    context.reloadPane(!pane1, false);
+                                }
+                            });
+                            break;
+                        }
                     }
                     break;
             }
@@ -1869,6 +2034,48 @@ final View.OnClickListener originalClickListener;
         return items;
     }
 
+    /** True when both sides expose an Android binary XML document worth comparing. */
+    private static boolean isAxmlComparable(String name, String ext) {
+        String original = BackupOpenPolicy.originalName(name);
+        if ("AndroidManifest.xml".equalsIgnoreCase(original)) return true;
+        if ("axml".equals(ext)) return true;
+        return isArchiveExtension(ext);
+    }
+
+    private static boolean isArchiveExtension(String ext) {
+        return "apk".equals(ext) || "zip".equals(ext) || "jar".equals(ext);
+    }
+
+    private static String extensionOf(String name) {
+        return FilenameUtils.getExtension(BackupOpenPolicy.originalName(name))
+                .toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * True for a nested archive entry: it must be extracted to a file before
+     * the AXML comparator opens it, unlike a manifest entry inside a zip,
+     * which the comparator can read in place.
+     */
+    private static boolean needsAxmlStaging(Object item) {
+        if (!(item instanceof ZipEntryInfo z)) return false;
+        return isArchiveExtension(extensionOf(z.getName()));
+    }
+
+    private File resolveAxmlCompareFile(Object o) throws Exception {
+        if (o instanceof File f) return f;
+        if (o instanceof ZipEntryInfo z) {
+            String ext = extensionOf(z.getName());
+            // The temp suffix carries only a sanitized extension: entry paths
+            // contain '/' separators that createTempFile would reject.
+            String suffix = ext.matches("[a-z0-9]{1,8}") ? "." + ext : ".tmp";
+            File tmp = File.createTempFile("cmp_axml_", suffix, context.getCacheDir());
+            io.github.abdurazaaqmohammed.ui.common.ArchivePasswordPrompt.extractEntry(
+                    context, z.getZipFile(), z.getFullPath(), tmp);
+            return tmp;
+        }
+        return null;
+    }
+
     private boolean isComparableEntry(Object o) {
         if (o == null) return false;
         if (o instanceof File f) {
@@ -1992,13 +2199,49 @@ final View.OnClickListener originalClickListener;
         } else {
             selectedPositions.add(position);
             updateFolderCountOnMainScreen(position);
+            if (!isMultiSelectMode) {
+                // Cold toggle (e.g. icon tap): enter selection mode like handleSwipe does.
+                isMultiSelectMode = true;
+                rangeStartPosition = position;
+                context.setMultiSelectModeUI(true);
+            }
         }
         notifyDataSetChanged();
+    }
+
+    /**
+     * Opens every selected text file in the built-in text editor as its own
+     * tab. Returns false (and does nothing) when fewer than two selected
+     * entries are text files, so single-file Open With keeps its chooser.
+     */
+    private boolean openSelectedTextEditors() {
+        List<Integer> sorted = new ArrayList<>(selectedPositions);
+        Collections.sort(sorted);
+        List<File> textFiles = new ArrayList<>();
+        for (int bp : sorted) {
+            if (bp <= 0 || bp >= values.length) continue;
+            if (values[bp] instanceof File f && f.isFile() && isTextLikeName(f.getName())) {
+                textFiles.add(f);
+            }
+        }
+        if (textFiles.size() < 2) return false;
+        fileOpener.openTextEditors(textFiles);
+        return true;
+    }
+
+    private static boolean isTextLikeName(String name) {
+        if (name == null) return false;
+        String lower = name.toLowerCase(Locale.ROOT);
+        int dot = lower.lastIndexOf('.');
+        return dot >= 0 && FileUtils.matchExt(lower.substring(dot), FileUtils.TEXT_EXTS);
     }
 
     public List<Object> getSelectedFiles() {
         List<Object> selectedFiles = new ArrayList<>();
         for (Integer position : selectedPositions) {
+            if (position == null || position < 0 || position >= values.length) {
+                continue;
+            }
             selectedFiles.add(values[position]);
         }
         return selectedFiles;

@@ -1,17 +1,23 @@
 package io.github.abdurazaaqmohammed.ui.viewer;
 
 import android.app.Activity;
+import android.app.PictureInPictureParams;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.media.MediaMetadataRetriever;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Rational;
 import android.util.TypedValue;
+import android.util.Log;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
@@ -44,6 +50,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.data.prefs.ListPrefs;
 import io.github.abdurazaaqmohammed.domain.files.FileSorting;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
 
 import java.io.File;
@@ -66,8 +73,9 @@ public class MediaPlayerActivity extends BaseActivity implements
     private View toolbar;
     private ImageView artworkView;
     private TextView trackTitle, trackArtist, trackAlbum, currentTime, totalTime, speedLabel, errorMessage, bufferingIndicator, subtitleView;
-    private ImageButton btnPlayPause, btnNext, btnPrevious, btnRewind, btnFastForward, btnRepeat, btnShuffle, btnMute, btnQueue, btnLock, btnSettings, btnAspect, btnUnlock, btnMinimize;
+    private ImageButton btnPlayPause, btnNext, btnPrevious, btnRewind, btnFastForward, btnRepeat, btnShuffle, btnMute, btnQueue, btnLock, btnSettings, btnAspect, btnUnlock, btnMinimize, btnPip;
     private boolean isMinimizing;
+    private boolean pipActive;
     private Button btnSetA, btnSetB;
     private ImageButton btnClearAB;
     private SeekBar seekBar, speedSeekBar, volumeSeekBar;
@@ -177,6 +185,7 @@ public class MediaPlayerActivity extends BaseActivity implements
         btnSettings = findViewById(R.id.btnSettings);
         btnAspect = findViewById(R.id.btnAspect);
         btnUnlock = findViewById(R.id.btnUnlock);
+        btnPip = findViewById(R.id.btnPip);
         btnSetA = findViewById(R.id.btnSetA);
         btnSetB = findViewById(R.id.btnSetB);
         btnClearAB = findViewById(R.id.btnClearAB);
@@ -233,9 +242,84 @@ public class MediaPlayerActivity extends BaseActivity implements
 
         btnAspect.setOnClickListener(v -> cycleAspectMode());
 
+        if (btnPip != null) {
+            btnPip.setOnClickListener(v -> enterPip());
+        }
+
         btnSettings.setOnClickListener(v -> showPlayerSettings());
 
         btnQueue.setOnClickListener(v -> toggleQueue());
+    }
+
+    private boolean pipSupported() {
+        return PipSupport.isSupported(Build.VERSION.SDK_INT,
+                getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE));
+    }
+
+    private boolean isInPipMode() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
+    }
+
+    private void updatePipButton() {
+        if (btnPip == null) return;
+        MediaItem item = playerManager.getCurrentItem();
+        boolean video = item != null && item.isVideo;
+        btnPip.setVisibility(pipSupported() && video ? View.VISIBLE : View.GONE);
+    }
+
+    private void enterPip() {
+        if (!pipSupported()) return;
+        MediaItem item = playerManager.getCurrentItem();
+        if (item == null || !item.isVideo) return;
+        try {
+            int[] aspect = PipSupport.aspectRatio(videoW, videoH);
+            PictureInPictureParams params = new PictureInPictureParams.Builder()
+                    .setAspectRatio(new Rational(aspect[0], aspect[1]))
+                    .build();
+            // Set the flag before the transition: player callbacks can fire
+            // while the system still reports full-screen mode.
+            pipActive = true;
+            if (enterPictureInPictureMode(params)) {
+                setPipUi(true);
+            } else {
+                pipActive = false;
+            }
+        } catch (Exception e) {
+            pipActive = false;
+            Log.w("MediaPlayerPip", "PiP transition failed", e);
+        }
+    }
+
+    /** Hides the player chrome for the small window, restores it for full screen. */
+    private void setPipUi(boolean inPip) {
+        pipActive = inPip;
+        if (inPip) {
+            autoHideHandler.removeCallbacks(autoHideRunnable);
+            autoHideHandler.removeCallbacks(autoHideUnlockRunnable);
+            toolbar.setVisibility(View.GONE);
+            controlsContainer.setVisibility(View.GONE);
+            queueList.setVisibility(View.GONE);
+            btnUnlock.setVisibility(View.GONE);
+        } else {
+            updateUIForCurrentItem();
+            showControls();
+        }
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        // Home or Recents while a video plays: keep it visible in a small window.
+        if (pipSupported() && playerManager.isPlayingVideo()
+                && playerManager.getState() == PlayerManager.PlayState.PLAYING) {
+            enterPip();
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inPip, @NonNull Configuration newConfig) {
+        super.onPictureInPictureModeChanged(inPip, newConfig);
+        setPipUi(inPip);
     }
 
     private void setupSeekBar() {
@@ -426,7 +510,7 @@ public class MediaPlayerActivity extends BaseActivity implements
     }
 
     private void showControls() {
-        if (controlsLocked) return;
+        if (controlsLocked || pipActive || isInPipMode()) return;
         controlsVisible = true;
         toolbar.setVisibility(View.VISIBLE);
         controlsContainer.setVisibility(View.VISIBLE);
@@ -654,6 +738,7 @@ public class MediaPlayerActivity extends BaseActivity implements
         boolean isVideo = item.isVideo;
         videoContainer.setVisibility(isVideo ? View.VISIBLE : View.GONE);
         artworkContainer.setVisibility(isVideo ? View.GONE : View.VISIBLE);
+        updatePipButton();
 
         if (isVideo) {
             showControlsTemporarily();
@@ -740,6 +825,7 @@ public class MediaPlayerActivity extends BaseActivity implements
             if (width > 0 && height > 0) {
                 videoW = width;
                 videoH = height;
+                updatePipButton();
                 fitVideo();
             }
         });
@@ -1032,7 +1118,7 @@ public class MediaPlayerActivity extends BaseActivity implements
         // PlayerManager loads cached codecs automatically, including after a
         // process restart. Only a missing pack needs download consent.
         if (CodecPackManager.isLoaded() || CodecPackManager.isInstalled(this)) return;
-        if (!codecBusy && item != null && item != codecPromptedItem
+        if (!codecBusy && !pipActive && item != null && item != codecPromptedItem
                 && playerManager.canRetryWithSoftwareDecoder() && !isFinishing() && !isDestroyed()) {
             codecPromptedItem = item;
             showSoftwareDecoderDialog();
@@ -1147,40 +1233,42 @@ public class MediaPlayerActivity extends BaseActivity implements
     private void playPathWithSiblings(String playPath) {
         try {
             File cur = new File(playPath);
-            File dir = cur.getParentFile();
-            if (dir != null && dir.isDirectory()) {
-                File[] all = dir.listFiles();
-                if (all != null) {
-                    List<File> media = new ArrayList<>();
-                    for (File f : all) {
-                        if (f == null || !f.isFile()) continue;
-                        String n = f.getName().toLowerCase(Locale.ROOT);
-                        if (n.endsWith(".mp3") || n.endsWith(".wav") || n.endsWith(".flac") || n.endsWith(".ogg")
-                                || n.endsWith(".m4a") || n.endsWith(".aac") || n.endsWith(".wma") || n.endsWith(".opus")
-                                || n.endsWith(".mp4") || n.endsWith(".mkv") || n.endsWith(".avi") || n.endsWith(".mov")
-                                || n.endsWith(".webm") || n.endsWith(".3gp") || n.endsWith(".ts") || n.endsWith(".flv")
-                                || n.endsWith(".wmv") || n.endsWith(".m4v")) media.add(f);
-                    }
-                    ListPrefs lp = new ListPrefs(this);
-                    String dirPath = dir.getAbsolutePath();
-                    File[] arr = media.toArray(new File[0]);
-                    FileSorting.sortFiles(arr, lp.sortBy(dirPath), lp.sortReverse(dirPath));
-                    if (arr.length > 0) {
-                        List<MediaItem> q = new ArrayList<>();
-                        int start = 0;
-                        String curAbs = cur.getAbsolutePath();
-                        String curName = cur.getName();
-                        for (int i = 0; i < arr.length; i++) {
-                            String path = arr[i].getAbsolutePath();
-                            if (path.equals(curAbs) || arr[i].getName().equalsIgnoreCase(curName)) {
-                                start = i;
-                                q.add(PlayerManager.buildMediaItem(this, path));
-                            } else {
-                                q.add(PlayerManager.buildMediaItemFast(path));
-                            }
+            if (!PrivilegeManager.Staging.isStagingFile(this, cur)) {
+                File dir = cur.getParentFile();
+                if (dir != null && dir.isDirectory()) {
+                    File[] all = dir.listFiles();
+                    if (all != null) {
+                        List<File> media = new ArrayList<>();
+                        for (File f : all) {
+                            if (f == null || !f.isFile()) continue;
+                            String n = f.getName().toLowerCase(Locale.ROOT);
+                            if (n.endsWith(".mp3") || n.endsWith(".wav") || n.endsWith(".flac") || n.endsWith(".ogg")
+                                    || n.endsWith(".m4a") || n.endsWith(".aac") || n.endsWith(".wma") || n.endsWith(".opus")
+                                    || n.endsWith(".mp4") || n.endsWith(".mkv") || n.endsWith(".avi") || n.endsWith(".mov")
+                                    || n.endsWith(".webm") || n.endsWith(".3gp") || n.endsWith(".ts") || n.endsWith(".flv")
+                                    || n.endsWith(".wmv") || n.endsWith(".m4v")) media.add(f);
                         }
-                        playerManager.play(q, start);
-                        return;
+                        ListPrefs lp = new ListPrefs(this);
+                        String dirPath = dir.getAbsolutePath();
+                        File[] arr = media.toArray(new File[0]);
+                        FileSorting.sortFiles(arr, lp.sortBy(dirPath), lp.sortReverse(dirPath));
+                        if (arr.length > 0) {
+                            List<MediaItem> q = new ArrayList<>();
+                            int start = 0;
+                            String curAbs = cur.getAbsolutePath();
+                            String curName = cur.getName();
+                            for (int i = 0; i < arr.length; i++) {
+                                String path = arr[i].getAbsolutePath();
+                                if (path.equals(curAbs) || arr[i].getName().equalsIgnoreCase(curName)) {
+                                    start = i;
+                                    q.add(PlayerManager.buildMediaItem(this, path));
+                                } else {
+                                    q.add(PlayerManager.buildMediaItemFast(path));
+                                }
+                            }
+                            playerManager.play(q, start);
+                            return;
+                        }
                     }
                 }
             }
@@ -1192,6 +1280,11 @@ public class MediaPlayerActivity extends BaseActivity implements
     protected void onResume() {
         super.onResume();
         playerManager.incrementUIVisible();
+        if (pipActive && !isInPipMode()) {
+            // Some devices do not deliver onPictureInPictureModeChanged; the
+            // return to full screen can be detected here instead.
+            setPipUi(false);
+        }
         if (pendingSoftwareItem != null) {
             if (pendingSoftwareItem == playerManager.getCurrentItem()
                     && playerManager.getState() != PlayerManager.PlayState.STOPPED) playerManager.retryWithSoftwareDecoder();
@@ -1212,7 +1305,7 @@ public class MediaPlayerActivity extends BaseActivity implements
 
     private void stopPlaybackAndService() {
         try {
-            playerManager.stop();
+            playerManager.clearQueue();
         } catch (Exception ignored) {
         }
         try {
@@ -1236,7 +1329,7 @@ public class MediaPlayerActivity extends BaseActivity implements
         autoHideHandler.removeCallbacks(autoHideRunnable);
         if (isFinishing() && !isMinimizing) {
             stopPlaybackAndService();
-        } else if (playerManager.isPlayingVideo() && !playerManager.isVideoBackgroundPlay() && playerManager.getState() == PlayerManager.PlayState.PLAYING) {
+        } else if (!isInPipMode() && playerManager.isPlayingVideo() && !playerManager.isVideoBackgroundPlay() && playerManager.getState() == PlayerManager.PlayState.PLAYING) {
             playerManager.pause();
             pausedForBackground = true;
         }
@@ -1257,7 +1350,7 @@ public class MediaPlayerActivity extends BaseActivity implements
         playerManager.setSurface(null);
         if (isFinishing() && !isMinimizing) {
             try {
-                playerManager.stop();
+                playerManager.clearQueue();
             } catch (Exception ignored) {
             }
             try {

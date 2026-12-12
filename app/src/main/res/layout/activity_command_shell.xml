@@ -201,6 +201,7 @@
                                 android:gravity="center_vertical"
                                 android:imeOptions="actionSend"
                                 android:cursorVisible="true"
+                                android:textDirection="ltr"
                                 android:paddingBottom="10dp"
                                 android:paddingStart="10dp"
                                 android:paddingEnd="38dp"
@@ -250,6 +251,81 @@
                     android:maxHeight="180dp"
                     android:visibility="gone" />
 
+                <!-- Status & Quick Controls Strip (Exit Code, Font Zoom, /data/local/tmp, Termux) -->
+                <LinearLayout
+                    android:id="@+id/shell_status_strip"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginEnd="10dp"
+                    android:layout_marginBottom="4dp"
+                    android:gravity="center_vertical"
+                    android:layoutDirection="ltr"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/shell_exit_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp"
+                        android:paddingTop="3dp"
+                        android:paddingBottom="3dp"
+                        android:text="@string/shell_exit_ready"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:layout_weight="1" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/shell_font_down"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:minWidth="40dp"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:text="@string/shell_font_smaller"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/shell_font_up"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:minWidth="40dp"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:text="@string/shell_font_larger"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/shell_btn_tmp"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:minWidth="44dp"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:text="@string/shell_local_tmp"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/shell_btn_termux"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:minWidth="52dp"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:text="@string/shell_termux"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
                 <!-- Terminal Output Container with Horizontal and Vertical Scrolling -->
                 <androidx.core.widget.NestedScrollView
                     android:id="@+id/output_vertical_scroll"
@@ -267,6 +343,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:fillViewport="true"
+                        android:layoutDirection="ltr"
                         android:scrollbars="horizontal">
 
                         <com.google.android.material.textview.MaterialTextView
@@ -277,10 +354,28 @@
                             android:textSize="12sp"
                             android:textColor="?android:attr/textColorPrimary"
                             android:padding="6dp"
+                            android:textDirection="ltr"
                             android:textIsSelectable="true"
-                            android:gravity="top|start" />
+                            android:gravity="top|left" />
                     </HorizontalScrollView>
                 </androidx.core.widget.NestedScrollView>
+
+                <!-- Extended Terminal Keyboard Strip -->
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_marginBottom="4dp"
+                    android:layoutDirection="ltr"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/shell_extended_keys"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
             </androidx.appcompat.widget.LinearLayoutCompat>
 
             <!-- Scroll to Top / Bottom Buttons -->

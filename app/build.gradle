@@ -20,6 +20,16 @@ android {
         versionCode 33
         versionName "1.2.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // Sentinel CMake arguments: part of AGP's native configuration hash,
+        // so adding/removing the arm64 prebuilts forces a CMake reconfigure
+        // instead of silently reusing a stale .cxx cache built the other way.
+        // The common CMake root still decides per ABI from jniLibs presence.
+        externalNativeBuild {
+            cmake {
+                arguments "-DMP_ZSTD_PREBUILT_ARM64=${file("src/main/jniLibs/arm64-v8a/libmp_zstd.so").exists() ? 'ON' : 'OFF'}",
+                          "-DMP_AAPT2_PREBUILT_ARM64=${file("src/main/jniLibs/arm64-v8a/libmp_aapt2_jni.so").exists() ? 'ON' : 'OFF'}"
+            }
+        }
     }
 
     signingConfigs {
@@ -82,16 +92,19 @@ android {
         }
     }
 
-    // zstd for archives (.zst / .tar.zst): vendored sources, compiled per ABI when no prebuilt exists.
-    if (!file("src/main/jniLibs/arm64-v8a/libmp_zstd.so").exists()) {
-        externalNativeBuild {
-            cmake {
-                path file("src/main/cpp/CMakeLists.txt")
-                version "3.22.1"
-            }
+    // Common native build root (src/main/cpp/CMakeLists.txt) for every ABI:
+    // it builds the Capstone decoder bridge always, and builds zstd/aapt2
+    // only for ABIs whose prebuilt .so is absent from src/main/jniLibs.
+    // (Previously one prebuilt file selected either the zstd build or the
+    // Capstone build, silently omitting the bridge when zstd had to be
+    // rebuilt from source.)
+    externalNativeBuild {
+        cmake {
+            path file("src/main/cpp/CMakeLists.txt")
+            version "3.22.1"
         }
-        ndkVersion "29.0.14206865"
     }
+    ndkVersion "29.0.14206865"
 
     dependenciesInfo {
         // Disables dependency metadata when building APKs.
@@ -103,6 +116,22 @@ android {
         resources.excludes.add("META-INF/DEPENDENCIES")
         resources.excludes.add("META-INF/versions/9/OSGI-INF/MANIFEST.MF")
         resources.excludes.add("META-INF/versions/9/OSGI-INF/LICENSES/**")
+        // SQLCipher's native library is provisioned at runtime by
+        // SqlCipherLibraries; only its Java API stays in the APK. Realm and
+        // RocksDB native libraries (all ABIs ~37 MiB compressed) are likewise
+        // excluded and provisioned at runtime by DatabaseRuntimeLibs, which
+        // downloads the pinned AARs from Maven Central on first use and
+        // verifies them against embedded SHA-256 digests. The H2 jar is pure
+        // Java/JDBC and is downloaded the same way (test-only dependency).
+        jniLibs.excludes.add("**/libsqlcipher.so")
+        jniLibs.excludes.add("**/librealm-jni.so")
+        jniLibs.excludes.add("**/librocksdb.so")
+        jniLibs.excludes.add("**/librocksdbjni.so")
+        jniLibs.excludes.add("**/libc++_shared.so")
+        jniLibs.excludes.add("**/libbz2.so")
+        jniLibs.excludes.add("**/liblz4.so")
+        jniLibs.excludes.add("**/libsnappy.so")
+        jniLibs.excludes.add("**/libzstd.so")
         // Android 10+ forbids executing binaries copied to writable app storage.
         // Bundle libmpio.so via jniLibs with legacy packaging so the installer
         // extracts it directly into nativeLibraryDir with executable permissions.
@@ -187,6 +216,12 @@ dependencies {
     implementation 'io.github.skylot:jadx-plugins-api:1.4.7'
     implementation 'io.github.skylot:jadx-dex-input:1.4.7'
     implementation 'io.github.skylot:jadx-java-input:1.4.7'
+    // Jasm: JVM class-file disassembly and frame-preserving editing. BSD-3-Clause.
+    // 9.8 is already on the graph transitively through dex2jar; declaring the
+    // same version here keeps a single ASM line instead of a mixed classpath.
+    implementation 'org.ow2.asm:asm:9.8'
+    implementation 'org.ow2.asm:asm-tree:9.8'
+    implementation 'org.ow2.asm:asm-util:9.8'
     implementation('de.femtopedia.dex2jar:dex2jar:2.4.28') {
         exclude group: 'de.femtopedia.dex2jar', module: 'd2j-external'
         exclude group: 'org.antlr', module: 'antlr-runtime'
@@ -208,6 +243,18 @@ dependencies {
     implementation(platform("io.github.Rosemoe.sora-editor:bom:0.23.6"))
     implementation "androidx.biometric:biometric:1.1.0"
     implementation "androidx.window:window:1.5.1"
+    // Database engines. Only the Java APIs are packaged: SQLCipher, Realm
+    // and RocksDB native libraries are excluded above and downloaded on first
+    // use (SqlCipherLibraries / DatabaseRuntimeLibs), and H2 (pure Java, used
+    // through JDBC only) is test-only here and downloaded the same way.
+    // LevelDB stays packaged — it is ~0.2 MiB and imported directly.
+    implementation 'androidx.sqlite:sqlite:2.7.1'
+    implementation 'net.zetetic:sqlcipher-android:4.21.0'
+    implementation 'io.realm:realm-android-library:10.19.0'
+    androidTestImplementation 'com.h2database:h2:1.4.200'
+    implementation 'org.iq80.leveldb:leveldb:0.9'
+    implementation 'org.iq80.snappy:snappy:0.4'
+    implementation 'io.maryk.rocksdb:rocksdb-android:11.14.0'
 
     implementation files('libs/termux-terminal-view.aar')
     implementation files('libs/termux-terminal-emulator.aar')
@@ -244,6 +291,7 @@ dependencies {
     implementation 'com.caverock:androidsvg-aar:1.4'
     implementation 'com.google.re2j:re2j:1.8'
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'net.sf.kxml:kxml2:2.3.0'
     testImplementation 'com.squareup.okhttp3:mockwebserver:5.5.0'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'junit:junit:4.13.2'

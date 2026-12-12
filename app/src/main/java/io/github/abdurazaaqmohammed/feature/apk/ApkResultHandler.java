@@ -34,11 +34,15 @@ import net.lingala.zip4j.model.enums.EncryptionMethod;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
+import io.github.abdurazaaqmohammed.ui.common.ArchivePasswordPrompt;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveBackupUtil;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveBrowseUtil;
+import io.github.abdurazaaqmohammed.util.archive.IncrementalZipUpdater;
 import io.github.abdurazaaqmohammed.util.archive.ZipCompat;
+import io.github.abdurazaaqmohammed.utils.ApkZipAlignUtil;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 
 import java.io.File;
@@ -201,12 +205,14 @@ public class ApkResultHandler {
                                             for (File dexFile : dexFiles) {
                                                 addedNames.add(dexFile.getName());
                                             }
-                                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-                                                Map<String, File> additions = new LinkedHashMap<>();
-                                                for (File dexFile : dexFiles) additions.put(dexFile.getName(), dexFile);
-                                                updateArchiveLegacy(zipFile, additions);
-                                            } else {
-                                                zf.addFiles(Arrays.asList(dexFiles));
+                                            Map<String, File> additions = new LinkedHashMap<>();
+                                            for (File dexFile : dexFiles) additions.put(dexFile.getName(), dexFile);
+                                            if (!tryIncrementalArchiveUpdate(zipFile, zf, additions)) {
+                                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                                                    updateArchiveLegacy(zipFile, additions);
+                                                } else {
+                                                    zf.addFiles(Arrays.asList(dexFiles));
+                                                }
                                             }
                                         } else {
                                             File replacement = new File(path);
@@ -218,32 +224,34 @@ public class ApkResultHandler {
                                             }
                                             if (UiPrefs.genBackup(activity)) FileUtils.backupOnce(zipFile);
                                             addedNames.add(modifiedFileName);
-                                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-                                                String target = entryName != null ? entryName : modifiedFileName;
-                                                Map<String, File> additions = new LinkedHashMap<>();
-                                                additions.put(target, new File(path));
-                                                updateArchiveLegacy(zipFile, additions);
-                                            } else {
-                                                ZipParameters zp = new ZipParameters();
-                                                FileHeader origHeader = zf.getFileHeader(targetEntry);
-                                                boolean store;
-                                                if (origHeader != null) {
-                                                    store = origHeader.getCompressionMethod() == CompressionMethod.STORE;
+                                            String target = entryName != null ? entryName : modifiedFileName;
+                                            Map<String, File> additions = new LinkedHashMap<>();
+                                            additions.put(target, new File(path));
+                                            if (!tryIncrementalArchiveUpdate(zipFile, zf, additions)) {
+                                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                                                    updateArchiveLegacy(zipFile, additions);
                                                 } else {
-                                                    store = modifiedFileName.equals("AndroidManifest.xml") || modifiedFileName.equals("resources.arsc");
+                                                    ZipParameters zp = new ZipParameters();
+                                                    FileHeader origHeader = zf.getFileHeader(targetEntry);
+                                                    boolean store;
+                                                    if (origHeader != null) {
+                                                        store = origHeader.getCompressionMethod() == CompressionMethod.STORE;
+                                                    } else {
+                                                        store = modifiedFileName.equals("AndroidManifest.xml") || modifiedFileName.equals("resources.arsc");
+                                                    }
+                                                    zp.setCompressionMethod(store ? CompressionMethod.STORE : CompressionMethod.DEFLATE);
+                                                    if (!store) {
+                                                        zp.setCompressionLevel(CompressionLevel.ULTRA);
+                                                    }
+                                                    if (cachedPassword != null && cachedPassword.length > 0
+                                                            && ((origHeader != null && origHeader.isEncrypted()) || zf.isEncrypted())) {
+                                                        zp.setEncryptFiles(true);
+                                                        EncryptionMethod em = origHeader != null ? origHeader.getEncryptionMethod() : EncryptionMethod.AES;
+                                                        zp.setEncryptionMethod(em != null && em != EncryptionMethod.NONE ? em : EncryptionMethod.AES);
+                                                    }
+                                                    if (entryName != null) zp.setFileNameInZip(entryName);
+                                                    zf.addFile(path, zp);
                                                 }
-                                                zp.setCompressionMethod(store ? CompressionMethod.STORE : CompressionMethod.DEFLATE);
-                                                if (!store) {
-                                                    zp.setCompressionLevel(CompressionLevel.ULTRA);
-                                                }
-                                                if (cachedPassword != null && cachedPassword.length > 0
-                                                        && ((origHeader != null && origHeader.isEncrypted()) || zf.isEncrypted())) {
-                                                    zp.setEncryptFiles(true);
-                                                    EncryptionMethod em = origHeader != null ? origHeader.getEncryptionMethod() : EncryptionMethod.AES;
-                                                    zp.setEncryptionMethod(em != null && em != EncryptionMethod.NONE ? em : EncryptionMethod.AES);
-                                                }
-                                                if (entryName != null) zp.setFileNameInZip(entryName);
-                                                zf.addFile(path, zp);
                                             }
                                         }
                                     } catch (Exception e) {
@@ -328,31 +336,62 @@ public class ApkResultHandler {
                         ProgressManager pm = new ProgressManager(activity, true).show();
                         pm.setText(activity.rss.getString(R.string.adding, innerName));
                         AppExecutors.io().execute(() -> {
-                            try (ZipFile zf = new ZipFile(parent.outerZip())) {
-                                // An unchanged inner archive must not rewrite the
-                                // outer one or trigger a pointless re-sign.
-                                if (!ArchiveBackupUtil.isEntryChanged(zf, parent.entryPath(), innerZip)) {
-                                    pm.dismiss();
-                                    activity.handler.post(() -> chainUpdateOuter(parent.outerZip(), wrapper, sign, pane1, depth + 1));
-                                    return;
-                                }
-                                if (UiPrefs.genBackup(activity)) FileUtils.backupOnce(parent.outerZip());
-                                ZipParameters zp = new ZipParameters();
-                                zp.setCompressionMethod(CompressionMethod.DEFLATE);
-                                zp.setFileNameInZip(parent.entryPath());
-                                zf.addFile(innerZip.getAbsolutePath(), zp);
-                                if (sign && outerApk && wrapper[0] != null)
-                                    wrapper[0].signApk(parent.outerZip());
+                            try {
+                                boolean[] changed = {false};
+                                // Nested extraction caches the password on the outer
+                                // archive, independently of the inner archive's key.
+                                ArchivePasswordPrompt.runWithPassword(activity, parent.outerZip(), false, pm::dismiss, password -> {
+                                    try (ZipFile zf = ZipCompat.openZip(parent.outerZip(), password)) {
+                                        FileHeader original = zf.getFileHeader(parent.entryPath());
+                                        if (original != null) {
+                                            // Read this entry with the cached key before
+                                            // any mutation. The CRC helper hides read
+                                            // errors, and a sibling may use another key.
+                                            CRC32 stored = new CRC32();
+                                            try (InputStream input = ZipCompat.openEntry(parent.outerZip(), parent.entryPath(), password)) {
+                                                byte[] buffer = new byte[16384];
+                                                int count;
+                                                while ((count = input.read(buffer)) != -1) stored.update(buffer, 0, count);
+                                            }
+                                            // Unchanged bytes must not rewrite or re-sign.
+                                            if (stored.getValue() == ArchiveBackupUtil.crc32Of(innerZip)) return;
+                                        }
+                                        ZipParameters zp = new ZipParameters();
+                                        zp.setFileNameInZip(parent.entryPath());
+                                        if (original != null) {
+                                            // AES stores the real compression method in
+                                            // its extra record (the header method is 99).
+                                            zp.setCompressionMethod(original.getAesExtraDataRecord() != null
+                                                    ? original.getAesExtraDataRecord().getCompressionMethod()
+                                                    : original.getCompressionMethod());
+                                            zp.setEncryptFiles(original.isEncrypted());
+                                            if (original.isEncrypted()) {
+                                                zp.setEncryptionMethod(original.getEncryptionMethod());
+                                                if (original.getAesExtraDataRecord() != null) {
+                                                    zp.setAesKeyStrength(original.getAesExtraDataRecord().getAesKeyStrength());
+                                                    zp.setAesVersion(original.getAesExtraDataRecord().getAesVersion());
+                                                }
+                                            }
+                                        }
+                                        if (UiPrefs.genBackup(activity)) FileUtils.backupOnce(parent.outerZip());
+                                        zf.addFile(innerZip, zp);
+                                    }
+                                    if (sign && outerApk && wrapper[0] != null)
+                                        wrapper[0].signApk(parent.outerZip());
+                                    ArchiveBrowseUtil.invalidateCache(parent.outerZip());
+                                    ArchiveBrowseUtil.putCachedPassword(parent.outerZip(), password);
+                                    changed[0] = true;
+                                });
                                 pm.dismiss();
                                 activity.handler.post(() -> {
                                     try {
-                                        Extensions.showMessage(activity, activity.rss.getString(R.string.outer_updated_f, innerName, outerName));
+                                        if (changed[0]) Extensions.showMessage(activity, activity.rss.getString(R.string.outer_updated_f, innerName, outerName));
                                     } catch (Exception ignored) {}
                                     chainUpdateOuter(parent.outerZip(), wrapper, sign, pane1, depth + 1);
                                 });
                             } catch (Exception e) {
                                 pm.dismiss();
-                                new ErrorUtil(activity).showError(e);
+                                if (!TransferCancelledException.isCancellation(e)) new ErrorUtil(activity).showError(e);
                             }
                         });
                     };
@@ -365,6 +404,44 @@ public class ApkResultHandler {
                 })
                 .setNegativeButton(activity.getString(android.R.string.cancel), null)
                 .show();
+    }
+
+    /**
+     * Updates an unencrypted classic ZIP/APK in place while copying untouched entries
+     * verbatim, avoiding a full decompress/recompress cycle. Returns false when the
+     * archive needs zip4j/legacy handling (encryption, ZIP64, duplicate entry names,
+     * or unsupported method); {@code isSupported()} is checked before anything is
+     * written, and the updater itself aligns stored entries (4 bytes generally,
+     * 16KB for stored native libraries) so unsigned and signed outputs are both
+     * installable.
+     */
+    private static boolean tryIncrementalArchiveUpdate(File zipFile, ZipFile zf,
+                                                       Map<String, File> additions) throws IOException {
+        if (zf.isEncrypted()) return false;
+        try {
+            IncrementalZipUpdater updater = new IncrementalZipUpdater(zipFile);
+            if (!updater.isSupported()) return false;
+            for (Map.Entry<String, File> addition : additions.entrySet()) {
+                String name = addition.getKey();
+                IncrementalZipUpdater.ZipEntryRecord existing =
+                        updater.getExistingEntries().get(name);
+                // Entries Android requires uncompressed (manifest, resources.arsc)
+                // stay stored even if a non-compliant source deflated them; other
+                // entries keep their original method, so a stored native library
+                // is rewritten stored (and 16KB-aligned by the updater).
+                boolean store = ApkZipAlignUtil.mustStore(name)
+                        || (existing != null && existing.method == 0);
+                updater.addOrReplace(name, addition.getValue(), !store);
+            }
+            updater.commitTo(zipFile);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            // The incremental writer leaves the original archive in place on failure;
+            // let zip4j or the legacy writer take over. If the archive itself is gone
+            // there is nothing the fallback could repair, so report the failure.
+            if (!zipFile.exists()) throw e;
+            return false;
+        }
     }
 
     /**

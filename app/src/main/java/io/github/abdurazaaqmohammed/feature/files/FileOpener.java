@@ -2,7 +2,9 @@ package io.github.abdurazaaqmohammed.feature.files;
 
 import io.github.abdurazaaqmohammed.feature.apk.flutter.FlutterToolsDialog;
 import io.github.abdurazaaqmohammed.feature.arm64.Arm64DisassemblerActivity;
+import io.github.abdurazaaqmohammed.feature.re.ui.NativeReActivity;
 import io.github.abdurazaaqmohammed.feature.dex.DexTools;
+import io.github.abdurazaaqmohammed.feature.database.DatabaseOpen;
 import io.github.abdurazaaqmohammed.feature.sqlite.SqliteViewerActivity;
 import io.github.abdurazaaqmohammed.feature.system.SystemImageEngine;
 import io.github.abdurazaaqmohammed.feature.system.SystemImageMountManager;
@@ -14,7 +16,13 @@ import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
 import io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper;
 import io.github.abdurazaaqmohammed.util.misc.ColorUtil;
 import io.github.abdurazaaqmohammed.ui.common.ArchivePasswordPrompt;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
+import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.util.misc.PackageMetaCache;
@@ -37,6 +45,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.text.format.Formatter;
@@ -44,12 +53,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
-import android.widget.CheckBox;
-import android.widget.EditText;
-import android.widget.GridView;
+import com.google.android.material.textfield.TextInputEditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.Toast;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -60,11 +66,14 @@ import androidx.appcompat.app.AlertDialog;
 import java.nio.charset.StandardCharsets;
 import androidx.core.content.FileProvider;
 import androidx.preference.PreferenceManager;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.checkbox.MaterialCheckBox;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.switchmaterial.SwitchMaterial;
+import com.google.android.material.textfield.TextInputLayout;
 
 
 import net.lingala.zip4j.ZipFile;
@@ -128,6 +137,7 @@ import io.github.abdurazaaqmohammed.feature.apk.ArscEditorActivity;
 import io.github.abdurazaaqmohammed.ui.editor.CompareDexActivity;
 import io.github.abdurazaaqmohammed.ui.editor.HexEditorActivity;
 import io.github.abdurazaaqmohammed.ui.editor.HtmlViewerActivity;
+import io.github.abdurazaaqmohammed.ui.editor.PagedTextEditorActivity;
 import io.github.abdurazaaqmohammed.ui.editor.TextEditorActivity;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveBrowseUtil;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveUtil;
@@ -197,7 +207,11 @@ public class FileOpener {
             }
         }
         if (FileUtils.isElf(fileName) || FileUtils.isElfFile(file)) {
-            openElfFileDefault(file, fileName, file);
+            withReadableCopy(file, readable -> openElfFileDefault(readable, fileName, file));
+            return;
+        }
+        if (isClassFileName(fileName)) {
+            openClassViewer(file, fileName);
             return;
         }
         showOpenWithDialog(file, fileName);
@@ -220,16 +234,24 @@ public class FileOpener {
         }
         if (fileName != null && ApkIconHelper.isApkArchiveName(fileName)) {
             if (apkTools != null) {
+                if (zipFile != null && zipEntryPath != null) {
+                    context.noteArchiveParent(file, zipFile, zipEntryPath);
+                }
                 apkTools.showApkInfoDialog(file, fileName);
                 return;
             }
         }
         if (FileUtils.isElf(fileName) || FileUtils.isElfFile(file)) {
-            showElfOptionsDialog(file, fileName, file);
+            withReadableCopy(file, readable ->
+                    showElfOptionsDialog(readable, fileName, file, zipFile, zipEntryPath));
             return;
         }
         if (("payload.bin".equalsIgnoreCase(fileName) || (fileName != null && (fileName.endsWith(".bin") || fileName.endsWith(".payload")))) && io.github.abdurazaaqmohammed.feature.payload.PayloadParser.isPayload(file)) {
             io.github.abdurazaaqmohammed.feature.payload.PayloadDialog.showForPayload(context, file, pane1);
+            return;
+        }
+        if (isClassFileName(fileName)) {
+            openClassViewer(file, fileName);
             return;
         }
         showOpenWithDialog(file, fileName, zipFile, zipEntryPath);
@@ -356,39 +378,137 @@ public class FileOpener {
                     showShellScriptDialog(readable, originalFile != null ? originalFile : file, fileName)));
         }
 
-        GridView gridView = new GridView(context);
-        gridView.setNumColumns(3);
+        final float density = context.getResources().getDisplayMetrics().density;
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+        Context dialogContext = builder.getContext();
+        final int onSurfaceColor = MaterialColors.getColor(dialogContext,
+                com.google.android.material.R.attr.colorOnSurface, android.graphics.Color.BLACK);
+
+        TypedValue rippleTv = new TypedValue();
+        final boolean hasRipple = dialogContext.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, rippleTv, true);
+
+        final AlertDialog[] dialogRef = new AlertDialog[1];
+
+        RecyclerView gridView = new RecyclerView(dialogContext) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int maxH = (int) (dialogContext.getResources().getDisplayMetrics().heightPixels * 0.70f);
+                int mode = MeasureSpec.getMode(heightSpec);
+                int size = MeasureSpec.getSize(heightSpec);
+                if (mode == MeasureSpec.UNSPECIFIED || size > maxH) {
+                    heightSpec = MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST);
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        gridView.setLayoutManager(new GridLayoutManager(dialogContext, 3));
+        gridView.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        gridView.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        int gridHPad = (int) (12 * density + 0.5f);
+        int gridVPad = (int) (4 * density + 0.5f);
+        gridView.setPadding(gridHPad, gridVPad, gridHPad, gridVPad);
+        gridView.setClipToPadding(false);
         gridView.setBackgroundColor(Color.TRANSPARENT);
-        gridView.setPadding(16, 16, 16, 16);
-        gridView.setVerticalSpacing(24);
-        ArrayAdapter<String> gridAdapter = new ArrayAdapter<>(context, 0, actionNames) {
+
+        class TileHolder extends RecyclerView.ViewHolder {
+            final ImageView icon;
+            final TextView label;
+
+            TileHolder(View itemView, ImageView icon, TextView label) {
+                super(itemView);
+                this.icon = icon;
+                this.label = label;
+            }
+        }
+
+        RecyclerView.Adapter<TileHolder> gridAdapter = new RecyclerView.Adapter<>() {
             @NonNull
             @Override
-            public View getView(int position, View convertView, ViewGroup parent) {
-                LinearLayout item = new LinearLayout(context);
+            public TileHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+                LinearLayout item = new LinearLayout(dialogContext);
+                item.setLayoutParams(new RecyclerView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 item.setOrientation(LinearLayout.VERTICAL);
-                item.setGravity(Gravity.CENTER);
+                item.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+                int tileHPad = (int) (6 * density + 0.5f);
+                int tileVPad = (int) (8 * density + 0.5f);
+                item.setPadding(tileHPad, tileVPad, tileHPad, tileVPad);
+                if (hasRipple) item.setBackgroundResource(rippleTv.resourceId);
+                item.setClickable(true);
+                item.setFocusable(true);
+                item.setMinimumHeight((int) (48 * density + 0.5f));
 
-                ImageView iconView = new ImageView(context);
-                iconView.setImageResource(actionIcons.get(position));
-                int iconSize = (int) (40 * context.getResources().getDisplayMetrics().density + 0.5f);
-                iconView.setLayoutParams(new ViewGroup.LayoutParams(iconSize, iconSize));
-                TypedValue typedValue = new TypedValue();
-                context.getTheme().resolveAttribute(com.google.android.material.R.attr.colorOnSurface, typedValue, true);
-                ColorUtil.changeImageColor(iconView.getDrawable(), typedValue.data);
+                ImageView iconView = new ImageView(dialogContext);
+                int iconSize = (int) (40 * density + 0.5f);
+                iconView.setLayoutParams(new LinearLayout.LayoutParams(iconSize, iconSize));
 
-                TextView labelView = new TextView(context);
+                TextView labelView = new TextView(dialogContext);
+                LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                labelLp.topMargin = (int) (4 * density + 0.5f);
+                labelView.setLayoutParams(labelLp);
+                labelView.setTextSize(12);
+                labelView.setGravity(Gravity.CENTER_HORIZONTAL);
+                labelView.setMaxLines(2);
+                labelView.setEllipsize(TextUtils.TruncateAt.END);
+                labelView.setTextColor(onSurfaceColor);
+                AppFont.applyTo(labelView);
+
+                item.addView(iconView);
+                item.addView(labelView);
+
+                TileHolder holder = new TileHolder(item, iconView, labelView);
+                item.setOnClickListener(v -> {
+                    int pos = holder.getBindingAdapterPosition();
+                    if (pos < 0 || pos >= actionIds.size()) return;
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    try {
+                        runBuiltinTool(actionIds.get(pos), file, fileName, zipFile, zipEntryPath, originalFile);
+                    } catch (Exception e) {
+                        new ErrorUtil(context).showError(e);
+                    }
+                });
+                item.setOnLongClickListener(v -> {
+                    int pos = holder.getBindingAdapterPosition();
+                    if (pos < 0 || pos >= actionIds.size()) return true;
+                    String key = builtinDefaultKey(fileName);
+                    SharedPreferences longPrefs = PreferenceManager.getDefaultSharedPreferences(context);
+                    String current = longPrefs.getString(key, null);
+                    String id = actionIds.get(pos);
+                    boolean isDef = id.equals(current);
+                    PopupMenus.show(v,
+                            menu -> menu.add(context.getString(
+                                    isDef ? R.string.clear_default : R.string.set_as_default)),
+                            menuItem -> {
+                                if (isDef) longPrefs.edit().remove(key).apply();
+                                else longPrefs.edit().putString(key, id).apply();
+                                notifyDataSetChanged();
+                                return true;
+                            });
+                    return true;
+                });
+                return holder;
+            }
+
+            @Override
+            public void onBindViewHolder(@NonNull TileHolder holder, int position) {
+                holder.icon.setImageResource(actionIcons.get(position));
+                if (holder.icon.getDrawable() != null) {
+                    holder.icon.getDrawable().mutate();
+                    ColorUtil.changeImageColor(holder.icon.getDrawable(), onSurfaceColor);
+                }
                 String defId = PreferenceManager.getDefaultSharedPreferences(context)
                         .getString(builtinDefaultKey(fileName), null);
                 String label = actionNames.get(position);
                 if (defId != null && defId.equals(actionIds.get(position))) label += " ✓";
-                labelView.setText(label);
-                labelView.setTextSize(12);
-                labelView.setGravity(Gravity.CENTER);
+                holder.label.setText(label);
+                holder.itemView.setContentDescription(actionNames.get(position));
+            }
 
-                item.addView(iconView);
-                item.addView(labelView);
-                return item;
+            @Override
+            public int getItemCount() {
+                return actionIds.size();
             }
         };
 
@@ -409,57 +529,70 @@ public class FileOpener {
         populateOptions.run();
         gridView.setAdapter(gridAdapter);
 
-        float density = context.getResources().getDisplayMetrics().density;
-        LinearLayout header = new LinearLayout(context);
+        LinearLayout header = new LinearLayout(dialogContext);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding((int) (24 * density), (int) (16 * density), (int) (12 * density), (int) (8 * density));
 
-        TextView titleView = new TextView(context);
+        TextView titleView = new TextView(dialogContext);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         titleView.setLayoutParams(titleLp);
         titleView.setText(context.rss.getString(R.string.open_with) + ": " + fileName);
         titleView.setTextSize(16);
         titleView.setTypeface(titleView.getTypeface(), Typeface.BOLD);
+        AppFont.applyTo(titleView);
         titleView.setSingleLine(true);
-        titleView.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        TypedValue titleColor = new TypedValue();
-        context.getTheme().resolveAttribute(com.google.android.material.R.attr.colorOnSurface, titleColor, true);
-        titleView.setTextColor(titleColor.data);
+        titleView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        titleView.setTextColor(onSurfaceColor);
         header.addView(titleView);
 
-        android.widget.ImageButton editButton = new android.widget.ImageButton(context);
-        int btnSize = (int) (36 * density + 0.5f);
-        int btnPad = (int) (6 * density + 0.5f);
+        android.widget.ImageButton editButton = new android.widget.ImageButton(dialogContext);
+        int btnSize = (int) (48 * density + 0.5f);
+        int btnPad = (int) (12 * density + 0.5f);
         editButton.setLayoutParams(new LinearLayout.LayoutParams(btnSize, btnSize));
         editButton.setPadding(btnPad, btnPad, btnPad, btnPad);
         TypedValue bgTv = new TypedValue();
-        context.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, bgTv, true);
+        dialogContext.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, bgTv, true);
         editButton.setBackgroundResource(bgTv.resourceId);
         editButton.setImageResource(R.drawable.edit_24px);
         editButton.setContentDescription(context.getString(R.string.edit));
-        ColorUtil.changeImageColor(editButton.getDrawable(), titleColor.data);
+        ColorUtil.changeImageColor(editButton.getDrawable(), onSurfaceColor);
         editButton.setOnClickListener(v -> OpenWithOrder.showCustomizer(context, populateOptions));
         header.addView(editButton);
 
-        LinearLayout content = new LinearLayout(context);
+        LinearLayout content = new LinearLayout(dialogContext);
         content.setOrientation(LinearLayout.VERTICAL);
-        TextView reportedView = new TextView(context);
+
+        int mimeHPad = (int) (24 * density + 0.5f);
+        LinearLayout mimeHeader = new LinearLayout(dialogContext);
+        mimeHeader.setOrientation(LinearLayout.VERTICAL);
+        mimeHeader.setPadding(mimeHPad, 0, mimeHPad, (int) (4 * density + 0.5f));
+
+        TextView reportedView = new TextView(dialogContext);
         reportedView.setTextSize(12);
-        TextView actualView = new TextView(context);
+        AppFont.applyTo(reportedView);
+        TextView actualView = new TextView(dialogContext);
         actualView.setTextSize(12);
-        content.addView(reportedView);
-        content.addView(actualView);
+        AppFont.applyTo(actualView);
+        mimeHeader.addView(reportedView);
+        mimeHeader.addView(actualView);
         String initialReported = null;
         try {
             initialReported = MimeUtil.getReportedMimeType(context, file);
             reportedView.setText(context.getString(R.string.reported_mime) + ": " + initialReported);
         } catch (Exception ignored) {
         }
-        SwitchMaterial useActualSwitch = new SwitchMaterial(context);
-        useActualSwitch.setText(R.string.use_actual_mime);
-        useActualSwitch.setChecked(MimeUtil.shouldAutoDetectMime(initialReported, fileName));
-        content.addView(useActualSwitch);
+        SharedPreferences openWithPrefs = PreferenceManager.getDefaultSharedPreferences(context);
+        boolean initialUseActual = openWithPrefs.contains(PREF_OPEN_WITH_USE_ACTUAL_MIME)
+                ? openWithPrefs.getBoolean(PREF_OPEN_WITH_USE_ACTUAL_MIME, false)
+                : MimeUtil.shouldAutoDetectMime(initialReported, fileName);
+        com.google.android.material.materialswitch.MaterialSwitch useActualSwitch =
+                MpFields.switchControl(dialogContext,
+                        dialogContext.getString(R.string.use_actual_mime), initialUseActual,
+                        isChecked -> openWithPrefs.edit()
+                                .putBoolean(PREF_OPEN_WITH_USE_ACTUAL_MIME, isChecked).apply());
+        mimeHeader.addView(useActualSwitch);
+        content.addView(mimeHeader);
         content.addView(gridView);
         AppExecutors.io().execute(() -> {
             String real = MimeUtil.getRealMimeType(file);
@@ -471,48 +604,22 @@ public class FileOpener {
             });
         });
 
-        AlertDialog dialog = dialogUtil.getDialogBuilder()
+        AlertDialog dialog = DialogUtil.showHorizontal(builder
                 .setCustomTitle(header)
                 .setView(content)
                 .setNeutralButton(context.rss.getString(R.string.more), (d, w) -> withReadableCopy(file,
-                        readable -> showAppsForMime(readable, fileName, useActualSwitch.isChecked())))
-                .create();
-
-        gridView.setOnItemClickListener((parent1, view1, position1, id1) -> {
-            dialog.dismiss();
-            try {
-                if (position1 >= 0 && position1 < actionIds.size()) {
-                    runBuiltinTool(actionIds.get(position1), file, fileName, zipFile, zipEntryPath, originalFile);
-                }
-            } catch (Exception e) {
-                new ErrorUtil(context).showError(e);
-            }
-        });
-        gridView.setOnItemLongClickListener((parent1, view1, position1, id1) -> {
-            PopupMenu popup = new PopupMenu(context, view1);
-            String key = builtinDefaultKey(fileName);
-            SharedPreferences longPrefs = PreferenceManager.getDefaultSharedPreferences(context);
-            String current = longPrefs.getString(key, null);
-            String id = actionIds.get(position1);
-            boolean isDef = id.equals(current);
-            popup.getMenu().add(context.getString(isDef ? R.string.clear_default : R.string.set_as_default));
-            popup.setOnMenuItemClickListener(item -> {
-                if (isDef) longPrefs.edit().remove(key).apply();
-                else longPrefs.edit().putString(key, id).apply();
-                gridAdapter.notifyDataSetChanged();
-                return true;
-            });
-            popup.show();
-            return true;
-        });
-        dialogUtil.styleAlertDialog(dialog);
+                        readable -> showAppsForMime(readable, fileName, useActualSwitch.isChecked()))));
+        dialogRef[0] = dialog;
     }
+
+    private static final String PREF_OPEN_WITH_USE_ACTUAL_MIME = "openwith_use_actual_mime";
 
     private static String defaultAppKey(String mime) {
         return MimeUtil.defaultAppKey(mime);
     }
 
     private static final String BUILTIN_TEXT = OpenWithOrder.BUILTIN_TEXT;
+    private static final String BUILTIN_PAGED_TEXT = OpenWithOrder.BUILTIN_PAGED_TEXT;
     private static final String BUILTIN_ARCHIVE = OpenWithOrder.BUILTIN_ARCHIVE;
     private static final String BUILTIN_IMAGE = OpenWithOrder.BUILTIN_IMAGE;
     private static final String BUILTIN_IMAGE_EDITOR = OpenWithOrder.BUILTIN_IMAGE_EDITOR;
@@ -529,7 +636,9 @@ public class FileOpener {
     private static final String BUILTIN_DRAWABLE = OpenWithOrder.BUILTIN_DRAWABLE;
     private static final String BUILTIN_SQLITE = OpenWithOrder.BUILTIN_SQLITE;
     private static final String BUILTIN_ARM64 = OpenWithOrder.BUILTIN_ARM64;
+    private static final String BUILTIN_NATIVE_RE = OpenWithOrder.BUILTIN_NATIVE_RE;
     private static final String BUILTIN_BOOT = OpenWithOrder.BUILTIN_BOOT;
+    private static final String BUILTIN_CLASS = OpenWithOrder.BUILTIN_CLASS;
     private static final String BUILTIN_DEX_COMPARE = OpenWithOrder.BUILTIN_DEX_COMPARE;
 
     public static boolean isCompareDiffName(String fileName) {
@@ -583,6 +692,23 @@ public class FileOpener {
                 }
                 openTextEditor(file, zipFile, zipEntryPath);
                 return;
+            case BUILTIN_PAGED_TEXT:
+                if (file == null || !file.isFile()) {
+                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    return;
+                }
+                if (zipFile != null && zipEntryPath != null) {
+                    // Archive entries have no writable path to stream back to;
+                    // the tabbed editor handles its own staged write-back.
+                    openTextEditor(file, zipFile, zipEntryPath);
+                    return;
+                }
+                withReadableCopy(file, readable -> {
+                    File original = hasOriginalAlias ? originalFile : file;
+                    openPagedTextEditor(readable, original);
+                    notifyFileOpened(readable);
+                });
+                return;
             case BUILTIN_ARCHIVE:
                 if (file == null) return;
                 withReadableCopy(file, readable -> {
@@ -635,6 +761,9 @@ public class FileOpener {
                         Extensions.showMessage(context, R.string.not_an_apk);
                         return;
                     }
+                    if (zipFile != null && zipEntryPath != null) {
+                        context.noteArchiveParent(readable, zipFile, zipEntryPath);
+                    }
                     if (apkTools != null) apkTools.showApkInfoDialog(readable, fileName);
                     else openWithDefaultOrDialog(readable, fileName);
                     notifyFileOpened(readable);
@@ -679,7 +808,7 @@ public class FileOpener {
             case BUILTIN_ARSC:
                 if (file == null) return;
                 withReadableCopy(file, readable -> {
-                    showArscOpenWith(readable, null, "resources.arsc");
+                    showArscOpenWith(readable, null, "resources.arsc", file.getAbsolutePath());
                     notifyFileOpened(readable);
                 });
                 return;
@@ -715,8 +844,19 @@ public class FileOpener {
                 if (file == null) return;
                 withReadableCopy(file, readable -> {
                     if (isValidElfFile(readable)) {
-                        openArm64Disassembler(readable, originalFile != null ? originalFile : file);
-                        notifyFileOpened(readable);
+                        openArm64Disassembler(readable, originalFile != null ? originalFile : file,
+                                zipFile, zipEntryPath);
+                    } else {
+                        Extensions.showMessage(context, R.string.cannot_open_item);
+                    }
+                });
+                return;
+            case BUILTIN_NATIVE_RE:
+                if (file == null) return;
+                withReadableCopy(file, readable -> {
+                    if (isValidElfFile(readable)) {
+                        openNativeRe(readable, originalFile != null ? originalFile : file,
+                                zipFile, zipEntryPath);
                     } else {
                         Extensions.showMessage(context, R.string.cannot_open_item);
                     }
@@ -738,6 +878,10 @@ public class FileOpener {
                 withReadableCopy(file, readable -> showShellScriptDialog(readable, file, fileName));
                 notifyFileOpened(file);
                 break;
+            case BUILTIN_CLASS:
+                if (file == null) return;
+                openClassViewer(file, fileName);
+                return;
             case BUILTIN_DEX_COMPARE:
                 if (file == null) return;
                 openCompareDex(file);
@@ -762,24 +906,11 @@ public class FileOpener {
 
     private void openSqliteViewer(File file) {
         withReadableCopy(file, readable -> {
-            if (readable == null || readable.length() < 16) {
+            if (readable == null || !readable.isFile()) {
                 Extensions.showMessage(context, R.string.cannot_open_item);
                 return;
             }
-            try (FileInputStream fis = new FileInputStream(readable)) {
-                byte[] header = new byte[16];
-                if (fis.read(header) != 16 || !new String(header, StandardCharsets.US_ASCII).startsWith("SQLite format 3")) {
-                    Extensions.showMessage(context, R.string.cannot_open_item);
-                    return;
-                }
-            } catch (Exception e) {
-                Extensions.showMessage(context, R.string.cannot_open_item);
-                return;
-            }
-            Intent intent = new Intent(context, SqliteViewerActivity.class)
-                    .putExtra(SqliteViewerActivity.EXTRA_DB_PATH, readable.getAbsolutePath())
-                    .putExtra(SqliteViewerActivity.EXTRA_ORIGINAL_PATH, file.getAbsolutePath());
-            context.startActivity(intent);
+            DatabaseOpen.openFile(context, readable, file);
         });
     }
 
@@ -1076,44 +1207,49 @@ public class FileOpener {
         PackageManager pm = context.getPackageManager();
         List<ResolveInfo> apps = new ArrayList<>();
 
-        LinearLayout wrapper = new LinearLayout(context);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+        Context dialogContext = builder.getContext();
+
+        LinearLayout wrapper = new LinearLayout(dialogContext);
         wrapper.setOrientation(LinearLayout.VERTICAL);
-        android.widget.ProgressBar loadingBar = new android.widget.ProgressBar(context);
-        int pad = (int) (16 * context.getResources().getDisplayMetrics().density + 0.5f);
+        android.widget.ProgressBar loadingBar = new android.widget.ProgressBar(dialogContext);
+        int pad = (int) (16 * dialogContext.getResources().getDisplayMetrics().density + 0.5f);
         loadingBar.setPadding(0, pad, 0, pad);
         wrapper.addView(loadingBar);
 
-        RecyclerView list = new RecyclerView(context);
-        list.setLayoutManager(new LinearLayoutManager(context));
+        RecyclerView list = new RecyclerView(dialogContext);
+        list.setLayoutManager(new LinearLayoutManager(dialogContext));
         list.setVisibility(View.GONE);
         wrapper.addView(list);
 
-        AlertDialog dialog = dialogUtil.getDialogBuilder()
+        AlertDialog dialog = DialogUtil.showHorizontal(builder
                 .setTitle(context.rss.getString(R.string.open_with) + ": " + fileName + " (" + chosenMime + ")")
                 .setView(wrapper)
-                .setNegativeButton(android.R.string.cancel, null)
-                .create();
+                .setNegativeButton(android.R.string.cancel, null));
         RecyclerView.Adapter<RecyclerView.ViewHolder> adapter = new RecyclerView.Adapter<>() {
             @NonNull
             @Override
             public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-                LinearLayout row = new LinearLayout(context);
+                LinearLayout row = new LinearLayout(dialogContext);
                 row.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                int rowPad = (int) (12 * context.getResources().getDisplayMetrics().density + 0.5f);
+                int rowPad = (int) (12 * dialogContext.getResources().getDisplayMetrics().density + 0.5f);
                 row.setPadding(rowPad, rowPad, rowPad, rowPad);
-                ImageView icon = new ImageView(context);
-                int s = (int) (40 * context.getResources().getDisplayMetrics().density + 0.5f);
+                row.setMinimumHeight((int) (48 * dialogContext.getResources().getDisplayMetrics().density + 0.5f));
+                ImageView icon = new ImageView(dialogContext);
+                int s = (int) (40 * dialogContext.getResources().getDisplayMetrics().density + 0.5f);
                 icon.setLayoutParams(new LinearLayout.LayoutParams(s, s));
-                LinearLayout texts = new LinearLayout(context);
+                LinearLayout texts = new LinearLayout(dialogContext);
                 texts.setOrientation(LinearLayout.VERTICAL);
                 LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 tp.leftMargin = rowPad;
-                TextView name = new TextView(context);
+                TextView name = new TextView(dialogContext);
                 name.setTextSize(15);
-                TextView sub = new TextView(context);
+                AppFont.applyTo(name);
+                TextView sub = new TextView(dialogContext);
                 sub.setTextSize(12);
+                AppFont.applyTo(sub);
                 texts.addView(name);
                 texts.addView(sub);
                 row.addView(icon);
@@ -1156,6 +1292,7 @@ public class FileOpener {
                 boolean isDef = currentDef != null && currentDef.equals(
                         new ComponentName(info.activityInfo.packageName, info.activityInfo.name).flattenToString());
                 sub.setText(isDef ? context.getString(R.string.default_app, label) : info.activityInfo.packageName);
+                row.setContentDescription(label + ". " + sub.getText());
                 row.setOnClickListener(v -> {
                     dialog.dismiss();
                     try {
@@ -1165,25 +1302,21 @@ public class FileOpener {
                     }
                 });
                 row.setOnLongClickListener(v -> {
-                    PopupMenu popup = new PopupMenu(context, row);
                     String flat = new ComponentName(
                             info.activityInfo.packageName, info.activityInfo.name).flattenToString();
-                    if (isDef) {
-                        popup.getMenu().add(context.getString(R.string.clear_default));
-                    } else {
-                        popup.getMenu().add(context.getString(R.string.set_as_default));
-                    }
-                    popup.setOnMenuItemClickListener(item -> {
-                        if (isDef) prefs.edit().remove(defaultAppKey(chosenMime)).apply();
-                        // An external default only takes effect when it is not
-                        // shadowed by the built-in extension override (which
-                        // is checked first on every click), so clear it.
-                        else prefs.edit().putString(defaultAppKey(chosenMime), flat)
-                                .remove(builtinDefaultKey(fileName)).apply();
-                        notifyDataSetChanged();
-                        return true;
-                    });
-                    popup.show();
+                    PopupMenus.show(row,
+                            menu -> menu.add(context.getString(
+                                    isDef ? R.string.clear_default : R.string.set_as_default)),
+                            item -> {
+                                if (isDef) prefs.edit().remove(defaultAppKey(chosenMime)).apply();
+                                // An external default only takes effect when it is not
+                                // shadowed by the built-in extension override (which
+                                // is checked first on every click), so clear it.
+                                else prefs.edit().putString(defaultAppKey(chosenMime), flat)
+                                        .remove(builtinDefaultKey(fileName)).apply();
+                                notifyDataSetChanged();
+                                return true;
+                            });
                     return true;
                 });
             }
@@ -1194,7 +1327,6 @@ public class FileOpener {
             }
         };
         list.setAdapter(adapter);
-        dialogUtil.styleAlertDialog(dialog);
 
         AppExecutors.io().execute(() -> {
             List<ResolveInfo> queried = pm.queryIntentActivities(
@@ -1213,7 +1345,7 @@ public class FileOpener {
                 loadingBar.setVisibility(View.GONE);
                 if (sorted.isEmpty()) {
                     dialog.dismiss();
-                    Extensions.showMessage(context, R.string.no_apps_found);
+                    MpFeedback.show(context, context.getString(R.string.no_apps_found), null);
                     return;
                 }
                 list.setVisibility(View.VISIBLE);
@@ -1226,60 +1358,109 @@ public class FileOpener {
 
     private void showFontPreview(File file, String fileName) {
         withReadableCopy(file, readable -> {
-            try {
+            // Typeface parsing and SFNT table reads touch the whole font file; keep
+            // both off the main thread and only build the dialog on the UI thread.
+            AppExecutors.io().execute(() -> {
                 Typeface tf;
                 try {
                     tf = Typeface.createFromFile(readable);
                 } catch (RuntimeException e) {
-                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    AppExecutors.runOnUiIfAlive(context,
+                            () -> Extensions.showMessage(context, R.string.cannot_open_item));
                     return;
                 }
                 if (tf == null) {
-                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    AppExecutors.runOnUiIfAlive(context,
+                            () -> Extensions.showMessage(context, R.string.cannot_open_item));
                     return;
                 }
-                LinearLayout root = new LinearLayout(context);
-                root.setOrientation(LinearLayout.VERTICAL);
-                int pad = (int) (16 * context.getResources().getDisplayMetrics().density + 0.5f);
-                root.setPadding(pad, pad, pad, pad);
-
-                EditText customInput = new EditText(context);
-                customInput.setHint("Type custom text here...");
-                customInput.setTextSize(16);
-                root.addView(customInput);
-
-                TextView sample = new TextView(context);
-                sample.setText("The quick brown fox jumps over the lazy dog.\nABCDEFGHIJKLMNOPQRSTUVWXYZ\nabcdefghijklmnopqrstuvwxyz\n0123456789 !?@#$%^&*()");
-                sample.setTypeface(tf);
-                sample.setTextSize(20);
-                sample.setPadding(0, pad / 2, 0, pad / 2);
-                root.addView(sample);
-
-                customInput.addTextChangedListener(new TextWatcher() {
-                    @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-                    @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                        sample.setText(s.length() > 0 ? s : "The quick brown fox jumps over the lazy dog.\nABCDEFGHIJKLMNOPQRSTUVWXYZ\nabcdefghijklmnopqrstuvwxyz\n0123456789 !?@#$%^&*()");
-                    }
-                    @Override public void afterTextChanged(Editable s) {}
-                });
-
-                TextView meta = new TextView(context);
-                meta.setText(fileName + " · " + Formatter.formatFileSize(context, readable.length()));
-                meta.setTextSize(13);
-                root.addView(meta);
-
-                ScrollView scroll = new ScrollView(context);
-                scroll.addView(root);
-
-                dialogUtil.styleAlertDialog(dialogUtil.getDialogBuilder()
-                        .setTitle(context.getString(R.string.font_preview) + ": " + fileName)
-                        .setView(scroll)
-                        .setPositiveButton(android.R.string.ok, null)
-                        .create());
-            } catch (Exception e) {
-                new ErrorUtil(context).showError(e);
-            }
+                FontMetricsHelper.SfntInfo sfnt = FontMetricsHelper.readSfntInfo(readable);
+                AppExecutors.runOnUiIfAlive(context,
+                        () -> showFontPreviewDialog(readable, fileName, tf, sfnt));
+            });
         });
+    }
+
+    private void showFontPreviewDialog(File readable, String fileName, Typeface tf,
+                                       FontMetricsHelper.SfntInfo sfnt) {
+        try {
+            MaterialAlertDialogBuilder builder = dialogUtil.getDialogBuilder();
+            Context dialogContext = builder.getContext();
+            int onSurface = ThemeRegistry.onSurfaceColor(dialogContext,
+                    ThemeRegistry.elevatedSurfaceColor(dialogContext));
+            LinearLayout root = new LinearLayout(dialogContext);
+            root.setOrientation(LinearLayout.VERTICAL);
+            int pad = (int) (16 * dialogContext.getResources().getDisplayMetrics().density + 0.5f);
+            root.setPadding(pad, pad, pad, pad);
+
+            TextInputLayout customField = MpFields.outlinedText(dialogContext,
+                    dialogContext.getString(R.string.font_preview_custom_hint), null, true);
+            TextInputEditText customInput =
+                    (TextInputEditText) customField.getEditText();
+            customInput.setMinLines(1);
+            customInput.setTextSize(16);
+            root.addView(customField);
+
+            TextView sample = new TextView(dialogContext);
+            sample.setText(R.string.font_preview_sample);
+            sample.setTypeface(tf);
+            sample.setTextColor(onSurface);
+            sample.setTextSize(20);
+            sample.setPadding(0, pad / 2, 0, pad / 2);
+            root.addView(sample);
+
+            customInput.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                    sample.setText(s.length() > 0 ? s : dialogContext.getString(R.string.font_preview_sample));
+                }
+                @Override public void afterTextChanged(Editable s) {}
+            });
+
+            TextView meta = new TextView(dialogContext);
+            meta.setText(buildFontMetaText(fileName, readable, sfnt, 20f, sample.getPaint().getFontMetrics()));
+            meta.setTextColor(MaterialColors.getColor(dialogContext,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant, onSurface));
+            meta.setTextSize(13);
+            AppFont.applyTo(meta);
+            root.addView(meta);
+
+            // Shared Material slider for preview size: 10sp..46sp, starting at 20sp.
+            root.addView(MpFields.integerSlider(dialogContext, 10, 46, 20, value -> {
+                float sp = value;
+                sample.setTextSize(sp);
+                meta.setText(buildFontMetaText(fileName, readable, sfnt, sp,
+                        sample.getPaint().getFontMetrics()));
+            }));
+
+            ScrollView scroll = new ScrollView(dialogContext);
+            scroll.addView(root);
+
+            dialogUtil.styleAlertDialog(builder
+                    .setTitle(context.getString(R.string.font_preview) + ": " + fileName)
+                    .setView(scroll)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .create());
+        } catch (Exception e) {
+            new ErrorUtil(context).showError(e);
+        }
+    }
+
+    private String buildFontMetaText(String fileName, File readable,
+                                     FontMetricsHelper.SfntInfo sfnt, float sp,
+                                     android.graphics.Paint.FontMetrics fm) {
+        StringBuilder text = new StringBuilder(fileName)
+                .append(" · ")
+                .append(Formatter.formatFileSize(context, readable.length()))
+                .append('\n')
+                .append(context.getString(R.string.font_metrics_paint,
+                        sp, fm.top, fm.ascent, fm.descent, fm.bottom, fm.leading));
+        if (sfnt != null) {
+            text.append('\n').append(context.getString(R.string.font_metrics_sfnt,
+                    sfnt.format, sfnt.tableCount, sfnt.unitsPerEm,
+                    sfnt.hheaAscent, sfnt.hheaDescent, sfnt.hheaLineGap));
+        }
+        return text.toString();
     }
 
     private void showPdfViewer(File file, String fileName) {
@@ -1301,6 +1482,32 @@ public class FileOpener {
             Intent intent = new Intent(context, io.github.abdurazaaqmohammed.ui.viewer.PdfViewerActivity.class)
                     .putExtra(io.github.abdurazaaqmohammed.ui.viewer.PdfViewerActivity.EXTRA_FILE_PATH, readable.getAbsolutePath())
                     .putExtra(io.github.abdurazaaqmohammed.ui.viewer.PdfViewerActivity.EXTRA_FILE_NAME, fileName);
+            context.startActivity(intent);
+        });
+    }
+
+    private void showEpubReader(File file, String fileName) {
+        withReadableCopy(file, readable -> {
+            if (readable == null || readable.length() < 4) {
+                Extensions.showMessage(context, R.string.cannot_open_item);
+                return;
+            }
+            try (FileInputStream fis = new FileInputStream(readable)) {
+                byte[] header = new byte[2];
+                if (fis.read(header) != 2 || header[0] != 'P' || header[1] != 'K') {
+                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    return;
+                }
+            } catch (Exception e) {
+                Extensions.showMessage(context, R.string.cannot_open_item);
+                return;
+            }
+            Intent intent = new Intent(context,
+                    io.github.abdurazaaqmohammed.ui.viewer.EpubReaderActivity.class)
+                    .putExtra(io.github.abdurazaaqmohammed.ui.viewer.EpubReaderActivity.EXTRA_FILE_PATH,
+                            readable.getAbsolutePath())
+                    .putExtra(io.github.abdurazaaqmohammed.ui.viewer.EpubReaderActivity.EXTRA_FILE_NAME,
+                            fileName);
             context.startActivity(intent);
         });
     }
@@ -1327,7 +1534,7 @@ public class FileOpener {
 
     private void openElfFileDefault(File file, String fileName, File originalFile) {
         if (isValidElfFile(file)) {
-            openArm64Disassembler(file, originalFile);
+            openNativeRe(file, originalFile);
         } else {
             openHexEditorWithOriginal(file, originalFile);
         }
@@ -1337,19 +1544,32 @@ public class FileOpener {
     private static final int MAX_ELF_HOOK_OPTIONS = 16;
 
     private void appendBuiltinElfOptions(List<String> labels, List<Runnable> actions,
-                                         File file, String fileName, File originalFile) {
+                                         File file, String fileName, File originalFile,
+                                         File zipFile, String zipEntryPath) {
         labels.add(context.getString(R.string.hex_editor));
-        actions.add(() -> openHexEditorWithOriginal(file, originalFile));
+        actions.add(() -> {
+            if (zipFile != null) openHexEditorRootAware(file, zipFile, zipEntryPath);
+            else openHexEditorWithOriginal(file, originalFile);
+        });
         labels.add(context.getString(R.string.text_editor));
-        actions.add(() -> openTextEditorWithOriginal(file, originalFile));
+        actions.add(() -> {
+            if (zipFile != null) openTextEditor(file, zipFile, zipEntryPath);
+            else openTextEditorWithOriginal(file, originalFile);
+        });
         labels.add(context.getString(R.string.open_with));
-        actions.add(() -> showOpenWithDialog(file, fileName, null, null, originalFile));
+        actions.add(() -> showOpenWithDialog(file, fileName, zipFile, zipEntryPath, originalFile));
     }
 
     private void showElfOptionsDialog(File file, String fileName, File originalFile) {
+        showElfOptionsDialog(file, fileName, originalFile, null, null);
+    }
+
+    private void showElfOptionsDialog(File file, String fileName, File originalFile,
+                                      File zipFile, String zipEntryPath) {
         final List<String> optionsList = new ArrayList<>();
         final List<Runnable> optionActions = new ArrayList<>();
-        appendBuiltinElfOptions(optionsList, optionActions, file, fileName, originalFile);
+        appendBuiltinElfOptions(optionsList, optionActions, file, fileName, originalFile,
+                zipFile, zipEntryPath);
 
         ArrayAdapter<String> listAdapter = new ArrayAdapter<>(
                 context, android.R.layout.simple_list_item_1, optionsList);
@@ -1386,13 +1606,16 @@ public class FileOpener {
                 optionsList.clear();
                 optionActions.clear();
                 if (elf) {
-                    String disasmLabel = machine == 0x28
+                    optionsList.add("Native Reverse Engineering");
+                    optionActions.add(() -> openNativeRe(file, originalFile, zipFile, zipEntryPath));
+                    String altLabel = machine == 0x28
                             ? "ARM32 Disassembler"
                             : (machine == 0xB7 ? "ARM64 Disassembler" : "Native Disassembler");
-                    optionsList.add(disasmLabel);
-                    optionActions.add(() -> openArm64Disassembler(file, originalFile));
+                    optionsList.add(altLabel);
+                    optionActions.add(() -> openArm64Disassembler(file, originalFile, zipFile, zipEntryPath));
                 }
-                appendBuiltinElfOptions(optionsList, optionActions, file, fileName, originalFile);
+                appendBuiltinElfOptions(optionsList, optionActions, file, fileName, originalFile,
+                        zipFile, zipEntryPath);
                 for (ExternalActions.Entry e : freshHooks) {
                     optionsList.add(e.title == null || e.title.isEmpty() ? e.id : e.title);
                     optionActions.add(() -> runElfHookAction(e, file));
@@ -1506,15 +1729,54 @@ public class FileOpener {
         }
     }
 
-    private void openArm64Disassembler(File file, File originalFile) {
+    /** True for JVM class-file names, including entries inside a jar. */
+    private static boolean isClassFileName(String fileName) {
+        return fileName != null
+                && fileName.toLowerCase(Locale.ROOT).endsWith(".class");
+    }
+
+    /**
+     * Opens the read-only Jasm class summary. The parser validates the magic,
+     * so a mislabeled file shows a parse error instead of garbage.
+     */
+    private void openClassViewer(File file, String fileName) {
+        if (file == null) {
+            Extensions.showMessage(context, R.string.cannot_open_item);
+            return;
+        }
+        withReadableCopy(file, readable -> {
+            context.startActivity(io.github.abdurazaaqmohammed.ui.viewer.ClassFileViewerActivity
+                    .intent(context, readable, fileName));
+            notifyFileOpened(readable);
+        });
+    }
+
+    private void openNativeRe(File file, File originalFile) {
+        openNativeRe(file, originalFile, null, null);
+    }
+
+    private void openNativeRe(File file, File originalFile, File archive, String entry) {
         File orig = originalFile != null ? originalFile : file;
-        File stagedArchive = DexTools.archiveForStagedFile(orig.getPath());
+        File stagedArchive = archive != null ? archive : DexTools.archiveForStagedFile(orig.getPath());
+        Intent intent = NativeReActivity.intent(context, file, orig, stagedArchive, entry);
+        context.startActivityForResult(intent, 757);
+        notifyFileOpened(file);
+    }
+
+    private void openArm64Disassembler(File file, File originalFile) {
+        openArm64Disassembler(file, originalFile, null, null);
+    }
+
+    private void openArm64Disassembler(File file, File originalFile, File archive, String entry) {
+        File orig = originalFile != null ? originalFile : file;
+        File stagedArchive = archive != null ? archive : DexTools.archiveForStagedFile(orig.getPath());
         Intent intent = new Intent(context, Arm64DisassemblerActivity.class)
                 .putExtra(Arm64DisassemblerActivity.EXTRA_SO_PATH, file.getAbsolutePath())
                 .putExtra(Arm64DisassemblerActivity.EXTRA_ORIGINAL_PATH, orig.getAbsolutePath());
         if (stagedArchive != null) {
             intent.putExtra("zipFilePath", stagedArchive.getAbsolutePath());
         }
+        if (entry != null) intent.putExtra("zipEntryPath", entry);
         if (context instanceof MainActivity) {
             ((MainActivity) context).startActivityForResult(intent, 757);
         } else {
@@ -1746,35 +2008,41 @@ public class FileOpener {
                     || PrivilegeManager.Root.isRootAvailable(context);
         } catch (Exception ignored) {
         }
-        LinearLayout root = new LinearLayout(context);
+        MaterialAlertDialogBuilder builder = dialogUtil.getDialogBuilder();
+        Context dialogContext = builder.getContext();
+        LinearLayout root = new LinearLayout(dialogContext);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (16 * context.getResources().getDisplayMetrics().density + 0.5f);
+        int pad = (int) (16 * dialogContext.getResources().getDisplayMetrics().density + 0.5f);
         root.setPadding(pad, pad, pad, pad);
 
-        TextView warning = new TextView(context);
+        TextView warning = new TextView(dialogContext);
         warning.setText(context.getString(R.string.sh_warning));
+        warning.setTextColor(ThemeRegistry.onSurfaceColor(dialogContext,
+                ThemeRegistry.elevatedSurfaceColor(dialogContext)));
+        AppFont.applyTo(warning);
         root.addView(warning);
 
-        CheckBox rootBox = null;
+        MaterialCheckBox rootBox = null;
         if (rootAvailable) {
-            rootBox = new CheckBox(context);
-            rootBox.setText(R.string.sh_run_as_root);
+            rootBox = MpFields.checkBox(dialogContext,
+                    context.getString(R.string.sh_run_as_root), false, null);
             try {
                 rootBox.setChecked(RootManager.getInstance(context).isRootMode());
             } catch (Exception ignored) {}
             root.addView(rootBox);
         }
-        final CheckBox runAsRootBox = rootBox;
+        final MaterialCheckBox runAsRootBox = rootBox;
 
-        dialogUtil.styleAlertDialog(dialogUtil.getDialogBuilder()
+        dialogUtil.styleAlertDialog(builder
                 .setTitle(context.getString(R.string.sh_select_action) + ": " + fileName)
                 .setView(root)
                 .setNegativeButton(R.string.edit, (dialog, which) ->
                         openTextEditorWithOriginal(readable, original))
                 .setPositiveButton(R.string.command_shell, (dialog, which) -> {
+                    boolean runAsRoot = runAsRootBox != null && runAsRootBox.isChecked();
                     Intent intent = new Intent(context, CommandShellActivity.class);
                     intent.putExtra("script_path", readable.getAbsolutePath());
-                    intent.putExtra("run_as_root", runAsRootBox != null && runAsRootBox.isChecked());
+                    intent.putExtra("run_as_root", runAsRoot);
                     context.startActivity(intent);
                 })
                 .setPositiveButton(R.string.sh_execute, (dialog, which) -> executeShellScript(
@@ -1914,6 +2182,13 @@ public class FileOpener {
         }
     }
 
+    private static boolean isOfficeDocumentExt(String ext) {
+        return ".doc".equals(ext) || ".docx".equals(ext) || ".odt".equals(ext)
+                || ".xls".equals(ext) || ".xlsx".equals(ext) || ".ods".equals(ext)
+                || ".ppt".equals(ext) || ".pptx".equals(ext) || ".odp".equals(ext)
+                || ".pages".equals(ext) || ".numbers".equals(ext) || ".key".equals(ext);
+    }
+
     /** Ordinary dispatch after explicit defaults and backup routing have been resolved. */
     private void dispatchFileClick(File file, String fileName) {
         String ext = '.' + FilenameUtils.getExtension(fileName).toLowerCase();
@@ -1928,6 +2203,8 @@ public class FileOpener {
             openTextEditorRootAware(file);
         } else if (FileUtils.isElf(fileName) || FileUtils.isElfFile(file)) {
             withReadableCopy(file, readable -> openElfFileDefault(readable, fileName, file));
+        } else if (isClassFileName(fileName)) {
+            openClassViewer(file, fileName);
         } else if (isKernelFile(file, fileName)) {
             withReadableCopy(file, readable -> showKernelOptionsDialog(readable, fileName, file));
         } else if (fileName.endsWith(".img") || fileName.endsWith(".iso") || file.getAbsolutePath().startsWith("/dev/block/")) {
@@ -1987,8 +2264,15 @@ public class FileOpener {
                 notifyFileOpened(readable);
             });
         } else {
-            if (fileName.endsWith(".arsc")) {
-                withReadableCopy(file, readable -> showArscOpenWith(readable, null, "resources.arsc"));
+            if (ext.equals(".epub")) {
+                withReadableCopy(file, readable -> showEpubReader(readable, fileName));
+            } else if (isOfficeDocumentExt(ext)) {
+                // OOXML and ODF files are zip containers, but a document is
+                // expected to open in a reader or the user's office app, not
+                // the archive browser listing word/document.xml.
+                openWithDefaultOrDialog(file, fileName);
+            } else if (fileName.endsWith(".arsc")) {
+                withReadableCopy(file, readable -> showArscOpenWith(readable, null, "resources.arsc", file.getAbsolutePath()));
             } else if (ArchiveUtil.isSupportedArchive(fileName)) {
                 // Extension says archive: honor the user's default app first,
                 // then the bytes-check, then the archive viewer.
@@ -2011,6 +2295,7 @@ public class FileOpener {
             } else if (fileName.equals("libapp.so") || fileName.equals("libflutter.so")) {
                 withReadableCopy(file, readable -> FlutterToolsDialog.showForLibrary(context, readable, fileName));
             } else if (ext.equals(".db") || ext.equals(".sqlite") || ext.equals(".sqlite3") || ext.equals(".db3")
+                    || fileName.endsWith(".realm")
                     || isDatabaseFile(file, fileName)) {
                 openSqliteViewer(file);
             } else if (isCompareDiffContent(file)) {
@@ -2785,16 +3070,50 @@ public class FileOpener {
     }
 
     private Intent rootAwareEditorIntent(File readable, File original) {
+        return rootAwareEditorIntent(readable, original, true);
+    }
+
+    private Intent rootAwareEditorIntent(File readable, File original, boolean announce) {
         Intent i = new Intent(context, TextEditorActivity.class);
         if (readable != null && original != null
                 && !readable.getAbsolutePath().equals(original.getAbsolutePath())) {
             i.putExtra("rootOriginalPath", original.getAbsolutePath());
             // The editor saves through PrivilegeManager.Staging.writeBack, which streams a
             // provider path back into its document; say so instead of "root".
-            Extensions.showMessage(context, stagedOpenedMessage(original));
+            if (announce) Extensions.showMessage(context, stagedOpenedMessage(original));
         }
         return i;
     }
+
+    /**
+     * Opens several files as tabs in the built-in text editor (singleTop
+     * routes each launch into the already-open editor). The first file is
+     * relaunched last so it ends up selected; the editor dedups by path /
+     * rootOriginalPath, so the relaunch never creates a duplicate tab.
+     */
+    public void openTextEditors(List<File> files) {
+        if (files == null || files.isEmpty()) return;
+        int count = Math.min(files.size(), MAX_TEXT_EDITORS_AT_ONCE);
+        for (int i = 0; i < count; i++) {
+            File f = files.get(i);
+            if (f == null) continue;
+            withReadableCopy(f, readable -> {
+                context.startActivity(rootAwareEditorIntent(readable, f, false)
+                        .putExtra("path", readable.getAbsolutePath()));
+                notifyFileOpened(readable);
+            });
+        }
+        if (count > 1 && files.get(0) != null) {
+            File first = files.get(0);
+            withReadableCopy(first, readable -> {
+                context.startActivity(rootAwareEditorIntent(readable, first, false)
+                        .putExtra("path", readable.getAbsolutePath()));
+                notifyFileOpened(readable);
+            });
+        }
+    }
+
+    private static final int MAX_TEXT_EDITORS_AT_ONCE = 50;
 
     private void openTextEditorRootAware(File file) {
         withReadableCopy(file, readable -> {
@@ -2813,6 +3132,21 @@ public class FileOpener {
         context.startActivity(rootAwareEditorIntent(readable, orig)
                 .putExtra("path", readable.getAbsolutePath()));
         notifyFileOpened(readable);
+    }
+
+    private void openPagedTextEditor(File readable, File original) {
+        if (readable == null || !readable.isFile()) {
+            Extensions.showMessage(context, R.string.cannot_open_item);
+            return;
+        }
+        File orig = original != null ? original : readable;
+        Intent intent = new Intent(context, PagedTextEditorActivity.class)
+                .putExtra("path", readable.getAbsolutePath());
+        if (!readable.getAbsolutePath().equals(orig.getAbsolutePath())) {
+            intent.putExtra("rootOriginalPath", orig.getAbsolutePath());
+            Extensions.showMessage(context, stagedOpenedMessage(orig));
+        }
+        context.startActivity(intent);
     }
 
     private void openHexEditorWithOriginal(File readable, File original) {
@@ -2874,7 +3208,8 @@ public class FileOpener {
                 i.putExtra("rootOriginalPath", file.getAbsolutePath());
                 Extensions.showMessage(context, stagedOpenedMessage(file));
             }
-            context.startActivity(i);
+            if (zipFile != null || zipEntryPath != null) context.startActivityForResult(i, 757);
+            else context.startActivity(i);
             notifyFileOpened(readable);
         });
     }
@@ -3018,7 +3353,7 @@ public class FileOpener {
                 }).create());
     }
 
-    private void showArscOpenWith(File arscFile, File apkFile, String entryPath) {
+    private void showArscOpenWith(File arscFile, File apkFile, String entryPath, String sourceFilePath) {
         String[] options = {context.rss.getString(R.string.arsc_editor_plus), context.rss.getString(R.string.arsc_editor), context.rss.getString(R.string.translation_mode), context.rss.getString(R.string.resource_querier)};
         String[] modes = {
                 ArscEditorPlusActivity.MODE_PLUS,
@@ -3034,6 +3369,9 @@ public class FileOpener {
                                 .putExtra("path", arscFile.getAbsolutePath())
                                 .putExtra("apkPath", apkFile == null ? null : apkFile.getAbsolutePath())
                                 .putExtra("zipEntryPath", entryPath);
+                        if (apkFile == null && sourceFilePath != null) {
+                            arscIntent.putExtra("sourceFilePath", sourceFilePath);
+                        }
                         if (apkFile != null) context.startActivityForResult(arscIntent, 757);
                         else context.startActivity(arscIntent);
                         return;
@@ -3046,9 +3384,13 @@ public class FileOpener {
                             .putExtra("apkPath", apkFile == null ? null : apkFile.getAbsolutePath())
                             .putExtra("zipEntryPath", entryPath)
                             .putExtra("arscMode", modes[which]);
-                    // Inside an archive the editor only edits the extracted copy and
-                    // returns it via setResult(757); MainActivity then shows the
-                    // "APK/ZIP updated" prompt and injects the file itself.
+                    // Outside an archive the editor edits a staged copy and writes
+                    // it back over sourceFilePath when the user exits after saving.
+                    if (apkFile == null && sourceFilePath != null) {
+                        arscIntent.putExtra("sourceFilePath", sourceFilePath);
+                        context.startActivity(arscIntent);
+                        return;
+                    }
                     if (apkFile != null) context.startActivityForResult(arscIntent, 757);
                     else context.startActivity(arscIntent);
                 }).create());

@@ -4,19 +4,18 @@ package io.github.abdurazaaqmohammed.feature.files;
 import io.github.abdurazaaqmohammed.data.prefs.FolderPins;
 import io.github.abdurazaaqmohammed.ui.common.util.Haptics;
 
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
-import android.widget.ImageView;
+import android.widget.ImageButton;
 import android.widget.ListView;
 import android.widget.SeekBar;
-import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
@@ -31,6 +30,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.tabs.TabLayout;
 import com.google.android.material.tabs.TabLayoutMediator;
 import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.MPManager.R;
@@ -38,7 +38,9 @@ import io.github.abdurazaaqmohammed.ui.main.BookmarksAdapter;
 import io.github.abdurazaaqmohammed.ui.main.FileIconSpec;
 import io.github.abdurazaaqmohammed.ui.common.util.ViewPagers;
 import io.github.abdurazaaqmohammed.data.prefs.BookmarkStore;
-import io.github.abdurazaaqmohammed.ui.UiFields;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.util.io.SafFile;
 import io.github.abdurazaaqmohammed.util.io.SafFs;
 import io.github.codehasan.colorpicker.extensions.Extensions;
@@ -64,7 +66,6 @@ public class BookmarksController {
 
     private ArrayList<File> bookmarks;
     private final List<String> bookmarkGroups = new ArrayList<>();
-    private View.OnTouchListener bookmarksSwipeDownCloseListener;
     private final Map<String, String> bookmarkLabels = new HashMap<>();
     private BookmarkListController mainBookmarkController;
     private final Map<String, BookmarkListController> groupControllers = new LinkedHashMap<>();
@@ -75,8 +76,12 @@ public class BookmarksController {
     private TabLayout bookmarksTabs;
     private ViewPager2 bookmarksPager;
     private TabLayoutMediator bookmarksMediator;
-    private ListView bookmarksList;
+    private RecyclerView bookmarksList;
+    private final List<View> pagerPages = new ArrayList<>();
     private ListView historyList;
+    private boolean organizeMode;
+    private BookmarkListController activeOrganizeController;
+    private boolean drawerVisible;
     /** True once group/label metadata is loaded (views not required). */
     private boolean metaLoaded;
 
@@ -87,13 +92,14 @@ public class BookmarksController {
 
     public class BookmarkListController implements BookmarksAdapter.Callbacks {
         final String key; // "bookmarks" or a group name
-        final ListView listView;
+        final RecyclerView recyclerView;
         final ArrayList<File> items;
         final BookmarksAdapter adapter;
+        ItemTouchHelper touchHelper;
 
-        BookmarkListController(String key, ListView listView, ArrayList<File> items) {
+        BookmarkListController(String key, RecyclerView recyclerView, ArrayList<File> items) {
             this.key = key;
-            this.listView = listView;
+            this.recyclerView = recyclerView;
             this.items = items;
             this.adapter = new BookmarksAdapter(activity, items, this);
         }
@@ -116,6 +122,111 @@ public class BookmarksController {
         public boolean isBatchSelected(int position) {
             return batchSelected.contains(position);
         }
+
+        @Override
+        public boolean isOrganizeMode() {
+            return organizeMode && activeOrganizeController == this;
+        }
+
+        @Override
+        public void onBookmarkClicked(int position) {
+            if (position < 0 || position >= items.size()) return;
+            if (handleBookmarkListClick(this, position)) return;
+            File bookmarked = items.get(position);
+            activity.loadFolderInPane(bookmarked.isFile() ? bookmarked.getParentFile() : bookmarked, activity.lastPaneSelected == 1);
+            activity.closeBookmarksDrawer();
+        }
+
+        @Override
+        public void onBookmarkLongClicked(int position, View anchor) {
+            showBookmarkItemMenu(this, position, anchor);
+        }
+
+        @Override
+        public void onEditClicked(int position) {
+            if (position < 0 || position >= items.size()) return;
+            showEditBookmarkDialog(this, position);
+        }
+
+        @Override
+        public void onDeleteClicked(int position) {
+            if (position < 0 || position >= items.size()) return;
+            confirmDeleteBookmark(this, position);
+        }
+
+        @Override
+        public void onDragHandleTouched(RecyclerView.ViewHolder holder) {
+            if (isOrganizeMode() && touchHelper != null && holder != null) {
+                touchHelper.startDrag(holder);
+            }
+        }
+    }
+
+    private RecyclerView createBookmarkRecyclerView() {
+        RecyclerView rv = new RecyclerView(activity);
+        rv.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        rv.setLayoutManager(new LinearLayoutManager(activity));
+        rv.setNestedScrollingEnabled(true);
+        return rv;
+    }
+
+    private void attachBookmarkTouchHelper(BookmarkListController controller) {
+        final float density = activity.getResources().getDisplayMetrics().density;
+        ItemTouchHelper helper = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(
+                ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
+            @Override
+            public int getMovementFlags(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder) {
+                if (!controller.isOrganizeMode()) return 0;
+                return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0);
+            }
+
+            @Override
+            public boolean onMove(@NonNull RecyclerView rv,
+                                  @NonNull RecyclerView.ViewHolder viewHolder,
+                                  @NonNull RecyclerView.ViewHolder target) {
+                if (!controller.isOrganizeMode()) return false;
+                return controller.adapter.dragMove(
+                        viewHolder.getBindingAdapterPosition(),
+                        target.getBindingAdapterPosition());
+            }
+
+            @Override
+            public void onSwiped(@NonNull RecyclerView.ViewHolder viewHolder, int direction) {
+            }
+
+            @Override
+            public boolean isLongPressDragEnabled() {
+                return controller.isOrganizeMode();
+            }
+
+            @Override
+            public int interpolateOutOfBoundsScroll(@NonNull RecyclerView recyclerView, int viewSize, int viewSizeOutOfBounds, int totalSize, long msSinceStartScroll) {
+                return io.github.abdurazaaqmohammed.ui.common.util.ProgressiveEdgeScroller
+                        .interpolateOutOfBoundsScroll(viewSize, viewSizeOutOfBounds, totalSize, msSinceStartScroll);
+            }
+
+            @Override
+            public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
+                super.onSelectedChanged(viewHolder, actionState);
+                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
+                    Haptics.perform(viewHolder.itemView, Haptics.Event.LONG_PRESS);
+                    viewHolder.itemView.setElevation(8f * density);
+                }
+            }
+
+            @Override
+            public void clearView(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder viewHolder) {
+                super.clearView(rv, viewHolder);
+                viewHolder.itemView.setElevation(0f);
+                persistBookmarkOrder(controller);
+                if ("bookmarks".equals(controller.key)) {
+                    BookmarksController.this.bookmarks = controller.items;
+                }
+                activity.refreshSidebarAsync(activity.getSidebarSectionOrder());
+            }
+        });
+        helper.attachToRecyclerView(controller.recyclerView);
+        controller.touchHelper = helper;
     }
 
     /**
@@ -124,27 +235,25 @@ public class BookmarksController {
      */
     public void setup(ListView historyList) {
         this.historyList = historyList;
-        ListView list = this.bookmarksList = new ListView(activity);
-        list.setDivider(null);
-        list.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        list.setOnTouchListener(getSwipeDownCloseListener());
+        RecyclerView list = this.bookmarksList = createBookmarkRecyclerView();
         mainBookmarkController = new BookmarkListController("bookmarks", list, getBookmarks());
         bookmarksAdapter = mainBookmarkController.adapter;
         list.setAdapter(bookmarksAdapter);
-        list.setOnItemClickListener((parent, view, position, id) -> {
-            if (handleBookmarkListClick(mainBookmarkController, position)) return;
-            File bookmarked = mainBookmarkController.items.get(position);
-            activity.loadFolderInPane(bookmarked.isFile() ? bookmarked.getParentFile() : bookmarked, activity.lastPaneSelected == 1);
-            activity.closeBookmarksDrawer();
-        });
-        list.setOnItemLongClickListener((parent, view, position, id) -> {
-            showBookmarkItemMenu(mainBookmarkController, position, view);
-            return true;
-        });
+        attachBookmarkTouchHelper(mainBookmarkController);
 
         ensureBookmarkMeta();
         bookmarksTabs = activity.findViewById(R.id.bookmarksTabs);
         bookmarksPager = activity.findViewById(R.id.bookmarksPager);
+        View pagerInternal = bookmarksPager.getChildAt(0);
+        if (pagerInternal != null) {
+            pagerInternal.setNestedScrollingEnabled(false);
+        }
+        bookmarksPager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+            @Override
+            public void onPageSelected(int position) {
+                updateActivePageNestedScrolling(position);
+            }
+        });
         rebuildBookmarksPager();
         bookmarksTabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override
@@ -152,6 +261,8 @@ public class BookmarksController {
                 PreferenceManager.getDefaultSharedPreferences(activity)
                         .edit().putInt("bookmarks_last_tab", tab.getPosition()).apply();
                 if (batchController != null) exitBookmarkBatchMode();
+                exitOrganizeModeIfActive();
+                updateReorderButtonForTab(tab.getPosition());
             }
 
             @Override
@@ -163,7 +274,7 @@ public class BookmarksController {
             }
         });
 
-        activity.findViewById(R.id.bookmarksReorderButton).setOnClickListener(v -> showCurrentTabReorderDialog());
+        activity.findViewById(R.id.bookmarksReorderButton).setOnClickListener(v -> toggleOrganizeMode());
         activity.findViewById(R.id.bookmarksMenuButton).setOnClickListener(this::showBookmarksBarMenu);
         activity.findViewById(R.id.bookmarksCloseButton).setOnClickListener(v -> activity.closeBookmarksDrawer());
         activity.findViewById(R.id.batchCopy).setOnClickListener(v -> batchCopyOrMove(true));
@@ -171,35 +282,17 @@ public class BookmarksController {
         activity.findViewById(R.id.batchDelete).setOnClickListener(v -> batchDeleteSelected());
         activity.findViewById(R.id.batchCancel).setOnClickListener(v -> exitBookmarkBatchMode());
         applyBookmarksBarHeight(PreferenceManager.getDefaultSharedPreferences(activity).getInt("bookmarks_bar_pct", 35));
+        updateReorderButtonForTab(bookmarksTabs != null ? bookmarksTabs.getSelectedTabPosition() : 0);
     }
 
-    public View.OnTouchListener getSwipeDownCloseListener() {
-        if (bookmarksSwipeDownCloseListener != null) return bookmarksSwipeDownCloseListener;
-        bookmarksSwipeDownCloseListener = (v, event) -> {
-            if (!(v instanceof ListView listView)) return false;
-            switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    v.setTag(listView.getFirstVisiblePosition() == 0
-                            && (listView.getChildCount() == 0 || listView.getChildAt(0).getTop() >= 0)
-                            ? event.getRawY() : null);
-                    break;
-                case MotionEvent.ACTION_MOVE: {
-                    Object start = v.getTag();
-                    if (start instanceof Float && event.getRawY() - (Float) start
-                            > 80 * activity.getResources().getDisplayMetrics().density) {
-                        v.setTag(null);
-                        activity.closeBookmarksDrawer();
-                    }
-                    break;
-                }
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    v.setTag(null);
-                    break;
-            }
-            return false;
-        };
-        return bookmarksSwipeDownCloseListener;
+    public void setDrawerVisible(boolean visible) {
+        drawerVisible = visible;
+        if (mainBookmarkController != null) {
+            mainBookmarkController.adapter.setMarqueeActive(visible, mainBookmarkController.recyclerView);
+        }
+        for (BookmarkListController ctrl : groupControllers.values()) {
+            ctrl.adapter.setMarqueeActive(visible, ctrl.recyclerView);
+        }
     }
 
     public ArrayList<File> getBookmarks() {
@@ -255,12 +348,13 @@ public class BookmarksController {
         targets.add(activity.rss.getString(R.string.bookmarks));
         targets.addAll(bookmarkGroups);
         int[] selected = {0};
-        new MaterialAlertDialogBuilder(activity)
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        builder
                 .setTitle(activity.rss.getString(R.string.bookmarks))
                 .setSingleChoiceItems(targets.toArray(new String[0]), 0, (d, w) -> selected[0] = w)
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(android.R.string.ok, (d, w) -> addBookmarkToTab(selected[0], file))
-                .show();
+                .setPositiveButton(android.R.string.ok, (d, w) -> addBookmarkToTab(selected[0], file));
+        DialogUtil.showHorizontal(builder);
     }
 
     private void refreshGroupList(String group) {
@@ -274,15 +368,16 @@ public class BookmarksController {
     }
 
     private void rebuildBookmarksPager() {
+        exitOrganizeModeIfActive();
         groupControllers.clear();
-        List<ListView> pages = new ArrayList<>();
+        pagerPages.clear();
         List<String> titles = new ArrayList<>();
-        pages.add(bookmarksList);
+        pagerPages.add(bookmarksList);
         titles.add(activity.rss.getString(R.string.bookmarks));
-        pages.add(historyList);
+        pagerPages.add(historyList);
         titles.add(activity.rss.getString(R.string.history));
         for (String group : bookmarkGroups) {
-            pages.add(createGroupListView(group));
+            pagerPages.add(createGroupListView(group));
             titles.add(group);
         }
 
@@ -290,7 +385,11 @@ public class BookmarksController {
             @NonNull
             @Override
             public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-                return new RecyclerView.ViewHolder(pages.get(viewType)) {
+                View page = pagerPages.get(viewType);
+                if (page.getParent() instanceof ViewGroup oldParent) {
+                    oldParent.removeView(page);
+                }
+                return new RecyclerView.ViewHolder(page) {
                 };
             }
 
@@ -300,7 +399,7 @@ public class BookmarksController {
 
             @Override
             public int getItemCount() {
-                return pages.size();
+                return pagerPages.size();
             }
 
             @Override
@@ -308,7 +407,7 @@ public class BookmarksController {
                 return position;
             }
         });
-        bookmarksPager.setOffscreenPageLimit(pages.size());
+        bookmarksPager.setOffscreenPageLimit(pagerPages.size());
         ViewPagers.reduceDragSensitivity(bookmarksPager);
 
         bookmarksTabs.removeAllTabs();
@@ -319,27 +418,39 @@ public class BookmarksController {
 
         int lastTab = PreferenceManager.getDefaultSharedPreferences(activity).getInt("bookmarks_last_tab", 0);
         if (bookmarksTabs.getTabAt(lastTab) != null) bookmarksTabs.getTabAt(lastTab).select();
+        int selectedTab = bookmarksTabs != null ? bookmarksTabs.getSelectedTabPosition() : 0;
+        updateReorderButtonForTab(selectedTab);
+        updateActivePageNestedScrolling(selectedTab);
+        bookmarksPager.post(() -> updateActivePageNestedScrolling(bookmarksPager.getCurrentItem()));
     }
 
-    private ListView createGroupListView(String group) {
-        ListView listView = new ListView(activity);
-        listView.setDivider(null);
-        listView.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        listView.setOnTouchListener(getSwipeDownCloseListener());
-        BookmarkListController controller = new BookmarkListController(group, listView, store.loadGroup(group));
+    public void refreshActivePageNestedScrolling() {
+        if (bookmarksPager != null) {
+            updateActivePageNestedScrolling(bookmarksPager.getCurrentItem());
+        }
+    }
+
+    private void updateActivePageNestedScrolling(int activePosition) {
+        for (int i = 0; i < pagerPages.size(); i++) {
+            View page = pagerPages.get(i);
+            if (page != null) {
+                page.setNestedScrollingEnabled(i == activePosition);
+            }
+        }
+        View drawer = activity.findViewById(R.id.bookmarks_drawer);
+        if (drawer != null) {
+            drawer.requestLayout();
+        }
+    }
+
+    private RecyclerView createGroupListView(String group) {
+        RecyclerView rv = createBookmarkRecyclerView();
+        BookmarkListController controller = new BookmarkListController(group, rv, store.loadGroup(group));
+        controller.adapter.setMarqueeActive(drawerVisible, rv);
         groupControllers.put(group, controller);
-        listView.setAdapter(controller.adapter);
-        listView.setOnItemClickListener((parent, view, position, id) -> {
-            if (handleBookmarkListClick(controller, position)) return;
-            File bookmarked = controller.items.get(position);
-            activity.loadFolderInPane(bookmarked.isFile() ? bookmarked.getParentFile() : bookmarked, activity.lastPaneSelected == 1);
-            activity.closeBookmarksDrawer();
-        });
-        listView.setOnItemLongClickListener((parent, view, position, id) -> {
-            showBookmarkItemMenu(controller, position, view);
-            return true;
-        });
-        return listView;
+        rv.setAdapter(controller.adapter);
+        attachBookmarkTouchHelper(controller);
+        return rv;
     }
 
     private void showBookmarksBarMenu(View anchor) {
@@ -359,11 +470,14 @@ public class BookmarksController {
     }
 
     private void showAddGroupDialog() {
-        EditText input = new EditText(activity);
-        input.setHint(activity.rss.getString(R.string.group_name));
-        new MaterialAlertDialogBuilder(activity)
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        Context dialogContext = builder.getContext();
+        TextInputLayout inputField = MpFields.outlinedText(
+                dialogContext, activity.rss.getString(R.string.group_name), null, false);
+        EditText input = inputField.getEditText();
+        builder
             .setTitle(activity.rss.getString(R.string.add_group))
-            .setView(UiFields.wrap(activity, input, null, 16))
+            .setView(inputField)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                 CharSequence nameCs = input.getText();
@@ -385,13 +499,16 @@ public class BookmarksController {
                     int tab = bookmarkGroups.size() + 1;
                     if (bookmarksTabs.getTabAt(tab) != null) bookmarksTabs.getTabAt(tab).select();
                 });
-            }).show();
+            });
+        DialogUtil.showHorizontal(builder);
     }
 
     private void showAdjustHeightDialog() {
         SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(activity);
         int currentPct = settings.getInt("bookmarks_bar_pct", 35);
-        View view = LayoutInflater.from(activity).inflate(R.layout.dialog_adjust_height, null);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        Context dialogContext = builder.getContext();
+        View view = BaseDialog.inflate(dialogContext, R.layout.dialog_adjust_height);
         TextInputEditText input = view.findViewById(R.id.heightInput);
         SeekBar seekBar = view.findViewById(R.id.heightSeekBar);
         input.setText(String.valueOf(currentPct));
@@ -437,7 +554,7 @@ public class BookmarksController {
             }
         });
 
-        AlertDialog heightDialog = new MaterialAlertDialogBuilder(activity)
+        builder
                 .setTitle(activity.getString(R.string.adjust_height))
                 .setView(view)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -448,15 +565,15 @@ public class BookmarksController {
                         applyBookmarksBarHeight(pct);
                     } catch (NumberFormatException ignored) {
                     }
-                }).create();
+                });
         // Cancel restores the saved height after any live preview
-        heightDialog.setOnDismissListener(d -> applyBookmarksBarHeight(settings.getInt("bookmarks_bar_pct", 35)));
-        heightDialog.show();
+        builder.setOnDismissListener(d -> applyBookmarksBarHeight(settings.getInt("bookmarks_bar_pct", 35)));
+        DialogUtil.showHorizontal(builder);
     }
 
     private boolean handleBookmarkListClick(BookmarkListController controller, int position) {
         if (batchController == controller) {
-            Haptics.perform(controller.listView, Haptics.Event.SELECTION);
+            Haptics.perform(controller.recyclerView, Haptics.Event.SELECTION);
             if (batchSelected.contains(position)) batchSelected.remove(position);
             else batchSelected.add(position);
             controller.adapter.notifyDataSetChanged();
@@ -466,7 +583,7 @@ public class BookmarksController {
     }
 
     private void showBookmarkItemMenu(BookmarkListController controller, int position) {
-        showBookmarkItemMenu(controller, position, controller.listView);
+        showBookmarkItemMenu(controller, position, controller.recyclerView);
     }
 
     public void showBookmarkMenu(String key, int index, View anchor) {
@@ -516,19 +633,20 @@ public class BookmarksController {
         controller.items.add(0, controller.items.remove(position));
         persistBookmarkOrder(controller);
         controller.adapter.notifyDataSetChanged();
-        controller.listView.setSelection(0);
+        controller.recyclerView.scrollToPosition(0);
         activity.refreshSidebarAsync(activity.getSidebarSectionOrder());
     }
 
     private void showEditBookmarkDialog(BookmarkListController controller, int position) {
         File file = SafFs.wrap(controller.items.get(position));
         String initialDisplayPath = SafFile.displayPathOf(file);
-        View view = LayoutInflater.from(activity).inflate(R.layout.dialog_edit_bookmark, null);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        View view = BaseDialog.inflate(builder.getContext(), R.layout.dialog_edit_bookmark);
         TextInputEditText nameInput = view.findViewById(R.id.bookmarkNameInput);
         TextInputEditText pathInput = view.findViewById(R.id.bookmarkPathInput);
         nameInput.setText(controller.labelOf(file));
         pathInput.setText(initialDisplayPath);
-        new MaterialAlertDialogBuilder(activity)
+        builder
                 .setTitle(activity.rss.getString(R.string.edit_bookmark))
                 .setView(view)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -551,7 +669,8 @@ public class BookmarksController {
                     persistBookmarkOrder(controller);
                     controller.adapter.notifyDataSetChanged();
                     activity.refreshSidebarAsync(activity.getSidebarSectionOrder());
-                }).show();
+                });
+        DialogUtil.showHorizontal(builder);
     }
 
     private void showMoveBookmarkDialog(BookmarkListController controller, int position) {
@@ -562,7 +681,8 @@ public class BookmarksController {
         }
         List<Integer> indices = bookmarkTargetIndices(controller);
         int[] selected = {0};
-        new MaterialAlertDialogBuilder(activity)
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        builder
                 .setTitle(activity.rss.getString(R.string.move))
                 .setSingleChoiceItems(targets.toArray(new String[0]), 0, (d, w) -> selected[0] = w)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -571,7 +691,8 @@ public class BookmarksController {
                     addBookmarkToTab(indices.get(selected[0]), file);
                     persistBookmarkOrder(controller);
                     controller.adapter.notifyDataSetChanged();
-                }).show();
+                });
+        DialogUtil.showHorizontal(builder);
     }
 
     private List<String> bookmarkTargetTabs(BookmarkListController source) {
@@ -591,18 +712,23 @@ public class BookmarksController {
     }
 
     private void confirmDeleteBookmark(BookmarkListController controller, int position) {
-        new MaterialAlertDialogBuilder(activity)
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        builder
                 .setMessage(activity.rss.getString(R.string.confirm_delete_bookmark, controller.items.get(position)))
                 .setTitle(R.string.warning)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(activity.rss.getString(R.string.delete), (dialog, which) -> {
                     File removed = controller.items.remove(position);
-                     bookmarkLabels.remove(removed.getPath());
-                     store.saveLabels(bookmarkLabels);
-                     persistBookmarkOrder(controller);
-                     controller.adapter.notifyDataSetChanged();
-                     activity.refreshSidebarAsync(activity.getSidebarSectionOrder());
-                 }).show();
+                    bookmarkLabels.remove(removed.getPath());
+                    store.saveLabels(bookmarkLabels);
+                    persistBookmarkOrder(controller);
+                    controller.adapter.notifyDataSetChanged();
+                    if (controller.items.isEmpty() && controller.isOrganizeMode()) {
+                        exitOrganizeModeIfActive();
+                    }
+                    activity.refreshSidebarAsync(activity.getSidebarSectionOrder());
+                });
+        DialogUtil.showHorizontal(builder);
     }
 
     private void enterBookmarkBatchMode(BookmarkListController controller) {
@@ -648,7 +774,8 @@ public class BookmarksController {
         List<Integer> positions = new ArrayList<>(batchSelected);
         Collections.sort(positions);
         int[] selected = {0};
-        new MaterialAlertDialogBuilder(activity)
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        builder
                 .setTitle(copy ? activity.rss.getString(android.R.string.copy) : activity.rss.getString(R.string.move))
                 .setSingleChoiceItems(targets.toArray(new String[0]), 0, (d, w) -> selected[0] = w)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -664,10 +791,15 @@ public class BookmarksController {
                     }
                     source.adapter.notifyDataSetChanged();
                     exitBookmarkBatchMode();
-                }).show();
+                });
+        DialogUtil.showHorizontal(builder);
     }
 
-    private void showCurrentTabReorderDialog() {
+    private void toggleOrganizeMode() {
+        if (organizeMode) {
+            exitOrganizeModeIfActive();
+            return;
+        }
         int currentTab = bookmarksTabs != null ? bookmarksTabs.getSelectedTabPosition() : 0;
         BookmarkListController controller = null;
         if (currentTab == 0) {
@@ -680,126 +812,39 @@ public class BookmarksController {
             Extensions.showMessage(activity, activity.rss.getString(R.string.cannot_open_item));
             return;
         }
+        if (batchController != null) exitBookmarkBatchMode();
+        organizeMode = true;
+        activeOrganizeController = controller;
+        if (bookmarksPager != null) bookmarksPager.setUserInputEnabled(false);
+        activity.setBookmarksDrawerDraggable(false);
+        updateReorderButtonUi();
+        controller.adapter.notifyDataSetChanged();
+    }
 
-        final BookmarkListController activeController = controller;
-        final ArrayList<File> reorderItems = new ArrayList<>(controller.items);
-        final float density = activity.getResources().getDisplayMetrics().density;
+    public void exitOrganizeModeIfActive() {
+        if (!organizeMode) return;
+        BookmarkListController prev = activeOrganizeController;
+        organizeMode = false;
+        activeOrganizeController = null;
+        if (bookmarksPager != null) bookmarksPager.setUserInputEnabled(true);
+        activity.setBookmarksDrawerDraggable(true);
+        updateReorderButtonUi();
+        if (prev != null) prev.adapter.notifyDataSetChanged();
+    }
 
-        RecyclerView recyclerView = new RecyclerView(activity);
-        recyclerView.setLayoutParams(new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        recyclerView.setLayoutManager(new LinearLayoutManager(activity));
-        recyclerView.setClipToPadding(false);
-        int pad = (int) (12 * density);
-        recyclerView.setPadding(pad, pad, pad, pad);
+    private void updateReorderButtonForTab(int tabPosition) {
+        ImageButton btn = activity.findViewById(R.id.bookmarksReorderButton);
+        if (btn == null) return;
+        btn.setVisibility(tabPosition == 1 ? View.GONE : View.VISIBLE);
+        updateReorderButtonUi();
+    }
 
-        class ReorderViewHolder extends RecyclerView.ViewHolder {
-            final ImageView icon;
-            final TextView name;
-            final TextView path;
-            final ImageView dragHandle;
-
-            ReorderViewHolder(View itemView) {
-                super(itemView);
-                icon = itemView.findViewById(R.id.bookmarkIcon);
-                name = itemView.findViewById(R.id.bookmarkName);
-                path = itemView.findViewById(R.id.bookmarkPath);
-                dragHandle = itemView.findViewById(R.id.bookmarkDragHandle);
-            }
-        }
-
-        class ReorderAdapter extends RecyclerView.Adapter<ReorderViewHolder> {
-            @NonNull
-            @Override
-            public ReorderViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-                View view = LayoutInflater.from(activity).inflate(R.layout.item_bookmark, parent, false);
-                return new ReorderViewHolder(view);
-            }
-
-            @Override
-            public void onBindViewHolder(@NonNull ReorderViewHolder holder, int position) {
-                File file = reorderItems.get(position);
-                String label = bookmarkLabels.get(file.getPath());
-                BookmarksAdapter.bindBookmarkItem(activity, file, label, holder.icon, holder.name, holder.path);
-                holder.dragHandle.setVisibility(View.VISIBLE);
-            }
-
-            @Override
-            public int getItemCount() {
-                return reorderItems.size();
-            }
-        }
-
-        ReorderAdapter reorderAdapter = new ReorderAdapter();
-        recyclerView.setAdapter(reorderAdapter);
-
-        ItemTouchHelper touchHelper = new ItemTouchHelper(
-                new ItemTouchHelper.SimpleCallback(
-                        ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
-                    @Override
-                    public boolean onMove(@NonNull RecyclerView rv,
-                                          @NonNull RecyclerView.ViewHolder viewHolder,
-                                          @NonNull RecyclerView.ViewHolder target) {
-                        int fromPos = viewHolder.getBindingAdapterPosition();
-                        int toPos = target.getBindingAdapterPosition();
-                        if (fromPos < 0 || toPos < 0 || fromPos == toPos) return false;
-                        Collections.swap(reorderItems, fromPos, toPos);
-                        reorderAdapter.notifyItemMoved(fromPos, toPos);
-                        return true;
-                    }
-
-                    @Override
-                    public void onSwiped(@NonNull RecyclerView.ViewHolder viewHolder, int direction) {
-                    }
-
-                    @Override
-                    public boolean isLongPressDragEnabled() {
-                        return true;
-                    }
-
-                    @Override
-                    public int interpolateOutOfBoundsScroll(@NonNull RecyclerView recyclerView, int viewSize, int viewSizeOutOfBounds, int totalSize, long msSinceStartScroll) {
-                        return io.github.abdurazaaqmohammed.ui.common.util.ProgressiveEdgeScroller.interpolateOutOfBoundsScroll(viewSize, viewSizeOutOfBounds, totalSize, msSinceStartScroll);
-                    }
-
-                    @Override
-                    public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
-                        super.onSelectedChanged(viewHolder, actionState);
-                         if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
-                             Haptics.perform(viewHolder.itemView, Haptics.Event.LONG_PRESS);
-                            viewHolder.itemView.setElevation(8f * density);
-                        }
-                    }
-
-                    @Override
-                    public void clearView(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder viewHolder) {
-                        super.clearView(rv, viewHolder);
-                        viewHolder.itemView.setElevation(0f);
-                        activeController.items.clear();
-                        activeController.items.addAll(reorderItems);
-                        persistBookmarkOrder(activeController);
-                        if (activeController.key.equals("bookmarks")) BookmarksController.this.bookmarks = activeController.items;
-                        activeController.adapter.notifyDataSetChanged();
-                        activity.refreshSidebarAsync(activity.getSidebarSectionOrder());
-                    }
-                });
-        touchHelper.attachToRecyclerView(recyclerView);
-
-        AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
-                .setTitle(activity.rss.getString(R.string.reorder_bookmarks))
-                .setMessage(activity.rss.getString(R.string.drag_to_reorder))
-                .setView(recyclerView)
-                .setPositiveButton(R.string.close, null)
-                .setOnDismissListener(d -> {
-                    activeController.items.clear();
-                    activeController.items.addAll(reorderItems);
-                    persistBookmarkOrder(activeController);
-                    if (activeController.key.equals("bookmarks")) this.bookmarks = activeController.items;
-                    activeController.adapter.notifyDataSetChanged();
-                    activity.refreshSidebarAsync(activity.getSidebarSectionOrder());
-                })
-                .create();
-        dialog.show();
+    private void updateReorderButtonUi() {
+        ImageButton btn = activity.findViewById(R.id.bookmarksReorderButton);
+        if (btn == null) return;
+        btn.setImageResource(organizeMode ? R.drawable.baseline_check_circle_24 : R.drawable.edit_24px);
+        btn.setContentDescription(activity.getString(
+                organizeMode ? R.string.done_organizing_sidebar : R.string.reorder_bookmarks));
     }
 
     private void persistBookmarkOrder(BookmarkListController controller) {

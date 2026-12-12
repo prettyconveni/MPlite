@@ -96,6 +96,8 @@ public final class EditorTasks {
                 || "io.github.abdurazaaqmohammed.feature.translation.ArscTranslationActivity".equals(name)
                 || "io.github.abdurazaaqmohammed.feature.arm64.Arm64DisassemblerActivity".equals(name)
                 || "io.github.abdurazaaqmohammed.ui.editor.CompareDexActivity".equals(name)
+                || "io.github.abdurazaaqmohammed.ui.editor.CompareAxmlActivity".equals(name)
+                || "io.github.abdurazaaqmohammed.ui.editor.CompareHexActivity".equals(name)
                 || "io.github.abdurazaaqmohammed.ui.editor.CompareTextActivity".equals(name)
                 || "io.github.abdurazaaqmohammed.ui.editor.HtmlViewerActivity".equals(name)
                 || "io.github.abdurazaaqmohammed.ui.viewer.ImageEditActivity".equals(name)
@@ -210,8 +212,10 @@ public final class EditorTasks {
         Intent intent = new Intent(source);
         applySingleTaskFlags(intent);
         intent.removeExtra(RESULT);
-        intent.removeExtra(EXTRA_RESTORED_FROM_MINIMIZED);
-        intent.removeExtra(EXTRA_MINIMIZE_TOKEN);
+        if (!source.getBooleanExtra(EXTRA_RESTORED_FROM_MINIMIZED, false)) {
+            intent.removeExtra(EXTRA_RESTORED_FROM_MINIMIZED);
+            intent.removeExtra(EXTRA_MINIMIZE_TOKEN);
+        }
         if (requestCode >= 0) {
             intent.putExtra(EXTRA_SINGLE_TASK_REQUEST, requestCode);
         } else {

@@ -1,6 +1,7 @@
 package io.github.abdurazaaqmohammed.util.io;
 
 import io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper;
+import io.github.abdurazaaqmohammed.feature.files.BatchRenameNaturalSorter;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.feature.apk.SignWrapper;
 
@@ -10,19 +11,26 @@ import android.graphics.Color;
 import android.os.Handler;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
+import android.view.Menu;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
+import androidx.recyclerview.widget.ItemTouchHelper;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat;
 import androidx.preference.PreferenceManager;
 
 import com.google.android.material.checkbox.MaterialCheckBox;
@@ -52,6 +60,10 @@ import java.util.regex.Pattern;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
@@ -87,13 +99,63 @@ public class RenameUtil {
             return;
         }
 
-        View view = LayoutInflater.from(context).inflate(R.layout.dialog_multi_rename, null, false);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+        Context dialogContext = builder.getContext();
+        View view = BaseDialog.inflate(dialogContext, R.layout.dialog_multi_rename);
         TextInputEditText patternInput = view.findViewById(R.id.rename_pattern_input);
         TextInputEditText findInput = view.findViewById(R.id.find_input);
         TextInputEditText replaceInput = view.findViewById(R.id.replace_input);
         MaterialCheckBox regexCheck = view.findViewById(R.id.regex_checkbox);
         MaterialCheckBox caseSensitiveCheck = view.findViewById(R.id.case_sensitive_checkbox);
+        MaterialCheckBox naturalSortCheck = view.findViewById(R.id.natural_sort_checkbox);
         patternInput.setText("{P}{S}");
+
+        // Live order that numbering tokens follow. Drag handles reorder it;
+        // ticking natural order re-sorts once instead of overriding drags at
+        // apply time, so manual order and the checkbox cannot fight.
+        final List<Object> workingOrder = new ArrayList<>(items);
+        if (naturalSortCheck.isChecked()) {
+            List<Object> naturallySorted = BatchRenameNaturalSorter.sortNaturally(workingOrder);
+            workingOrder.clear();
+            workingOrder.addAll(naturallySorted);
+        }
+        RecyclerView orderList = view.findViewById(R.id.rename_order_list);
+        orderList.setLayoutManager(new LinearLayoutManager(dialogContext));
+        OrderAdapter orderAdapter = new OrderAdapter(dialogContext, workingOrder);
+        orderList.setAdapter(orderAdapter);
+
+        ItemTouchHelper.SimpleCallback dragCallback = new ItemTouchHelper.SimpleCallback(
+                ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
+            @Override
+            public boolean onMove(@NonNull RecyclerView recyclerView,
+                                  @NonNull RecyclerView.ViewHolder viewHolder,
+                                  @NonNull RecyclerView.ViewHolder target) {
+                int from = viewHolder.getBindingAdapterPosition();
+                int to = target.getBindingAdapterPosition();
+                return orderAdapter.moveItem(from, to);
+            }
+
+            @Override
+            public void onSwiped(@NonNull RecyclerView.ViewHolder viewHolder, int direction) {
+            }
+
+            @Override
+            public boolean isLongPressDragEnabled() {
+                return false;
+            }
+        };
+        ItemTouchHelper dragHelper = new ItemTouchHelper(dragCallback);
+        dragHelper.attachToRecyclerView(orderList);
+        orderAdapter.setDragHelper(dragHelper);
+
+        naturalSortCheck.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (isChecked) {
+                List<Object> naturallySorted = BatchRenameNaturalSorter.sortNaturally(workingOrder);
+                workingOrder.clear();
+                workingOrder.addAll(naturallySorted);
+                orderAdapter.notifyDataSetChanged();
+            }
+        });
 
         int[] quickButtonIds = {R.id.btn_insert_empty, R.id.btn_insert_prefix, R.id.btn_insert_suffix, R.id.btn_insert_number, R.id.btn_insert_padded_number};
         String[] quickButtonTokens = {"{}", "{P}", "{S}", "{0}", "{z0}"};
@@ -112,7 +174,7 @@ public class RenameUtil {
         if (zipIsApk && view instanceof ViewGroup
                 && ((ViewGroup) view).getChildAt(0) instanceof ViewGroup) {
             ViewGroup root = (ViewGroup) ((ViewGroup) view).getChildAt(0);
-            View signRow = LayoutInflater.from(context).inflate(R.layout.dialog_sign_option, root, false);
+            View signRow = LayoutInflater.from(dialogContext).inflate(R.layout.dialog_sign_option, root, false);
             MaterialCheckBox autosign = signRow.findViewById(R.id.autosign);
             autosign.setChecked(sign[0]);
             autosign.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -123,19 +185,23 @@ public class RenameUtil {
             root.addView(signRow);
         }
 
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context).setTitle(context.rss.getString(R.string.rename_numitems, items.size()))
+        builder.setTitle(context.rss.getString(R.string.rename_numitems, items.size()))
                 .setView(view)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setNeutralButton(R.string.preview, null)
                 .setPositiveButton(R.string.rename, null);
-        AlertDialog dialog = builder.show();
+        AlertDialog dialog = DialogUtil.showHorizontal(builder);
 
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> showRenamePreview(context, items,
-                patternInput.getText().toString(), findInput.getText().toString(),
-                replaceInput.getText().toString(), regexCheck.isChecked(), caseSensitiveCheck.isChecked(), pane1, currentZipPath, sign[0]));
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> executeRename(context, buildRenamePlan(items,
-                patternInput.getText().toString(), findInput.getText().toString(),
-                replaceInput.getText().toString(), regexCheck.isChecked(), caseSensitiveCheck.isChecked()), pane1, currentZipPath, sign[0]));
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            showRenamePreview(context, new ArrayList<>(workingOrder),
+                    patternInput.getText().toString(), findInput.getText().toString(),
+                    replaceInput.getText().toString(), regexCheck.isChecked(), caseSensitiveCheck.isChecked(), pane1, currentZipPath, sign[0]);
+        });
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            executeRename(context, buildRenamePlan(new ArrayList<>(workingOrder),
+                    patternInput.getText().toString(), findInput.getText().toString(),
+                    replaceInput.getText().toString(), regexCheck.isChecked(), caseSensitiveCheck.isChecked()), pane1, currentZipPath, sign[0]);
+        });
     }
 
     private static void showRenamePreview(MainActivity context, List<Object> items, String pattern, String find, String replace, boolean regex, boolean caseSensitive, boolean pane1, String currentZipPath, boolean sign) {
@@ -147,19 +213,21 @@ public class RenameUtil {
         List<RenamePlan> plans = buildRenamePlan(items, pattern, find, replace, regex, caseSensitive);
         resolveConflicts(plans);
 
-        ListView listView = new ListView(context);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+        Context dialogContext = builder.getContext();
+        ListView listView = new ListView(dialogContext);
         listView.setDivider(null);
-        listView.setAdapter(new RenamePreviewAdapter(context, plans));
-        LinearLayout container = new LinearLayout(context);
+        listView.setAdapter(new RenamePreviewAdapter(dialogContext, plans));
+        LinearLayout container = new LinearLayout(dialogContext);
         container.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (420 * context.getResources().getDisplayMetrics().density + 0.5f)));
         container.addView(listView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        new MaterialAlertDialogBuilder(context)
-                .setTitle(context.getString(R.string.rename_preview))
+        builder.setTitle(dialogContext.getString(R.string.rename_preview))
                 .setView(container)
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(context.getString(R.string.rename),
-                        (d, w) -> executeRename(context, plans, pane1, currentZipPath, sign)).show();
+                .setPositiveButton(dialogContext.getString(R.string.rename),
+                        (d, w) -> executeRename(context, plans, pane1, currentZipPath, sign));
+        DialogUtil.showHorizontal(builder);
     }
 
     private static void executeRename(MainActivity context, List<RenamePlan> plans, boolean pane1, String currentZipPath) {
@@ -199,15 +267,19 @@ public class RenameUtil {
 
     private static void resolveConflicts(List<RenamePlan> plans) {
         Set<String> originalNames = new HashSet<>();
+        Set<String> used = new HashSet<>();
         File parent = null;
         for (RenamePlan p : plans) {
             originalNames.add(p.originalName);
             if (p.item instanceof File) parent = ((File) p.item).getParentFile();
+            // Untouched files are never staged by the worker. Reserve their
+            // destinations before assigning any names, regardless of row order.
+            p.noop = p.originalName.equals(p.newName);
+            if (p.noop) used.add(p.originalName);
         }
         Set<String> existing = new HashSet<>();
         File[] files = parent == null ? null : parent.listFiles();
         if (files != null) for (File f : files) existing.add(f.getName());
-        Set<String> used = new HashSet<>();
         for (RenamePlan p : plans) {
             String name = p.newName;
             if (name == null || name.isEmpty() || name.equals(".") || name.equals("..")
@@ -215,11 +287,7 @@ public class RenameUtil {
                 p.error = "Invalid file name";
                 continue;
             }
-            if (name.equals(p.originalName)) {
-                p.noop = true;
-                used.add(name);
-                continue;
-            }
+            if (p.noop) continue;
             String candidate = name;
             int counter = 1;
             while (used.contains(candidate) || (existing.contains(candidate) && !originalNames.contains(candidate))) {
@@ -228,6 +296,7 @@ public class RenameUtil {
             }
             used.add(candidate);
             if (!candidate.equals(name)) p.newName = candidate;
+            p.noop = candidate.equals(p.originalName);
         }
     }
 
@@ -326,18 +395,15 @@ public class RenameUtil {
      */
     private static void executeRenameZip(MainActivity context, List<RenamePlan> plans, String currentZipPath,
                                          boolean pane1, boolean sign) {
-        if (!sign) {
-            executeRenameZip(context, plans, currentZipPath, pane1, (Runnable) null);
-            return;
-        }
         final File zipFile = ((ZipEntryInfo) plans.get(0).item).getZipFile();
-        if (zipFile == null || !ApkIconHelper.isApkArchiveName(zipFile.getName())) {
-            executeRenameZip(context, plans, currentZipPath, pane1, (Runnable) null);
+        final Runnable afterRename = () -> context.offerOuterUpdate(zipFile, pane1);
+        if (!sign || zipFile == null || !ApkIconHelper.isApkArchiveName(zipFile.getName())) {
+            executeRenameZip(context, plans, currentZipPath, pane1, afterRename);
             return;
         }
         SignWrapper.requireAuth(context, sw ->
                 executeRenameZip(context, plans, currentZipPath, pane1, () ->
-                        signArchiveAfterEdit(context, zipFile, sw, currentZipPath, pane1, null)));
+                        signArchiveAfterEdit(context, zipFile, sw, currentZipPath, pane1, afterRename)));
     }
 
     /**
@@ -524,6 +590,108 @@ public class RenameUtil {
         }
     }
 
+    private static class OrderAdapter extends RecyclerView.Adapter<OrderAdapter.Holder> {
+        private final LayoutInflater inflater;
+        private final List<Object> rows;
+        private ItemTouchHelper dragHelper;
+
+        OrderAdapter(Context context, List<Object> rows) {
+            this.inflater = LayoutInflater.from(context);
+            this.rows = rows;
+        }
+
+        void setDragHelper(ItemTouchHelper helper) {
+            this.dragHelper = helper;
+        }
+
+        boolean moveItem(int from, int to) {
+            if (from < 0 || to < 0 || from >= rows.size() || to >= rows.size() || from == to) {
+                return false;
+            }
+            rows.add(to, rows.remove(from));
+            notifyItemMoved(from, to);
+            // Refresh numbering and available actions throughout the affected
+            // range. A payload keeps focused handles in their existing views.
+            notifyItemRangeChanged(Math.min(from, to), Math.abs(from - to) + 1, Boolean.TRUE);
+            return true;
+        }
+
+        private boolean moveBy(Holder holder, int offset) {
+            int from = holder.getBindingAdapterPosition();
+            return from != RecyclerView.NO_POSITION && moveItem(from, from + offset);
+        }
+
+        private void showMoveMenu(Holder holder) {
+            int position = holder.getBindingAdapterPosition();
+            if (position == RecyclerView.NO_POSITION) return;
+            PopupMenus.show(holder.handle, menu -> {
+                menu.add(Menu.NONE, R.id.rename_order_move_up, 0, R.string.plugin_move_up)
+                        .setEnabled(position > 0);
+                menu.add(Menu.NONE, R.id.rename_order_move_down, 1, R.string.plugin_move_down)
+                        .setEnabled(position < rows.size() - 1);
+            }, item -> moveBy(holder, item.getItemId() == R.id.rename_order_move_up ? -1 : 1));
+        }
+
+        private static String nameOf(Object item) {
+            return item instanceof File ? ((File) item).getName() : ((ZipEntryInfo) item).getName();
+        }
+
+        @NonNull
+        @Override
+        public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            return new Holder(inflater.inflate(R.layout.item_batch_rename_order, parent, false));
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull Holder holder, int position) {
+            holder.name.setText(nameOf(rows.get(position)));
+            holder.position.setText(String.valueOf(position + 1));
+            holder.handle.setContentDescription(holder.handle.getContext().getString(
+                    R.string.batch_rename_reorder_item, nameOf(rows.get(position)), position + 1, rows.size()));
+            holder.handle.setEnabled(rows.size() > 1);
+            holder.handle.setOnClickListener(v -> showMoveMenu(holder));
+            ViewCompat.removeAccessibilityAction(holder.handle, R.id.rename_order_move_up);
+            ViewCompat.removeAccessibilityAction(holder.handle, R.id.rename_order_move_down);
+            if (position > 0) {
+                ViewCompat.replaceAccessibilityAction(holder.handle,
+                        new AccessibilityActionCompat(R.id.rename_order_move_up, null),
+                        holder.handle.getContext().getString(R.string.plugin_move_up),
+                        (v, arguments) -> moveBy(holder, -1));
+            }
+            if (position < rows.size() - 1) {
+                ViewCompat.replaceAccessibilityAction(holder.handle,
+                        new AccessibilityActionCompat(R.id.rename_order_move_down, null),
+                        holder.handle.getContext().getString(R.string.plugin_move_down),
+                        (v, arguments) -> moveBy(holder, 1));
+            }
+            holder.handle.setOnTouchListener((v, event) -> {
+                if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && dragHelper != null) {
+                    dragHelper.startDrag(holder);
+                    return true;
+                }
+                return false;
+            });
+        }
+
+        @Override
+        public int getItemCount() {
+            return rows.size();
+        }
+
+        static class Holder extends RecyclerView.ViewHolder {
+            final TextView name;
+            final TextView position;
+            final ImageButton handle;
+
+            Holder(@NonNull View itemView) {
+                super(itemView);
+                name = itemView.findViewById(R.id.rename_order_name);
+                position = itemView.findViewById(R.id.rename_order_position);
+                handle = itemView.findViewById(R.id.rename_order_handle);
+            }
+        }
+    }
+
     private static class RenamePreviewAdapter extends ArrayAdapter<RenamePlan> {
         private final Context ctx;
         private final List<RenamePlan> plans;
@@ -533,7 +701,7 @@ public class RenameUtil {
             super(context, R.layout.item_rename_preview, plans);
             this.ctx = context;
             this.plans = plans;
-            this.defaultColor = MaterialColors.getColor(context, android.R.attr.colorPrimary, Color.WHITE);
+            this.defaultColor = MaterialColors.getColor(context, com.google.android.material.R.attr.colorPrimary, Color.WHITE);
         }
 
         @NonNull
@@ -542,11 +710,14 @@ public class RenameUtil {
             if (convertView == null) convertView = LayoutInflater.from(ctx).inflate(R.layout.item_rename_preview, parent, false);
             TextView oldView = convertView.findViewById(R.id.preview_old);
             TextView newView = convertView.findViewById(R.id.preview_new);
+            AppFont.applyTo(oldView);
+            AppFont.applyTo(newView);
             RenamePlan p = plans.get(position);
             oldView.setText(p.originalName);
             if (p.error != null) {
                 newView.setText(ctx.getString(R.string.error_x, p.error));
-                newView.setTextColor(0xFFE53935);
+                newView.setTextColor(MaterialColors.getColor(ctx,
+                        com.google.android.material.R.attr.colorError, Color.RED));
             } else if (p.noop) {
                 newView.setText(ctx.getString(R.string.x_unchanged, p.newName));
                 newView.setTextColor(defaultColor);

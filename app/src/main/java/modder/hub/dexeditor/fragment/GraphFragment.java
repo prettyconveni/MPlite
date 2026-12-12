@@ -33,7 +33,10 @@ package modder.hub.dexeditor.fragment;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Base64;
 import android.view.LayoutInflater;
@@ -47,12 +50,17 @@ import android.widget.PopupMenu;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.FileProvider;
 import androidx.fragment.app.Fragment;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.util.io.CopyUtil;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import modder.hub.dexeditor.GraphDot.GraphImageExporter;
 import modder.hub.dexeditor.activity.DexEditorActivity;
 
 /*
@@ -66,6 +74,10 @@ Expat https://libexpat.github.io
 */
 
 public class GraphFragment extends Fragment {
+
+    /** One export at a time: double-taps must not spawn competing writers. */
+    private final java.util.concurrent.atomic.AtomicBoolean exportInFlight =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
 
     private String className;
     private String title;
@@ -235,5 +247,77 @@ public class GraphFragment extends Fragment {
 
         webView.setBackgroundColor(dark ? 0xFF1C1B1F : 0xFFF5F5F5);
         webView.loadDataWithBaseURL("https://cdn.jsdelivr.net", html, "text/html", "UTF-8", null);
+
+        View exportButton = view.findViewById(R.id.graph_export);
+        if (exportButton != null) {
+            exportButton.setOnClickListener(v -> exportPng(webView));
+        }
+    }
+
+    /**
+     * Pulls the rendered SVG out of the page and rasterizes it to a PNG that can
+     * be shared. Rendering happens off the UI thread because AndroidSVG walks the
+     * whole document graph.
+     */
+    private void exportPng(WebView webView) {
+        // Capture the host up front: the JS callback can fire after detach,
+        // where requireActivity()/requireContext() would throw (§8.70).
+        Activity activity = getActivity();
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        if (!exportInFlight.compareAndSet(false, true)) return;
+        try {
+            webView.evaluateJavascript(
+                    "(function(){var s=document.querySelector('#graph svg');"
+                            + "return s?s.outerHTML:'';})()",
+                    value -> {
+                        String svg = GraphImageExporter.unescapeJsonString(value);
+                        if (!svg.contains("<svg")) {
+                            exportInFlight.set(false);
+                            MpFeedback.show(activity,
+                                    activity.getString(R.string.flowchart_not_ready), null);
+                            return;
+                        }
+                        File cacheDir = new File(activity.getApplicationContext()
+                                .getCacheDir(), "flowcharts");
+                        AppExecutors.io().execute(() -> {
+                            Bitmap bitmap = null;
+                            try {
+                                bitmap = GraphImageExporter.renderToBitmap(
+                                        svg, GraphImageExporter.MAX_LONG_EDGE);
+                                File out = new File(cacheDir, GraphImageExporter
+                                        .safeFileName(className, title));
+                                GraphImageExporter.savePng(bitmap, out);
+                                final File shared = out;
+                                AppExecutors.runOnUiIfAlive(activity,
+                                        () -> sharePng(activity, shared));
+                            } catch (Throwable e) {
+                                // OutOfMemoryError from rasterizing a huge graph
+                                // is an Error, not an Exception: catch Throwable
+                                // so the busy guard and feedback still run.
+                                AppExecutors.runOnUiIfAlive(activity, () ->
+                                        MpFeedback.show(activity, activity.getString(
+                                                R.string.flowchart_export_failed,
+                                                String.valueOf(e.getMessage())), null));
+                            } finally {
+                                if (bitmap != null) bitmap.recycle();
+                                exportInFlight.set(false);
+                            }
+                        });
+                    });
+        } catch (Throwable e) {
+            exportInFlight.set(false);
+            MpFeedback.show(activity, activity.getString(
+                    R.string.flowchart_export_failed, String.valueOf(e.getMessage())), null);
+        }
+    }
+
+    private static void sharePng(Activity activity, File file) {
+        Uri uri = FileProvider.getUriForFile(activity,
+                activity.getPackageName() + ".provider", file);
+        Intent send = new Intent(Intent.ACTION_SEND)
+                .setType("image/png")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        activity.startActivity(Intent.createChooser(send, activity.getString(R.string.share)));
     }
 }

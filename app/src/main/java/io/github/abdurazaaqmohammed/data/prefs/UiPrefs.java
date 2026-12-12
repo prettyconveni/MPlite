@@ -307,6 +307,28 @@ public final class UiPrefs {
         }
     }
 
+    /** When on, tapping a file row's icon toggles its selection instead of opening it. */
+    public static final String ICON_TAP_TOGGLE_KEY = "icon_tap_toggles_selection";
+
+    public static boolean iconTapTogglesSelection(Context context) {
+        if (context == null) return false;
+        try {
+            return PreferenceManager.getDefaultSharedPreferences(context)
+                    .getBoolean(ICON_TAP_TOGGLE_KEY, false);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    public static void setIconTapTogglesSelection(Context context, boolean value) {
+        if (context == null) return;
+        try {
+            PreferenceManager.getDefaultSharedPreferences(context)
+                    .edit().putBoolean(ICON_TAP_TOGGLE_KEY, value).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
     public static final String USE_3D_ICONS_KEY = "use_3d_icons";
 
     public static boolean use3dIcons(Context context) {
@@ -331,9 +353,68 @@ public final class UiPrefs {
     public static int folderSizeMode(Context context) {
         try {
             return PreferenceManager.getDefaultSharedPreferences(context)
-                    .getInt(FOLDER_SIZE_KEY, FOLDER_SIZE_USER);
+                    .getInt(FOLDER_SIZE_KEY, FOLDER_SIZE_NONE);
         } catch (Exception ignored) {
-            return FOLDER_SIZE_USER;
+            return FOLDER_SIZE_NONE;
+        }
+    }
+
+    public static final String MINIMIZED_MENU_SIDE_KEY = "minimized_processes_menu_side";
+    public static final String MINIMIZED_MENU_RIGHT = "right";
+    public static final String MINIMIZED_MENU_LEFT = "left";
+
+    public static final String MINIMIZED_DISPLAY_MODE_KEY = "minimized_processes_display_mode";
+    public static final String MINIMIZED_DISPLAY_GROUPED = "grouped";
+    public static final String MINIMIZED_DISPLAY_INDIVIDUAL = "individual";
+
+    public static boolean isMinimizedLeftMenuValue(String value) {
+        return MINIMIZED_MENU_LEFT.equals(value);
+    }
+
+    public static boolean isMinimizedIndividualValue(String value) {
+        return MINIMIZED_DISPLAY_INDIVIDUAL.equals(value);
+    }
+
+    public static boolean isMinimizedProcessesInLeftMenu(Context context) {
+        if (context == null) return false;
+        try {
+            String value = PreferenceManager.getDefaultSharedPreferences(context)
+                    .getString(MINIMIZED_MENU_SIDE_KEY, MINIMIZED_MENU_RIGHT);
+            return isMinimizedLeftMenuValue(value);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    public static void setMinimizedProcessesMenuSide(Context context, String side) {
+        if (context == null) return;
+        String normalized = MINIMIZED_MENU_LEFT.equals(side) ? MINIMIZED_MENU_LEFT : MINIMIZED_MENU_RIGHT;
+        try {
+            PreferenceManager.getDefaultSharedPreferences(context)
+                    .edit().putString(MINIMIZED_MENU_SIDE_KEY, normalized).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static boolean isMinimizedProcessesIndividual(Context context) {
+        if (context == null) return false;
+        try {
+            String value = PreferenceManager.getDefaultSharedPreferences(context)
+                    .getString(MINIMIZED_DISPLAY_MODE_KEY, MINIMIZED_DISPLAY_GROUPED);
+            return isMinimizedIndividualValue(value);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    public static void setMinimizedProcessesDisplayMode(Context context, String mode) {
+        if (context == null) return;
+        String normalized = MINIMIZED_DISPLAY_INDIVIDUAL.equals(mode)
+                ? MINIMIZED_DISPLAY_INDIVIDUAL : MINIMIZED_DISPLAY_GROUPED;
+        try {
+            PreferenceManager.getDefaultSharedPreferences(context)
+                    .edit().putString(MINIMIZED_DISPLAY_MODE_KEY, normalized).apply();
+        } catch (Exception ignored) {
         }
     }
 }

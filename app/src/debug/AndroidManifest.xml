@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
-    <application>
+    <!-- Permit RTL gallery review without enabling mirroring across release
+         screens before those screens have been reviewed. -->
+    <application android:supportsRtl="true">
 
         <!-- Debug-only lifecycle host for ThemePackPalette / ThemeRegistry
              instrumented coverage. Declared in the debug source set (NOT the
@@ -12,6 +15,35 @@
         <activity
             android:name="io.github.abdurazaaqmohammed.ui.common.theme.ThemePackPaletteTestActivity"
             android:exported="false" />
+
+        <!-- Debug-only launch path for the AXML diff screen so it can be
+             exercised from adb against local sample APKs. Release keeps the
+             activity unexported. -->
+        <activity
+            android:name="io.github.abdurazaaqmohammed.ui.editor.CompareAxmlActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+
+        <!-- Debug-only reference page for the shared Material control layer.
+             No launcher icon: start it from adb or instrumentation. -->
+        <activity
+            android:name="io.github.abdurazaaqmohammed.ui.common.components.gallery.ComponentGalleryActivity"
+            android:exported="true"
+            android:theme="@style/Theme.MyApp.System" />
+
+        <!-- Debug-only reference form for FormPageScaffold. Reached from the
+             gallery toolbar menu; no production settings or data. -->
+        <activity
+            android:name="io.github.abdurazaaqmohammed.ui.common.components.gallery.FormReferenceActivity"
+            android:exported="true"
+            android:theme="@style/Theme.MyApp.System" />
+
+        <!-- Debug-only reference list for ListPageScaffold. Reached from the
+             gallery toolbar menu; no production settings or data. -->
+        <activity
+            android:name="io.github.abdurazaaqmohammed.ui.common.components.gallery.ListReferenceActivity"
+            android:exported="true"
+            android:theme="@style/Theme.MyApp.System" />
 
     </application>
 

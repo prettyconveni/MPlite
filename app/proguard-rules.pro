@@ -100,6 +100,7 @@
 -keep class io.github.abdurazaaqmohammed.util.io.RecycleBin$Meta { *; }
 -keep class io.github.abdurazaaqmohammed.feature.apk.OverlayInjectorUtil$ToastOptions { *; }
 -keep class io.github.abdurazaaqmohammed.feature.apk.OverlayInjectorUtil$DialogOptions { *; }
+-keep class io.github.abdurazaaqmohammed.feature.apk.OverlayInjectorUtil$AdvWidget { *; }
 -keep class io.github.abdurazaaqmohammed.data.prefs.** { *; }
 -keep class modder.hub.dexeditor.utils.EditorPositionManager$Position { *; }
 
@@ -184,6 +185,25 @@
 -keep class com.beust.jcommander.** { *; }
 -keep class com.android.tools.smali.util.jcommander.** { *; }
 -keep class org.lsposed.patch.** { *; }
+-keep class org.lsposed.lspatch.** { *; }
+
+# JADX loads input plugins via META-INF/services/jadx.api.plugins.JadxPlugin
+# and relies on @JadxVisitor annotations + java.nio.file.SimpleFileVisitor subclasses
+# (minifying FileUtils$1 collides with final methods on desugared j$.nio.file.SimpleFileVisitor).
+-keepattributes RuntimeVisibleAnnotations,Signature,InnerClasses,EnclosingMethod
+-keep class jadx.api.** { *; }
+-keep class jadx.core.** { *; }
+-keep class jadx.plugins.input.** { *; }
+-keep class * implements jadx.api.plugins.JadxPlugin { *; }
+-keep class * implements jadx.api.plugins.input.JadxInputPlugin { *; }
+-keep class * extends java.nio.file.SimpleFileVisitor { *; }
+-keep class * implements java.nio.file.FileVisitor { *; }
+-keepclassmembers class * {
+    @jadx.api.plugins.options.* <methods>;
+}
+-dontwarn jadx.**
+-dontwarn com.android.tools.smali.**
+-dontwarn org.slf4j.**
 
 # 9) Signing with the default debug.keystore (desktop JKS) on SDK 24:
 #    MainActivity registers JavaKeyStoreProvider, whose KeyStore.JKS impl
@@ -226,6 +246,9 @@
 -keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
 -keep class io.github.abdurazaaqmohammed.utils.JpegtranJni { *; }
 -keep class io.github.abdurazaaqmohammed.utils.ZstdBridge { *; }
+# Ghidra decompiler bridge: Java_..._GhidraDecompiler_nativeDecompile is
+# resolved against this exact package/class/method spelling.
+-keep class io.github.abdurazaaqmohammed.feature.re.decompile.GhidraDecompiler { *; }
 -keep class io.github.abdurazaaqmohammed.util.archive.Aapt2Jni { *; }
 # AAPT2 profiles are stored as JSON by Gson.
 -keep class io.github.abdurazaaqmohammed.feature.apk.Aapt2Profile { *; }
