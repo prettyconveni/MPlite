@@ -50,6 +50,14 @@ scope by operator decision or architecture.
    unrelated coverage.
 10. **Same-change UI intake.** Preserve the active UI plan's authority, shared
     `MpFields`, builder-context construction and adoption/restoration gates.
+11. **Version numbers are not a side effect.** `versionName` is the release label
+    and is set by the release owner; test builds keep it unchanged (1.2.3 stays
+    1.2.3 across many builds) instead of bumping it on every commit. `versionCode`
+    is monotonic and must strictly increase with every APK that is installed on a
+    device — never lower it, because Android refuses to replace an installed
+    package with a lower code (`INSTALL_FAILED_VERSION_DOWNGRADE`) and recovering
+    means uninstalling, which drops app data. Report the version read back from
+    the built APK (`aapt2 dump badging`), not the value in `build.gradle`.
 
 ---
 

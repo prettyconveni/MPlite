@@ -31,11 +31,46 @@
 ## 从源码构建
 
 ```bash
+export JAVA_HOME="C:/Users/Sky/Android/jdk-21"   # 项目 toolchain 21，内置 npatch-patcher.jar 是 Java 21 字节码
+export ANDROID_HOME="C:/Users/Sky/Android/sdk"
 ./gradlew :app:assembleFullRelease
 ```
 
 构建产物位于：
 `app/build/outputs/apk/full/release/app-full-release.apk`
+
+## 版本号命名规则
+
+`app/build.gradle` 里两个数字职责不同，**不要一起改**：
+
+| 字段 | 作用 | 规则 |
+| --- | --- | --- |
+| `versionName` | 给人看的发布名 | **由发布负责人指定**。测试期间的新构建沿用当前版本名（例如一直写 `1.2.3`），不因为多编了一次就自动进位。 |
+| `versionCode` | Android 安装时的单一比较依据 | **只增不减。** 每次出包必须严格大于上一次已安装的值。 |
+
+`versionCode` 回退会导致覆盖安装被系统拒绝：
+
+```
+INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected: Update version code 33 is older than current 36
+```
+
+确需回退 `versionCode` 时，唯一办法是先卸载再安装（会丢失应用数据与设置）：
+
+```bash
+adb uninstall com.system.power
+adb install "MPlite-<版本>.apk"
+```
+
+出包前自检，避免只看 gradle 文件就汇报版本：
+
+```bash
+APK="app/build/outputs/apk/full/release/app-full-release.apk"
+"$ANDROID_HOME/build-tools/36.0.0/aapt2.exe" dump badging "$APK" | head -1
+"$ANDROID_HOME/build-tools/36.0.0/apksigner.bat" verify --print-certs "$APK"
+sha256sum "$APK"
+```
+
+`aapt2 dump badging` 读的是**已写入包内**的值，比 `build.gradle` 更可信。
 
 ## 致谢
 
