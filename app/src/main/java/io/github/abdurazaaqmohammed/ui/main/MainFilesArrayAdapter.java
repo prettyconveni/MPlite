@@ -1006,11 +1006,24 @@ final View.OnClickListener originalClickListener;
         String direction = pane1 ? "->" : "<-";
         boolean canMutate = !isInZip || archiveMutable;
         List<FileMenuOrder.MenuItem> visibleMenu = new ArrayList<>();
-        visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.COPY, FileMenuOrder.labelFor(context, FileMenuOrder.COPY, direction)));
+        // Inside an archive a "copy" or "move" of an entry has no meaning the
+        // user can act on, so long-press offers Extract instead. Rename and
+        // delete stay, because entries can be renamed and removed in place.
+        if (!isInZip) {
+            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.COPY, FileMenuOrder.labelFor(context, FileMenuOrder.COPY, direction)));
+        }
         if (canMutate) {
-            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.MOVE, FileMenuOrder.labelFor(context, FileMenuOrder.MOVE, direction)));
+            if (!isInZip) {
+                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.MOVE, FileMenuOrder.labelFor(context, FileMenuOrder.MOVE, direction)));
+            }
             visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.RENAME, FileMenuOrder.labelFor(context, FileMenuOrder.RENAME, direction)));
             visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.DELETE, FileMenuOrder.labelFor(context, FileMenuOrder.DELETE, direction)));
+        }
+        if (isInZip && entry != null) {
+            // Already shown here rather than at the archive-only block below,
+            // which requires a plain File target.
+            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.EXTRACT,
+                    FileMenuOrder.labelFor(context, FileMenuOrder.EXTRACT, direction)));
         }
 
         final List<String> targetPaths = new ArrayList<>();
@@ -1593,7 +1606,20 @@ final View.OnClickListener originalClickListener;
                     commandHelper.showCommandHelperDialog(cmdFilePaths);
                     return;
                 case FileMenuOrder.EXTRACT:
-                    if (isInZip || multi) return;
+                    if (isInZip) {
+                        // Unpack the entry into the other pane's folder, the same
+                        // place copy/move would have put it.
+                        if (multi) {
+                            Extensions.showMessage(context, R.string.archive_extract_multi_not_supported);
+                            return;
+                        }
+                        if (entry == null) return;
+                        File destFolder = pane1 ? context.pane2Folder : context.pane1Folder;
+                        if (destFolder == null) return;
+                        fileOps.extractZipEntryToFolder(entry, destFolder);
+                        return;
+                    }
+                    if (multi) return;
                     fileOps.extractArchive(file);
                     return;
                 case FileMenuOrder.SPLIT:

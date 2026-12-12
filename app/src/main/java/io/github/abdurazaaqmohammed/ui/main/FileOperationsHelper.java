@@ -41,6 +41,7 @@ import org.apache.commons.io.FilenameUtils;
 
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -1994,6 +1995,21 @@ public class FileOperationsHelper {
     }
 
     private void extractEntrySafely(File zipFile, String entryPath, File target) throws IOException {
+        extractEntrySafely(zipFile, entryPath, target, ArchiveBrowseUtil.getCachedPassword(zipFile));
+    }
+
+    /**
+     * Extracts one archive entry into {@code target}, routing the write through
+     * the privilege backend whenever the destination is not writable by this
+     * app (root-only trees such as {@code /data/...}, {@code /system/...}).
+     *
+     * <p>Writing straight into such a path with a plain {@code FileOutputStream}
+     * fails with {@code EACCES}; the entry is therefore decoded into the app
+     * cache first and then moved by {@link AccessManager#copyFile}. Destinations
+     * this app can write keep the direct path, without a pointless cache hop.
+     */
+    private void extractEntrySafely(File zipFile, String entryPath, File target,
+                                    char[] password) throws IOException {
         File readableZip = zipFile;
         File stagedZip = null;
         if (RootStaging.needsStaging(context, zipFile)) {
@@ -2009,14 +2025,15 @@ public class FileOperationsHelper {
                         if (!parent.mkdirs() && !parent.exists()) {
                             needElevated = isElevatedAvailable();
                             if (!needElevated) {
-                                throw new IOException("Failed to create directory: " + parent.getAbsolutePath());
+                                throw new IOException(context.rss.getString(R.string.archive_target_needs_root)
+                                        + ": " + parent.getAbsolutePath());
                             }
                         }
                     }
                     if (!needElevated) {
                         ProgressManager pm = activeProgress;
                         if (pm != null) pm.setFile(target);
-                        ArchiveBrowseUtil.extractEntry(readableZip, entryPath, target);
+                        ArchiveBrowseUtil.extractEntry(readableZip, entryPath, target, password);
                         if (pm != null) pm.addBytes(target.length());
                         return;
                     }
@@ -2024,6 +2041,12 @@ public class FileOperationsHelper {
                     if (isElevatedAvailable()) {
                         needElevated = true;
                     } else {
+                        // Surface the readable reason instead of the raw EACCES
+                        // stack the user cannot act on.
+                        if (e instanceof FileNotFoundException && !target.canWrite()) {
+                            throw new IOException(context.rss.getString(R.string.archive_target_needs_root)
+                                    + ": " + target.getAbsolutePath(), e);
+                        }
                         throw e;
                     }
                 }
@@ -2035,7 +2058,7 @@ public class FileOperationsHelper {
                 try {
                     ProgressManager pm = activeProgress;
                     if (pm != null) pm.setFile(target);
-                    ArchiveBrowseUtil.extractEntry(readableZip, entryPath, tempFile);
+                    ArchiveBrowseUtil.extractEntry(readableZip, entryPath, tempFile, password);
                     if (pm != null) pm.addBytes(tempFile.length());
                     File parent = target.getParentFile();
                     if (parent != null) {
@@ -2081,7 +2104,6 @@ public class FileOperationsHelper {
                 targets.put(name, target);
             }
             if (targets.isEmpty()) {
-                //noinspection ResultOfMethodCallIgnored
                 new File(destinationFolder, entryName).mkdirs();
                 return;
             }
@@ -2091,7 +2113,16 @@ public class FileOperationsHelper {
                         RecycleBin.moveToBin(context, target, "overwrite");
                     }
                 }
-                ArchiveBrowseUtil.extractEntries(zipFile, targets, pw, transferListener());
+                // A folder unpacked into a root-only tree cannot use the batch
+                // writer, which opens each target with this app's own uid. Keep
+                // the single-pass batch only where every target is writable.
+                if (allTargetsWritable(targets)) {
+                    ArchiveBrowseUtil.extractEntries(zipFile, targets, pw, transferListener());
+                } else {
+                    for (Map.Entry<String, File> item : targets.entrySet()) {
+                        extractEntrySafely(zipFile, item.getKey(), item.getValue(), pw);
+                    }
+                }
             });
         } else {
             File target = new File(destinationFolder, entryName);
@@ -2099,9 +2130,44 @@ public class FileOperationsHelper {
                 if (target.exists()) {
                     RecycleBin.moveToBin(context, target, "overwrite");
                 }
-                ArchiveBrowseUtil.extractEntry(zipFile, zipEntryPath, target, pw);
+                extractEntrySafely(zipFile, zipEntryPath, target, pw);
             });
         }
+    }
+
+    /** True when every destination can be written by this app, without elevation. */
+    private boolean allTargetsWritable(Map<String, File> targets) {
+        for (File target : targets.values()) {
+            if (isElevatedPath(target)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Unpacks one entry of the archive the pane is browsing into {@code
+     * destinationFolder}, with the usual progress dialog. This is what the
+     * long-press Extract item inside an archive calls.
+     */
+    public void extractZipEntryToFolder(ZipEntryInfo entry, File destinationFolder) {
+        String text = context.rss.getString(R.string.extracting_to_folder, entry.getName());
+        runWithProgress(text, Collections.singletonList(entry), R.string.op_extracting, () -> {
+            ensureDirExists(destinationFolder);
+            if (entry.isDirectory()) {
+                extractZipEntry(entry, destinationFolder);
+            } else {
+                File target = new File(destinationFolder, entry.getName());
+                if (target.exists()) {
+                    RecycleBin.moveToBin(context, target, "overwrite");
+                }
+                ArchivePasswordPrompt.runWithPassword(context, entry.getZipFile(), true, null,
+                        pw -> extractEntrySafely(entry.getZipFile(), entry.getFullPath(), target, pw));
+            }
+            context.handler.post(() -> {
+                clearDirListingCache();
+                context.reloadCurrentFolder();
+                if (context.isSameLocationInPanes()) context.reloadPane(!adapter.pane1, false);
+            });
+        });
     }
 
     public void deleteZipEntry(ZipEntryInfo... entryToDelete) throws IOException {

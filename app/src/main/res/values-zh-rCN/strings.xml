@@ -91,6 +91,8 @@
     <string name="pw_zip">密码（留空则不加密）</string>
     <string name="extract">解压</string>
     <string name="extracting_to_folder">正在解压到 %1$s</string>
+    <string name="archive_target_needs_root">该目录需要 root 权限才能写入</string>
+    <string name="archive_extract_multi_not_supported">暂不支持一次解压多个压缩包条目</string>
     <string name="password">密码</string>
     <string name="wrong_unzip_password">密码错误</string>
     <string name="archive_saved_passwords">已保存的密码</string>
@@ -3849,4 +3851,846 @@ Layout Inspector
     <!-- ===== 同步自 values/aapt2_strings.xml ===== -->
 
     <!-- ===== 同步自 values/strings.xml（新增功能） ===== -->
+
+    <!-- ===== 补齐 values/ 中缺失的简体中文条目（合并上游后遗漏） ===== -->
+    <string name="aapt2_select_all">全选</string>
+    <string name="aapt2_clear_all">全不选</string>
+    <string name="paged_editor_title">分页文本编辑器</string>
+    <string name="paged_editor_previous_page">上一页</string>
+    <string name="paged_editor_next_page">下一页</string>
+    <string name="paged_editor_page_counter">第 %1$d / %2$d 页</string>
+    <string name="paged_editor_jump">跳转到页</string>
+    <string name="paged_editor_jump_hint">页号（1–%1$d）</string>
+    <string name="paged_editor_jump_invalid">请输入 1 到 %1$d 之间的页号</string>
+    <string name="paged_editor_reload">从磁盘重新载入本页</string>
+    <string name="paged_editor_reloaded">本页已重新载入</string>
+    <string name="paged_editor_reload_discard_message">重新载入会丢弃本页未保存的修改，继续吗？</string>
+    <string name="paged_editor_loading">正在把文件切分为页…</string>
+    <string name="paged_editor_loading_page">正在载入页面…</string>
+    <string name="paged_editor_open_failed">无法打开文件：%1$s</string>
+    <string name="paged_editor_utf8_required">分页编辑需要 UTF-8 文本文件。请用普通文本编辑器打开此文件。</string>
+    <string name="paged_editor_saved">已保存</string>
+    <string name="paged_editor_saving">正在保存…</string>
+    <string name="paged_editor_save_failed">无法保存：%1$s</string>
+    <string name="paged_editor_unsaved_title">未保存的修改</string>
+    <string name="paged_editor_unsaved_message">关闭前是否保存对 %1$s 的修改？</string>
+    <string name="paged_editor_discard">不保存直接关闭</string>
+    <string name="paged_editor_modified_marker">•</string>
+    <string name="paged_editor_search_all">搜索所有页</string>
+    <string name="paged_editor_search_hint">要查找的文本</string>
+    <string name="paged_editor_search_case">区分大小写</string>
+    <string name="paged_editor_search_scanning">正在搜索各页…</string>
+    <string name="paged_editor_search_empty">请输入要搜索的文本</string>
+    <string name="paged_editor_search_no_results">没有找到匹配项</string>
+    <string name="paged_editor_search_results">%1$d 处匹配</string>
+    <string name="paged_editor_search_result">第 %1$d 页 · 第 %2$d 行 · %3$s</string>
+    <string name="lan_transfer_title">局域网快速传输</string>
+    <string name="lan_transfer_subtitle">在同一网络内的设备之间发送文件与文字</string>
+    <string name="lan_receive_title">接收</string>
+    <string name="lan_server_switch">此界面打开时接收文件</string>
+    <string name="lan_pin_label">配对 PIN：%1$s</string>
+    <string name="lan_address_label">地址：%1$s</string>
+    <string name="lan_incoming_label">保存到：%1$s</string>
+    <string name="lan_shares_title">共享文件</string>
+    <string name="lan_add_share">共享文件…</string>
+    <string name="lan_shares_empty">尚未共享任何内容</string>
+    <string name="lan_remove_share">移除</string>
+    <string name="lan_send_title">发送</string>
+    <string name="lan_host_hint">设备地址或 IP</string>
+    <string name="lan_port_hint">端口</string>
+    <string name="lan_pin_hint">配对 PIN</string>
+    <string name="lan_discover">发现设备</string>
+    <string name="lan_browse">浏览共享文件</string>
+    <string name="lan_send_file">发送文件…</string>
+    <string name="lan_send_text">发送文字…</string>
+    <string name="lan_text_title">发送文字</string>
+    <string name="lan_text_hint">要发送的文字</string>
+    <string name="lan_text_name_hint">在另一台设备上的文件名</string>
+    <string name="lan_searching">正在搜索局域网…</string>
+    <string name="lan_no_peers">未发现设备</string>
+    <string name="lan_permission_denied">请允许访问局域网，以便发送、接收或发现设备</string>
+    <string name="lan_devices">设备</string>
+    <string name="lan_peer_label">%1$s（%2$s:%3$d）</string>
+    <string name="lan_peer_info">%1$s · 协议 v%2$d</string>
+    <string name="lan_bad_host">请输入另一台设备的地址</string>
+    <string name="lan_bad_pin">PIN 至少需要 4 个字符</string>
+    <string name="lan_bad_port">请选择 1024 到 65535 之间的端口</string>
+    <string name="lan_server_stopped">接收已关闭</string>
+    <string name="lan_server_stopping">正在停止接收…</string>
+    <string name="lan_server_running">正在端口 %1$d 上接收</string>
+    <string name="lan_server_error">无法启动接收：%1$s</string>
+    <string name="lan_upload_received">已接收 %1$s</string>
+    <string name="lan_sending">正在发送 %1$s…</string>
+    <string name="lan_sent">已上传为 %1$s</string>
+    <string name="lan_downloading">正在下载 %1$s…</string>
+    <string name="lan_downloaded">已保存到 %1$s</string>
+    <string name="lan_error">传输失败：%1$s</string>
+    <string name="lan_progress">%1$d%%</string>
+    <string name="lan_no_shares">另一台设备没有共享任何文件</string>
+    <string name="lan_share_pick">选择要共享的文件</string>
+    <string name="lan_send_pick">选择要发送的文件</string>
+    <string name="lan_text_empty">请输入要发送的文字</string>
+    <string name="lan_complete">传输完成</string>
+    <string name="native_re_title">原生逆向工程</string>
+    <string name="native_re_subtitle">检查 ELF 库、符号、重定位与交叉引用</string>
+    <string name="native_re_open">原生库检查器</string>
+    <string name="native_re_open_file">打开 ELF 文件</string>
+    <string name="native_re_reanalyze">重新分析</string>
+    <string name="native_re_open_disassembler">在反汇编器中打开</string>
+    <string name="native_re_copy_report">复制报告</string>
+    <string name="native_re_export_report">导出报告</string>
+    <string name="native_re_goto_address">跳转到地址</string>
+    <string name="native_re_hex_view">十六进制视图</string>
+    <string name="native_re_address_hint">地址（十六进制，例如 1a2b0）</string>
+    <string name="native_re_search_hint">搜索</string>
+    <string name="native_re_no_file_selected">未选择文件</string>
+    <string name="native_re_reading_headers">正在读取头部…</string>
+    <string name="native_re_hashing_file">正在计算文件哈希…</string>
+    <string name="native_re_copying_file">正在复制文件…</string>
+    <string name="native_re_file_not_found">文件已不存在</string>
+    <string name="native_re_analysis_failed">分析失败</string>
+    <string name="native_re_not_elf">不是可分析的 ELF：%1$s</string>
+    <string name="native_re_summary">%1$d 个函数 · %2$d 条指令 · %3$d 处交叉引用</string>
+    <string name="native_re_analysis_capped_suffix"> · 分析已截断</string>
+    <string name="native_re_arm_mode_suffix"> · ARM/Thumb 模式不确定（见“概览”）</string>
+    <string name="native_re_no_analysis_yet">尚未分析</string>
+    <string name="native_re_open_elf_hint">打开一个 ELF 文件以生成报告。</string>
+    <string name="native_re_open_elf_first">请先打开一个 ELF 文件</string>
+    <string name="native_re_tab_failed">无法准备此标签页</string>
+    <string name="native_re_note">说明</string>
+    <string name="native_re_capped_note">可执行数据或指令数超过上限；结果仅覆盖已分析的前段。</string>
+    <string name="native_re_limitation">限制</string>
+    <string name="native_re_coverage">覆盖范围</string>
+    <string name="native_re_limitations">限制说明</string>
+    <string name="native_re_go">跳转</string>
+    <string name="native_re_not_hex_address">不是十六进制地址</string>
+    <string name="native_re_address_not_in_function">地址 %1$s 不在任何已知函数内</string>
+    <string name="native_re_hex_unavailable">十六进制编辑器不可用：%1$s</string>
+    <string name="native_re_build_report_first">请先生成报告</string>
+    <string name="native_re_no_document_provider">没有可用的文档提供程序</string>
+    <string name="native_re_could_not_open_destination">无法打开目标位置</string>
+    <string name="native_re_report_saved">报告已保存</string>
+    <string name="native_re_could_not_save_report">无法保存报告</string>
+    <string name="native_re_nothing_to_copy">暂无可复制的内容</string>
+    <string name="native_re_no_picker">没有可用的文件选择器</string>
+    <string name="native_re_could_not_read_file">无法读取所选文件</string>
+    <string name="native_re_analysis_running">分析已在进行中</string>
+    <string name="native_re_disassembly">反汇编</string>
+    <string name="native_re_pseudocode">伪代码</string>
+    <string name="native_re_pseudocode_note">伪代码由反汇编重建而来，并非反编译器输出。</string>
+    <string name="native_re_hex">十六进制</string>
+    <string name="native_re_disassembler">反汇编器</string>
+    <string name="native_re_copy">复制</string>
+    <string name="native_re_close">关闭</string>
+    <string name="native_re_function_meta">0x%1$x · %2$d 字节 · %3$d 个基本块 · %4$d 条指令%5$s</string>
+    <string name="native_re_jni_suffix"> · JNI</string>
+    <string name="native_re_cfg">控制流图</string>
+    <string name="native_re_cfg_fit">适应</string>
+    <string name="native_re_cfg_dot">复制 DOT</string>
+    <string name="native_re_cfg_title">控制流图</string>
+    <string name="native_re_decompile">反编译</string>
+    <string name="native_re_decompiling">正在用 Ghidra 反编译…</string>
+    <string name="native_re_decompile_note">Ghidra %1$s 原生反编译器 · AArch64 · 在本机运行。</string>
+    <string name="native_re_decompile_failed">反编译失败：%1$s</string>
+    <string name="native_re_compare">与另一个 ELF 比较…</string>
+    <string name="elf_compare_title">ELF 比较</string>
+    <string name="elf_compare_pick_left">选择第一个 ELF 文件</string>
+    <string name="elf_compare_pick_right">选择要比较的第二个 ELF 文件</string>
+    <string name="elf_compare_analyzing">正在分析文件…</string>
+    <string name="elf_compare_comparing">正在比较结构…</string>
+    <string name="elf_compare_failed">比较失败：%1$s</string>
+    <string name="elf_compare_done">%1$d 处节变化 · %2$d 处符号变化 · %3$d 处函数变化</string>
+    <string name="elf_compare_no_result">尚未比较</string>
+    <string name="elf_compare_identical">没有结构性差异</string>
+    <string name="elf_compare_static_note">仅静态比较，两个文件都未执行。字节级差异请见十六进制比较界面。</string>
+    <string name="elf_compare_files_line">A：%1$s
+B：%2$s</string>
+    <string name="elf_compare_totals">变化统计</string>
+    <string name="elf_compare_totals_line">节 +%1$d −%2$d ~%3$d
+符号 +%4$d −%5$d ~%6$d
+函数 +%7$d −%8$d ~%9$d</string>
+    <string name="elf_compare_truncated">变化列表已截断到 %1$d 条。</string>
+    <string name="elf_compare_tab_summary">概要</string>
+    <string name="elf_compare_tab_sections">节</string>
+    <string name="elf_compare_tab_symbols">符号</string>
+    <string name="elf_compare_tab_functions">函数</string>
+    <string name="elf_compare_tag_pair">配对</string>
+    <string name="elf_compare_tag_changed">已变更</string>
+    <string name="elf_compare_tag_added">新增</string>
+    <string name="elf_compare_tag_removed">移除</string>
+    <string name="elf_compare_section">节</string>
+    <string name="elf_compare_symbol">符号</string>
+    <string name="elf_compare_function">函数</string>
+    <string name="network_sftp_tab">SFTP</string>
+    <string name="network_sftp_address">sftp://服务器</string>
+    <string name="network_sftp_help">用用户名通过 SSH 连接 SFTP 服务器，再用密码或导入的私钥登录。使用 sftp://服务器 或 sftp://服务器:端口，默认端口为 22。浏览从账户主目录开始，该目录即连接根目录，因此无法输入远程路径。文件以本地副本方式打开，修改后请显式复制回去。</string>
+    <string name="network_sftp_username">SFTP 用户名（必填）</string>
+    <string name="network_sftp_username_required">请输入该账户的用户名</string>
+    <string name="network_sftp_password_required">请输入该账户的密码</string>
+    <string name="network_sftp_auth">登录方式</string>
+    <string name="network_sftp_choose_key">选择私钥文件</string>
+    <string name="network_sftp_key_none">未选择私钥</string>
+    <string name="network_sftp_key_selected">私钥：%1$s</string>
+    <string name="network_sftp_key_passphrase">私钥口令（可选）</string>
+    <string name="network_sftp_key_required">请选择一个私钥文件用于登录</string>
+    <string name="network_sftp_key_imported">私钥已导入：%1$s</string>
+    <string name="network_sftp_key_import_too_large">私钥文件过大（上限 1 MB）</string>
+    <string name="network_sftp_key_import_failed">无法读取私钥文件</string>
+    <string name="network_sftp_key_pinned">已在首次连接时固定 SFTP 主机密钥：%1$s</string>
+    <string name="network_sftp_key_fingerprint">主机密钥指纹（可选）</string>
+    <string name="network_sftp_key_help">可选。粘贴服务器管理员提供的 SHA256:… 或 MD5:… 值。留空时，首次连接会信任并保存实际看到的密钥。要忘记或替换已保存的密钥，请修改此栏并先保存再连接。</string>
+    <string name="network_sftp_key_invalid">请输入以 SHA256: 或 MD5: 开头的指纹，或留空</string>
+    <string name="network_sftp_key_cleared">主机密钥已移除。请先保存此连接再连接，以免继续使用旧的已保存密钥。</string>
+    <string name="network_sftp_key_cleared_saved">连接已在无主机密钥的情况下保存。下次连接将信任并保存新服务器提供的密钥。</string>
+    <string name="network_sftp_key_save_first">主机密钥已变化。请先保存此连接再连接，以免继续使用旧的已保存密钥。</string>
+    <string name="sftp_server">SFTP 服务器</string>
+    <string name="sftp_server_subtitle">通过 SSH/SFTP 安全共享一个文件夹</string>
+    <string name="sftp_server_status_stopped">SFTP 服务器已停止</string>
+    <string name="sftp_server_status_starting">正在启动 SFTP 服务器…</string>
+    <string name="sftp_server_status_stopping">正在停止 SFTP 服务器…</string>
+    <string name="sftp_server_status_running">SFTP 服务器运行中</string>
+    <string name="sftp_server_status_error">无法启动 SFTP 服务器：%1$s</string>
+    <string name="sftp_server_address">SFTP 地址（点击复制）</string>
+    <string name="sftp_server_root">共享文件夹</string>
+    <string name="sftp_server_root_hint">要共享的文件夹路径</string>
+    <string name="sftp_server_root_note">所选文件夹即 SFTP 根目录，用户无法浏览到其上层的路径。</string>
+    <string name="sftp_server_username">用户名</string>
+    <string name="sftp_server_password">密码（12 位以上）</string>
+    <string name="sftp_server_security_note">任何持有这组凭据的人都能读取并修改共享文件夹内的文件。请使用强密码，并且只在可信网络中启用服务器。SFTP 不会跟随或创建符号链接。</string>
+    <string name="sftp_server_share_all_title">共享全部共享存储？</string>
+    <string name="sftp_server_share_all_message">此文件夹包含设备的共享存储。任何登录的人都能读取、修改或删除其中的文件。只有确实打算全部开放时才继续。</string>
+    <string name="sftp_server_continue">继续</string>
+    <string name="sftp_server_start">启动 SFTP 服务器</string>
+    <string name="sftp_server_stop">停止 SFTP 服务器</string>
+    <string name="sftp_server_port_invalid">请选择 1024 到 65535 之间的端口</string>
+    <string name="sftp_server_username_invalid">请输入用户名（最多 64 个字符，不含空格）</string>
+    <string name="sftp_server_password_invalid">密码至少需要 12 个字符</string>
+    <string name="sftp_server_root_invalid">请选择一个存在且可读写的文件夹</string>
+    <string name="sftp_server_notification_channel">SFTP 服务器</string>
+    <string name="sftp_server_notification_permission">请允许通知，以便保持正在运行的服务器可见并易于停止。</string>
+    <string name="sftp_server_notification_text">正在端口 %1$d 上监听 SFTP 连接</string>
+    <string name="sftp_server_notification_stop">停止</string>
+    <string name="sftp_server_started">SFTP 服务器已在端口 %1$d 上启动</string>
+    <string name="sftp_server_stopped_toast">SFTP 服务器已停止</string>
+    <string name="http_file_server">HTTP 文件服务器</string>
+    <string name="http_file_server_subtitle">在局域网内用浏览器浏览并下载文件</string>
+    <string name="http_server_status_stopped">HTTP 文件服务器已停止</string>
+    <string name="http_server_status_starting">正在启动 HTTP 文件服务器…</string>
+    <string name="http_server_status_stopping">正在停止 HTTP 文件服务器…</string>
+    <string name="http_server_status_running">HTTP 文件服务器运行中（只读）</string>
+    <string name="http_server_status_writable">HTTP 文件服务器运行中（允许修改）</string>
+    <string name="http_server_status_error">无法启动 HTTP 文件服务器：%1$s</string>
+    <string name="http_server_port">端口</string>
+    <string name="http_server_root_hint">要共享的文件夹路径</string>
+    <string name="http_server_root_note">所选文件夹即 HTTP 根目录，浏览器无法离开该目录。</string>
+    <string name="http_server_pin">PIN 码（4 到 12 位数字）</string>
+    <string name="http_server_pin_note">在任意浏览器中打开地址并输入此 PIN。PIN 保存在应用设置中。</string>
+    <string name="http_server_security_note">只读访问：任何知道地址和 PIN 的人都能列出并下载共享文件夹内的文件。只在可信网络中启用服务器。</string>
+    <string name="http_server_allow_changes">允许上传、替换、删除以及新建文件夹</string>
+    <string name="http_server_security_writable_note">允许修改：任何知道地址和 PIN 的人都能上传、替换或删除共享文件夹内的文件，并新建文件夹。只在可信网络中启用服务器。</string>
+    <string name="http_server_start">启动 HTTP 服务器</string>
+    <string name="http_server_stop">停止 HTTP 服务器</string>
+    <string name="http_server_port_invalid">请选择 1024 到 65535 之间的端口</string>
+    <string name="http_server_pin_invalid">PIN 码需为 4 到 12 位数字</string>
+    <string name="http_server_root_invalid">请选择一个存在且可读的文件夹</string>
+    <string name="http_server_root_writable_invalid">请选择一个存在且可读写的文件夹</string>
+    <string name="http_server_notification_channel">HTTP 文件服务器</string>
+    <string name="http_server_notification_permission">请允许通知，以便保持正在运行的服务器可见并易于停止。</string>
+    <string name="http_server_notification_text">端口 %1$d 上提供只读 HTTP 访问</string>
+    <string name="http_server_notification_writable">端口 %1$d 上提供允许修改的 HTTP 访问</string>
+    <string name="http_server_notification_stop">停止</string>
+    <string name="http_server_stopped_toast">HTTP 文件服务器已停止</string>
+    <string name="network_s3">S3 / R2</string>
+    <string name="network_s3_address">https://端点/存储桶/前缀</string>
+    <string name="network_s3_region">区域</string>
+    <string name="network_s3_help">Path-style S3 端点：源站、存储桶与可选前缀。用户名是访问密钥，密码是私有密钥。区域默认 us-east-1，请填你的 AWS 存储桶区域，或对 Cloudflare R2 填 auto。请求在本地签名，私有密钥不会离开设备。</string>
+    <string name="epub_reader">EPUB 阅读器</string>
+    <string name="epub_previous">上一章</string>
+    <string name="epub_next">下一章</string>
+    <string name="epub_chapter_progress">%1$d / %2$d</string>
+    <string name="epub_open_failed">无法解析该 EPUB，它可能受 DRM 保护或已损坏。</string>
+    <string name="pdf_reader_settings">阅读设置</string>
+    <string name="pdf_settings_brightness">亮度</string>
+    <string name="pdf_settings_contrast">对比度</string>
+    <string name="pdf_settings_fit">页面适配</string>
+    <string name="pdf_settings_fit_width">适应宽度</string>
+    <string name="pdf_settings_fit_page">适应页面</string>
+    <string name="pdf_settings_reset">恢复默认</string>
+    <string name="log_inject_exit">在每个 return 前记录方法退出</string>
+    <string name="log_inject_exit_count">另外记录了 %1$d 个 return。</string>
+    <string name="log_inject_field_reads">记录字段读取（iget/sget）</string>
+    <string name="log_inject_field_writes">记录字段写入（iput/sput）</string>
+    <string name="log_inject_field_count">另外记录了 %1$d 次字段访问。</string>
+    <string name="log_inject_skipped_count">出于安全跳过 %1$d 个方法；原因见注入日志。</string>
+    <string name="class_menu_bytecode">字节码</string>
+    <string name="bytecode_viewer">字节码查看器</string>
+    <string name="bytecode_title">%1$s — 字节码</string>
+    <string name="bytecode_loading">正在反汇编字节码…</string>
+    <string name="bytecode_unreadable">无法反汇编 class 文件：%1$s</string>
+    <string name="bytecode_menu_copy">复制字节码</string>
+    <string name="bytecode_menu_share">分享字节码</string>
+    <string name="class_menu_edit">编辑方法体</string>
+    <string name="jasm_method_loading">正在读取方法…</string>
+    <string name="jasm_no_methods">该类没有可编辑的方法。</string>
+    <string name="jasm_save">保存方法</string>
+    <string name="jasm_saved">方法已保存，结构性备份保留为 .bak。</string>
+    <string name="jasm_save_failed">方法未保存</string>
+    <string name="jasm_editor_title">Jasm 方法编辑器</string>
+    <string name="jasm_unsaved_message">继续之前是否保存或丢弃该方法草稿？</string>
+    <string name="jasm_clipboard_truncated">已复制前 65,536 个字符。要获取完整的显示内容请使用分享。</string>
+    <string name="jasm_text_action_failed">无法复制或分享文本：%1$s</string>
+    <string name="hardening_rule_encrypt_strings">加密 DEX 代码中的字符串常量</string>
+    <string name="hardening_done_strings">已写入 %1$s（加密 %2$d 个字符串）</string>
+    <string name="hardening_done_mixed">已写入 %1$s（加密 %2$d 个字符串，修改 %3$d 处清单）</string>
+    <string name="hardening_strings_serialization_skipped">为保证代码有效，字符串加密已跳过 %1$d 个 DEX 文件。</string>
+    <string name="batch_chmod_chown_title">批量权限（%1$d 项）</string>
+    <string name="batch_chmod_mode">八进制模式（可选，例如 0755）</string>
+    <string name="batch_chown_owner">属主[:属组]（可选，例如 0:0）</string>
+    <string name="batch_chown_owner_hint">0:0 或 root:shell</string>
+    <string name="batch_ops_recursive">递归应用（-R）</string>
+    <string name="batch_ops_success">操作已完成</string>
+    <string name="batch_ops_failed">操作失败：%1$s</string>
+    <string name="batch_permissions">批量权限</string>
+    <string name="batch_ops_nothing">请输入要应用的八进制模式或属主</string>
+    <string name="batch_rename_natural_sort">自然数字顺序（1, 2, …, 10）</string>
+    <string name="batch_rename_drag_hint">拖动行可设定编号占位符使用的顺序。勾选自然顺序会重排一次列表；之后再拖动则以你的顺序为准。</string>
+    <string name="batch_rename_drag_handle">拖动把手</string>
+    <string name="dead_man_protection_title">DFRoot / 死人开关保护</string>
+    <string name="dead_man_protection_desc">拦截高风险 shell 命令、mount 重挂、对 /dev/block/ 的裸写，以及系统分区上的破坏性修改，并给出 5 秒安全倒计时。</string>
+    <string name="dead_man_protection_toggle">启用死人开关系统守卫</string>
+    <string name="dead_man_script_audit_toggle">审计 shell 命令与脚本</string>
+    <string name="dead_man_rules_button">受保护的规则</string>
+    <string name="dead_man_rules_title">受保护的分区与命令规则</string>
+    <string name="dead_man_rules_heading">受守卫的分区、路径与 shell 模式</string>
+    <string name="dead_man_title">死人开关安全警告</string>
+    <string name="dead_man_title_critical">DFRoot 关键系统守卫</string>
+    <string name="dead_man_critical_banner">严重：修改受保护的系统分区或裸块设备可能导致设备变砖（DFRoot / DirtyFlag 守卫）。</string>
+    <string name="dead_man_countdown_hint">请等待 %1$d 秒，确认前可先核对目标路径与风险。</string>
+    <string name="dead_man_wait_seconds">等待（%1$d 秒）</string>
+    <string name="dead_man_proceed">仍然继续</string>
+    <string name="dead_man_disable_warning_summary">关闭死人开关 / DFRoot 保护会移除执行前的安全倒计时。</string>
+    <string name="dead_man_disable_warning_reason">高风险 mount 重挂、/dev/block/ 写入和破坏性系统命令将在没有 5 秒安全闸门的情况下直接执行。</string>
+    <string name="dead_man_disable_confirm">关闭守卫</string>
+    <string name="dead_man_status_enabled_dfroot">已启用 — DFRoot 警告：检测到 root 且处于锁定/校验启动</string>
+    <string name="dead_man_status_enabled">已启用 — 系统分区与 shell 脚本受保护</string>
+    <string name="dead_man_status_disabled">已关闭 — 关键操作不会再显示倒计时警告</string>
+    <string name="clean_control_flow">清理控制流</string>
+    <string name="clean_control_flow_applied">控制流清理已应用</string>
+    <string name="clean_control_flow_none">没有可移除的 nop、goto 跳板或死指令</string>
+    <string name="clean_control_flow_stale">清理期间标签页发生了变化，请重试</string>
+    <string name="dex_resolve_res_ids">解析 @0x7f 资源 ID</string>
+    <string name="dex_resolve_res_none_found">当前标签页中没有匹配的 @0x7f 资源 ID</string>
+    <string name="dex_resolve_res_applied">已在当前 Smali 标签页标注 %1$d 个资源 ID</string>
+    <string name="dex_resolve_res_pick_apk">选择 APK 或 resources.arsc</string>
+    <string name="dex_resolve_res_stale">解析期间标签页发生了变化，请重试</string>
+    <string name="editor_status_cursor_description">光标位置</string>
+    <string name="editor_status_eol_description">换行符</string>
+    <string name="editor_status_charset_description">文件编码</string>
+    <string name="font_preview_custom_hint">在此输入自定义文本…</string>
+    <string name="font_preview_sample">敏捷的棕色狐狸跳过懒狗。
+ABCDEFGHIJKLMNOPQRSTUVWXYZ
+abcdefghijklmnopqrstuvwxyz
+0123456789 !?@#$%^&amp;*()</string>
+    <string name="font_metrics_paint">预览 %1$.0fsp | top: %2$.1f  ascent: %3$.1f  descent: %4$.1f  bottom: %5$.1f  leading: %6$.1f</string>
+    <string name="font_metrics_sfnt">%1$s · %2$d 个表 · %3$d UPM · hhea(%4$d / %5$d / 间隙 %6$d)</string>
+    <string name="keystore_generate_bks">生成 .bks（BouncyCastle KeyStore）</string>
+    <string name="keystore_rsa_2048">RSA 2048</string>
+    <string name="keystore_rsa_4096">RSA 4096</string>
+    <string name="keystore_invalid_rsa_size">RSA 密钥长度必须是 2048 或 4096</string>
+    <string name="keystore_generate_key">生成密钥</string>
+    <string name="keystore_format_pk8_pem">pk8 + pem</string>
+    <string name="keystore_format_jks">JKS</string>
+    <string name="keystore_format_bks">BKS</string>
+    <string name="keystore_copyright">© Radhe Krushna</string>
+    <string name="partition_guard_title">关键分区与挂载守卫</string>
+    <string name="partition_guard_critical_banner">严重：直接访问裸 /dev/block/ 分区或 boot/system 镜像可能导致不可恢复的启动失败。</string>
+    <string name="partition_guard_countdown_hint">请等待 %1$d 秒，期间会校验分区目标，然后再继续。</string>
+    <string name="partition_guard_wait">等待（%1$d 秒）</string>
+    <string name="partition_guard_flash_proceed">刷写分区</string>
+    <string name="partition_guard_mount_proceed">挂载镜像</string>
+    <string name="process_monitor_title">内存与进程监视器</string>
+    <string name="process_monitor_subtitle">面向 Android 所暴露进程的 PSS、VmRSS、Java 堆与强制停止控制</string>
+    <string name="process_ram_summary">内存：%1$s / %2$s（%3$d%%）</string>
+    <string name="process_heap_summary">应用 Java 堆：%1$s / %2$s  •  进程数：%3$d</string>
+    <string name="process_monitor_auto_refresh">自动刷新</string>
+    <string name="process_refresh">刷新</string>
+    <string name="process_filter_all">可见</string>
+    <string name="process_filter_user">用户</string>
+    <string name="process_filter_system">系统</string>
+    <string name="process_visibility_notice">标准模式仅显示 MP Manager。Root 或 Shizuku 可展开完整运行进程列表并启用强制停止。</string>
+    <string name="process_priv_root">Root 就绪</string>
+    <string name="process_priv_shizuku">Shizuku 就绪</string>
+    <string name="process_priv_standard">标准模式</string>
+    <string name="process_force_stop_btn">强制停止</string>
+    <string name="process_force_stop_title">强制停止 %1$s？</string>
+    <string name="process_force_stop_confirm">使用提权权限停止包 %1$s（PID %2$d）？</string>
+    <string name="process_force_stop_unprivileged_msg">直接强制停止需要 Root 或 Shizuku。要打开 Android 应用信息手动停止吗？</string>
+    <string name="process_open_app_info">应用信息</string>
+    <string name="process_app_info_unavailable">此设备上无法打开应用信息。</string>
+    <string name="process_stopped_ok">已停止 %1$s</string>
+    <string name="process_stopped_fail">停止 %1$s 失败</string>
+    <string name="process_cannot_stop_self">无法从 MP Manager 内部强制停止自身</string>
+    <string name="refactor_mode_repair">修复生成的资源名</string>
+    <string name="refactor_mode_obfuscate">混淆资源名（可还原）</string>
+    <string name="refactor_mode_restore">从 mapping.txt 还原名称</string>
+    <string name="resguard_prefix_hint">资源路径前缀（默认 r）</string>
+    <string name="resguard_mapping_pick">选择 mapping.txt</string>
+    <string name="resguard_mapping_missing">请选择此前混淆时导出的 mapping.txt</string>
+    <string name="resguard_obfuscated">已混淆 %1$s：%2$d 个条目、%3$d 条路径。映射：%4$s</string>
+    <string name="resguard_restored">已还原 %1$s 中的资源名（%2$d 个条目）</string>
+    <string name="shell_guard_title">高风险 shell 命令警告</string>
+    <string name="shell_guard_critical_banner">严重：该 shell 命令会修改受保护的系统分区、挂载状态或裸块设备，可能导致设备变砖。</string>
+    <string name="shell_guard_countdown_hint">请等待 %1$d 秒，期间可核对被标记的命令行，然后再继续。</string>
+    <string name="shell_guard_wait">等待（%1$d 秒）</string>
+    <string name="shell_guard_run_anyway">仍然运行</string>
+    <string name="shell_exit_running">运行中</string>
+    <string name="shell_exit_stopping">正在停止</string>
+    <string name="shell_exit_ready">退出 —</string>
+    <string name="shell_font_smaller">A-</string>
+    <string name="shell_font_larger">A+</string>
+    <string name="shell_local_tmp">/tmp</string>
+    <string name="shell_termux">Termux</string>
+    <string name="shell_termux_not_installed">未安装 Termux</string>
+    <string name="shell_termux_dispatched">已把命令发送到 Termux</string>
+    <string name="shell_termux_error">调用 Termux 失败：%1$s</string>
+    <string name="shell_tmp_requires_privilege">/data/local/tmp 需要 Root 或 Shizuku</string>
+    <string name="shell_termux_permission_requested">请授予 Termux 权限以运行该命令</string>
+    <string name="shell_detached_timeout">[进程已脱离 — 仍在后台运行或无响应]</string>
+    <string name="my_themes">我的主题</string>
+    <string name="theme_editor_new">新建主题</string>
+    <string name="theme_editor_empty">还没有保存的主题。可从当前主题或预设创建。</string>
+    <string name="theme_editor_from_current">基于当前主题</string>
+    <string name="theme_editor_preset_light">浅色预设</string>
+    <string name="theme_editor_preset_dark">深色预设</string>
+    <string name="theme_editor_import">从文件导入…</string>
+    <string name="theme_editor_imported">主题已导入。</string>
+    <string name="theme_editor_import_rejected">该文件不是有效主题（格式不对或超出大小限制）。</string>
+    <string name="theme_editor_export">导出</string>
+    <string name="theme_editor_exported">主题已导出。</string>
+    <string name="theme_editor_duplicate">创建副本</string>
+    <string name="theme_editor_copy_suffix">副本</string>
+    <string name="theme_editor_apply">应用</string>
+    <string name="theme_editor_applied">主题已应用。</string>
+    <string name="theme_editor_edit">编辑</string>
+    <string name="theme_editor_delete">删除</string>
+    <string name="theme_editor_deleted">主题已删除。</string>
+    <string name="theme_editor_delete_confirm">删除 %1$s？此操作无法撤销。</string>
+    <string name="theme_editor_row_description">%1$s，%2$s。点击查看选项。</string>
+    <string name="theme_editor_subtitle_applied">使用中</string>
+    <string name="theme_editor_subtitle_light">浅色</string>
+    <string name="theme_editor_subtitle_dark">深色</string>
+    <string name="theme_editor_title">编辑主题</string>
+    <string name="theme_editor_preview_description">主题预览：以所选配色、壁纸和图标展示文件列表，编辑时实时更新。</string>
+    <string name="theme_editor_name_hint">主题名称</string>
+    <string name="theme_editor_name_required">请先输入名称。</string>
+    <string name="theme_editor_default_name">我的主题</string>
+    <string name="theme_editor_light">浅色</string>
+    <string name="theme_editor_dark">深色</string>
+    <string name="theme_editor_save">保存</string>
+    <string name="theme_editor_saved">主题已保存。</string>
+    <string name="theme_editor_error">出错了，主题未作改动。</string>
+    <string name="theme_editor_apply_note">“应用”会保存主题并立即切换过去。上方预览在应用前即可编辑。</string>
+    <string name="theme_editor_section_colors">颜色</string>
+    <string name="theme_editor_colors_hint">点击色块即可修改。未设置的颜色沿用应用默认值。</string>
+    <string name="theme_editor_default">默认</string>
+    <string name="theme_editor_reset">重置</string>
+    <string name="theme_editor_color_description">%1$s，当前为 %2$s。双击可修改。</string>
+    <string name="theme_editor_color_nav_bar">导航栏</string>
+    <string name="theme_editor_color_status_bar">状态栏</string>
+    <string name="theme_editor_color_list_highlight">列表高亮</string>
+    <string name="theme_editor_color_folder_bg">文件夹图标色调</string>
+    <string name="theme_editor_color_file_bg">文件图标色调</string>
+    <string name="theme_editor_color_scrim">壁纸遮罩</string>
+    <string name="theme_editor_color_editor_slot">编辑器：%1$s</string>
+    <string name="theme_editor_section_images">图片</string>
+    <string name="theme_editor_section_syntax">编辑器语法配色</string>
+    <string name="theme_editor_syntax_hint">作用于编辑器中的代码高亮。未设置的类别沿用应用默认值。</string>
+    <string name="theme_editor_syntax_comment">注释</string>
+    <string name="theme_editor_syntax_keyword">关键字</string>
+    <string name="theme_editor_syntax_string">字符串</string>
+    <string name="theme_editor_syntax_number">数字</string>
+    <string name="theme_editor_syntax_type">类型</string>
+    <string name="theme_editor_syntax_function">函数</string>
+    <string name="theme_editor_syntax_operator">运算符</string>
+    <string name="theme_editor_syntax_variable">变量</string>
+    <string name="theme_editor_wallpaper">壁纸</string>
+    <string name="theme_editor_wallpaper_pick">选择图片</string>
+    <string name="theme_editor_wallpaper_scope">壁纸适用范围</string>
+    <string name="theme_editor_scope_files">仅文件列表</string>
+    <string name="theme_editor_scope_all">全部界面</string>
+    <string name="theme_editor_scope_none">不显示（关闭）</string>
+    <string name="theme_editor_file_type_icons">文件类型图标</string>
+    <string name="theme_editor_icons_summary">已设置 %1$d / %2$d 种文件类型</string>
+    <string name="theme_editor_icons_summary_variants">已设置 %1$d / %2$d 种文件类型（另有 %3$d 个明暗变体）</string>
+    <string name="theme_editor_parent_folder">上级文件夹</string>
+    <string name="theme_editor_icon_variant_base">基础</string>
+    <string name="theme_editor_icon_variant_light">浅色</string>
+    <string name="theme_editor_icon_variant_dark">深色</string>
+    <string name="theme_editor_icon_variants_hint">基础图标在所有场合生效。对应的浅色/深色变体为可选，在该模式激活时优先使用；清除变体会回落到基础图标。</string>
+    <string name="theme_editor_icon_row_description">%1$s 图标，%2$s。用按钮选择或清除。</string>
+    <string name="theme_editor_done">完成</string>
+    <string name="theme_editor_icon_pick">选择图标</string>
+    <string name="theme_editor_clear">清除</string>
+    <string name="theme_editor_image_set">已设置</string>
+    <string name="theme_editor_image_none">未设置</string>
+    <string name="theme_editor_image_rejected">该图片过大，或不是 PNG/JPEG 文件。</string>
+    <string name="theme_editor_section_launcher">启动器图标</string>
+    <string name="theme_editor_launcher">启动器图标</string>
+    <string name="theme_editor_choose">选择</string>
+    <string name="theme_editor_launcher_none">不修改</string>
+    <string name="archive_passwords_tool_title">压缩包密码</string>
+    <string name="archive_passwords_tool_subtitle">已保存的加密压缩包密码</string>
+    <string name="cat_web_preview">网页预览工作室</string>
+    <string name="web_preview_studio_title">网页预览工作室</string>
+    <string name="web_preview_studio_subtitle">HTML、CSS、JS 预览、检查器与素材库</string>
+    <string name="web_preview_studio_hint">预览完整的 HTML/CSS/JS 网站，检查响应式视口，实时监听文件变化，并调试脚本。</string>
+    <string name="tool_web_live_reload_title">实时重载</string>
+    <string name="tool_web_live_reload_subtitle">监听 HTML/CSS/JS 变化并自动刷新</string>
+    <string name="tool_web_responsive_title">响应式检查器</string>
+    <string name="tool_web_responsive_subtitle">测试手机、平板、自定义尺寸、方向与 DPR</string>
+    <string name="tool_web_console_title">JavaScript 控制台</string>
+    <string name="tool_web_console_subtitle">捕获日志、JS 异常与失败的请求</string>
+    <string name="tool_web_project_preview_title">项目预览</string>
+    <string name="tool_web_project_preview_subtitle">浏览多页面的本地 HTML 项目与资源</string>
+    <string name="wp_add_web_project">添加网页项目</string>
+    <string name="wp_choose_import_method">选择导入方式</string>
+    <string name="wp_import_html_file">添加 HTML 文件</string>
+    <string name="wp_import_html_file_desc">选择一个 .html 或 .htm 文件，并自动识别同目录资源</string>
+    <string name="wp_import_folder">添加文件夹（SAF / 本地）</string>
+    <string name="wp_import_folder_desc">选择整个项目目录，完整支持资源</string>
+    <string name="wp_import_archive">添加压缩包（ZIP）</string>
+    <string name="wp_import_archive_desc">检查 ZIP 内容、识别项目并安全预览</string>
+    <string name="wp_import_folder_saf">系统文件夹选择器（SAF）</string>
+    <string name="wp_import_folder_local">MPlite 文件夹浏览</string>
+    <string name="wp_recent_previews">最近预览</string>
+    <string name="wp_library_title">网页预览素材库</string>
+    <string name="wp_library_search_hint">按名称、入口或路径搜索素材库</string>
+    <string name="wp_library_empty">素材库中还没有网页项目。
+点“添加网页项目”，或在文件管理器中长按任意 HTML 文件、文件夹或 ZIP。</string>
+    <string name="wp_no_project_selected">未选择网页项目。请从素材库中选择或导入一个。</string>
+    <string name="wp_select_project">选择项目</string>
+    <string name="wp_switch_project">切换项目</string>
+    <string name="wp_independent_tools">工作室工具</string>
+    <string name="wp_status_supported">支持</string>
+    <string name="wp_status_partial">部分支持</string>
+    <string name="wp_status_unsupported">不支持</string>
+    <string name="wp_type_html">HTML 文件</string>
+    <string name="wp_type_folder">文件夹</string>
+    <string name="wp_type_archive">ZIP 压缩包</string>
+    <string name="wp_type_saf">SAF 文件夹</string>
+    <string name="wp_entry_point">入口：%1$s</string>
+    <string name="wp_imported_at">导入时间：%1$s</string>
+    <string name="wp_last_previewed">上次预览：%1$s</string>
+    <string name="wp_never_previewed">尚未预览</string>
+    <string name="wp_missing_deps_count">%1$d 个依赖缺失</string>
+    <string name="wp_action_open_preview">用网页预览打开</string>
+    <string name="wp_action_open_project_preview">在项目预览中打开</string>
+    <string name="wp_action_add_library">添加到网页预览素材库</string>
+    <string name="wp_action_inspect_structure">检查项目结构</string>
+    <string name="wp_action_refresh_detection">刷新项目识别</string>
+    <string name="wp_action_rename">重命名显示名称</string>
+    <string name="wp_action_change_entry">更换入口 HTML 文件</string>
+    <string name="wp_action_rescan">重新扫描项目</string>
+    <string name="wp_action_refresh_deps">刷新依赖</string>
+    <string name="wp_action_remove">从素材库移除</string>
+    <string name="wp_added_to_library">已将“%1$s”添加到网页预览素材库</string>
+    <string name="wp_removed_from_library">已从网页预览素材库移除</string>
+    <string name="wp_renamed_toast">项目已重命名</string>
+    <string name="wp_rescan_done">项目已重新扫描：%1$s</string>
+    <string name="wp_detection_refreshed">项目识别已刷新：%1$s</string>
+    <string name="wp_unsupported_project_error">所选项目中未找到有效的 HTML 入口。</string>
+    <string name="wp_archive_inspecting">正在检查压缩包…</string>
+    <string name="wp_archive_extracting">正在准备项目工作区…</string>
+    <string name="wp_archive_multi_project_title">选择压缩包中的网页项目</string>
+    <string name="wp_select_entry_title">选择 HTML 入口</string>
+    <string name="wp_zip_slip_blocked">已拦截不安全的压缩包路径（ZIP Slip 防护）。</string>
+    <string name="wp_corrupt_archive">无法读取压缩包，或压缩包已损坏。</string>
+    <string name="wp_lr_auto_monitor">自动监听</string>
+    <string name="wp_lr_watching">正在监听：%1$s</string>
+    <string name="wp_lr_paused">监听已暂停</string>
+    <string name="wp_lr_manual_refresh">立即重载</string>
+    <string name="wp_lr_reloads_count">重载次数：%1$d</string>
+    <string name="wp_lr_mode_css_hot">CSS 热替换</string>
+    <string name="wp_lr_mode_full">保留状态重载</string>
+    <string name="wp_lr_last_change">上次变化：%1$s（%2$s）</string>
+    <string name="wp_lr_waiting_changes">等待 HTML、CSS 或 JS 修改…</string>
+    <string name="wp_ri_preset_mobile_s">手机 S</string>
+    <string name="wp_ri_preset_mobile_m">手机 M</string>
+    <string name="wp_ri_preset_mobile_l">手机 L</string>
+    <string name="wp_ri_preset_tablet">平板</string>
+    <string name="wp_ri_preset_desktop">桌面</string>
+    <string name="wp_ri_preset_custom">自定义</string>
+    <string name="wp_ri_width_hint">宽（px）</string>
+    <string name="wp_ri_height_hint">高（px）</string>
+    <string name="wp_ri_rotate">旋转</string>
+    <string name="wp_ri_dpr_label">DPR：%1$sx</string>
+    <string name="wp_ri_zoom_label">缩放：%1$d%%</string>
+    <string name="wp_ri_dimensions_readout">%1$d × %2$d px · %3$s · %4$sx · %5$d%%</string>
+    <string name="wp_ri_portrait">竖屏</string>
+    <string name="wp_ri_landscape">横屏</string>
+    <string name="wp_ri_fit">适应</string>
+    <string name="wp_jc_filter_all">全部</string>
+    <string name="wp_jc_filter_log">日志</string>
+    <string name="wp_jc_filter_warn">警告</string>
+    <string name="wp_jc_filter_error">错误</string>
+    <string name="wp_jc_filter_network">失败请求</string>
+    <string name="wp_jc_search_hint">搜索控制台消息或 URL</string>
+    <string name="wp_jc_clear">清空</string>
+    <string name="wp_jc_empty">暂无控制台输出</string>
+    <string name="wp_jc_toggle_preview">切换预览</string>
+    <string name="wp_jc_details_title">日志条目详情</string>
+    <string name="wp_jc_copy_details">复制详情</string>
+    <string name="wp_jc_copied">已复制到剪贴板</string>
+    <string name="wp_pp_explorer">项目浏览器</string>
+    <string name="wp_pp_switch_entry">切换入口</string>
+    <string name="wp_pp_inspect">结构</string>
+    <string name="wp_pp_no_files">项目中未找到文件</string>
+    <string name="wp_pp_current_page">页面：%1$s</string>
+    <string name="wp_struct_title">项目结构</string>
+    <string name="wp_struct_status">识别状态：%1$s</string>
+    <string name="wp_struct_root">位置：%1$s</string>
+    <string name="wp_struct_counts">HTML：%1$d · CSS：%2$d · JS：%3$d · 图片：%4$d · 字体：%5$d</string>
+    <string name="wp_struct_entries">HTML 入口</string>
+    <string name="wp_struct_missing_deps">缺失的引用依赖</string>
+    <string name="wp_struct_no_missing">所有识别到的本地引用都存在。</string>
+    <string name="wp_external_link_title">打开外部链接？</string>
+    <string name="wp_external_link_msg">该预览阻止跳转到外部 URL：
+%1$s
+
+要在外部浏览器中打开吗？</string>
+    <string name="wp_open_external">在外部打开</string>
+    <string name="wp_preview_badge_cd">可用网页预览</string>
+    <string name="web_preview_studio_drawer_title">网页项目预览工作室</string>
+    <string name="wp_open_choice_preview_code">预览代码</string>
+    <string name="wp_open_choice_preview_code_desc">在应用内浏览器中渲染并运行该文件</string>
+    <string name="wp_open_choice_open_file">打开文件</string>
+    <string name="wp_open_choice_open_file_desc">用编辑器或文件查看器打开</string>
+    <string name="wp_open_choice_preview_web">在网页中预览</string>
+    <string name="wp_open_choice_preview_folder_desc">在浏览器中打开并预览该项目</string>
+    <string name="wp_open_choice_open_folder">打开文件夹</string>
+    <string name="wp_open_choice_open_folder_desc">显示文件夹内容</string>
+    <string name="wp_open_choice_preview_zip_desc">不先解压即可预览项目</string>
+    <string name="wp_open_choice_open_zip">打开压缩文件夹</string>
+    <string name="wp_open_choice_open_zip_desc">显示压缩包内容</string>
+    <string name="wp_open_subtitle_html">HTML 文件（%1$s）</string>
+    <string name="wp_open_subtitle_folder">网页项目文件夹</string>
+    <string name="wp_open_subtitle_zip">压缩包（%1$s）</string>
+    <string name="wp_open_incomplete_warning">项目不完整：%1$d 个依赖缺失（%2$s）</string>
+    <string name="shared_entry_web_preview">预览代码（网页预览）</string>
+    <string name="shared_entry_web_preview_permission_error">由于存储权限限制，无法读取该文件夹或文件。</string>
+    <string name="wp_lc_live_preview_title">实时预览</string>
+    <string name="wp_lc_code_editor_title">代码编辑器</string>
+    <string name="wp_lc_project_files_title">项目文件</string>
+    <string name="wp_lc_live_sync_on">实时同步：开</string>
+    <string name="wp_lc_live_sync_off">实时同步：关</string>
+    <string name="wp_lc_track_code_toggle">在预览中跟踪已编辑的代码</string>
+    <string name="wp_lc_track_code_on">在预览中跟踪已编辑的代码：开</string>
+    <string name="wp_lc_track_code_off">在预览中跟踪已编辑的代码：关</string>
+    <string name="wp_lc_previous_projects">之前的项目</string>
+    <string name="wp_lc_project_info">项目信息</string>
+    <string name="wp_lc_active_project_badge">当前</string>
+    <string name="wp_lc_no_recent_projects">历史中还没有之前的项目。</string>
+    <string name="wp_lc_btn_explorer">项目文件浏览器</string>
+    <string name="wp_lc_btn_preview_file">在实时视图中预览</string>
+    <string name="wp_lc_btn_expand_editor">展开编辑器</string>
+    <string name="wp_lc_btn_expand_preview">展开预览</string>
+    <string name="wp_lc_btn_expand_files">展开文件</string>
+    <string name="wp_lc_restore_split">恢复分栏视图</string>
+    <string name="wp_lc_expand_panel">展开面板</string>
+    <string name="wp_lc_inspect_tap">在预览中选择元素</string>
+    <string name="wp_lc_immersive_mode">沉浸式预览</string>
+    <string name="wp_lc_save_file">保存文件</string>
+    <string name="wp_lc_save_all">全部保存</string>
+    <string name="wp_lc_saved_toast">已保存 %1$s</string>
+    <string name="wp_lc_saved_all_toast">已保存 %1$d 个文件</string>
+    <string name="wp_lc_save_failed">保存 %1$s 失败：%2$s</string>
+    <string name="wp_lc_readonly_notice">只读项目（实时内存预览生效中）</string>
+    <string name="wp_lc_unsaved_dot">已修改</string>
+    <string name="wp_lc_unsaved_dialog_title">未保存的修改</string>
+    <string name="wp_lc_unsaved_dialog_msg">有 %1$d 个文件未保存。离开前要保存吗？</string>
+    <string name="wp_lc_discard">放弃</string>
+    <string name="wp_lc_search_code_hint">在当前文件中查找…</string>
+    <string name="wp_lc_search_files_hint">筛选项目文件…</string>
+    <string name="wp_lc_new_file">新建项目文件</string>
+    <string name="wp_lc_new_file_hint">例如 css/theme.css 或 about.html</string>
+    <string name="wp_lc_new_file_error">路径无效，或项目中已存在该文件。</string>
+    <string name="wp_lc_cursor_pos">第 %1$d 行，第 %2$d 列</string>
+    <string name="wp_lc_tracking_fallback_js">JS 第 %1$d 行（无静态 DOM 元素）</string>
+    <string name="wp_lc_tracking_no_match">预览中没有匹配的元素</string>
+    <string name="wp_lc_tracking_source_jumped">已跳转到 %1$s（第 %2$d 行）</string>
+    <string name="wp_lc_format_code">自动缩进行</string>
+    <string name="wp_lc_fold_all">折叠全部</string>
+    <string name="wp_lc_unfold_all">展开全部</string>
+    <string name="wp_lc_toggle_wrap">切换自动换行</string>
+    <string name="wp_lc_entry_badge">入口</string>
+    <string name="wp_lc_binary_asset_title">项目资源</string>
+    <string name="wp_lc_binary_asset_info">路径：%1$s
+类型：%2$s
+大小：%3$s</string>
+    <string name="wp_lc_copy_rel_path">复制相对路径</string>
+    <string name="wp_lc_error_dismiss">忽略</string>
+    <string name="wp_lc_close_tab_unsaved">不保存修改就关闭“%1$s”？</string>
+    <string name="wp_lc_workspace_help">实时编码技巧</string>
+    <string name="wp_lc_workspace_help_msg">• 拖动中间的把手可调整预览与编辑器的比例。
+• 编辑内容在保存到磁盘前就已实时同步；点“保存”才会写入文件。
+• 开启跟踪模式可在预览中高亮已编辑的 HTML/CSS；也可点目标图标在预览中选取元素并跳转到对应 HTML 行。
+• 项目文件只浏览当前项目工作区。</string>
+    <string name="wp_eruda_dev_tools">Eruda 开发者工具</string>
+    <string name="wp_eruda_toggle_cd">切换 Eruda 开发者工具</string>
+    <string name="wp_eruda_back_to_editor">返回代码编辑器</string>
+    <string name="wp_eruda_close">关闭 Eruda</string>
+    <string name="wp_eruda_load_failed">无法在此页面上初始化 Eruda 开发者工具。</string>
+    <integer-array name="framework_versions">
+        <item>22</item>
+        <item>23</item>
+        <item>24</item>
+        <item>25</item>
+        <item>26</item>
+        <item>27</item>
+        <item>28</item>
+        <item>29</item>
+        <item>30</item>
+        <item>31</item>
+        <item>32</item>
+        <item>33</item>
+        <item>34</item>
+        <item>35</item>
+        <item>36</item>
+    </integer-array>
+    <string-array name="theme_entries">
+        <item>Dracula</item>
+        <item>Eclipse</item>
+        <item>VS2019</item>
+        <item>GitHub</item>
+        <item>NotepadXX</item>
+    </string-array>
+    <string-array name="theme_values">
+        <item>drac</item>
+        <item>ecl</item>
+        <item>vs</item>
+        <item>gh</item>
+        <item>np</item>
+    </string-array>
+    <string-array name="install_locations">
+        <item>自动</item>
+        <item>仅内部存储</item>
+        <item>优先外部存储</item>
+        <item>默认</item>
+    </string-array>
+    <string-array name="font_styles">
+        <item>常规</item>
+        <item>等宽</item>
+    </string-array>
+    <string-array name="font_style_values">
+        <item>normal</item>
+        <item>monospace</item>
+    </string-array>
+    <string-array name="font_sizes">
+        <item>8</item>
+        <item>10</item>
+        <item>12</item>
+        <item>14</item>
+        <item>16</item>
+        <item>18</item>
+        <item>20</item>
+        <item>22</item>
+        <item>24</item>
+        <item>26</item>
+        <item>28</item>
+        <item>30</item>
+    </string-array>
+    <string-array name="font_size_values">
+        <item>8</item>
+        <item>10</item>
+        <item>12</item>
+        <item>14</item>
+        <item>16</item>
+        <item>18</item>
+        <item>20</item>
+        <item>22</item>
+        <item>24</item>
+        <item>26</item>
+        <item>28</item>
+        <item>30</item>
+    </string-array>
+    <string-array name="gemini_model_entries">
+        <item>Gemini 4 Argon</item>
+        <item>Gemini 3.8 Flash</item>
+        <item>Gemini 3.6 Flash</item>
+        <item>Gemini 3.5 Flash-Lite</item>
+        <item>Gemini Flash（最新）</item>
+    </string-array>
+    <string-array name="gemini_model_values">
+        <item>gemini-4-argon</item>
+        <item>gemini-3.8-flash</item>
+        <item>gemini-3.6-flash</item>
+        <item>gemini-3.5-flash-lite</item>
+        <item>gemini-flash-latest</item>
+    </string-array>
+    <string-array name="pref_magnifier_size_entries">
+        <item>大</item>
+        <item>中</item>
+        <item>小</item>
+    </string-array>
+    <string-array name="pref_magnifier_size_values">
+        <item>large</item>
+        <item>medium</item>
+        <item>small</item>
+    </string-array>
+    <string-array name="pref_capture_range_entries">
+        <item>大</item>
+        <item>中</item>
+        <item>小</item>
+    </string-array>
+    <string-array name="pref_capture_range_values">
+        <item>large</item>
+        <item>medium</item>
+        <item>small</item>
+    </string-array>
+    <string-array name="pref_capture_speed_entries">
+        <item>快</item>
+        <item>正常</item>
+        <item>慢</item>
+    </string-array>
+    <string-array name="pref_capture_speed_values">
+        <item>fast</item>
+        <item>normal</item>
+        <item>slow</item>
+    </string-array>
+    <string-array name="line_spacing_entries">
+        <item>1.0x（正常）</item>
+        <item>1.1x（默认）</item>
+        <item>1.2x</item>
+        <item>1.3x</item>
+        <item>1.4x</item>
+        <item>1.5x</item>
+        <item>1.75x</item>
+        <item>2.0x</item>
+    </string-array>
+    <string-array name="line_spacing_values">
+        <item>1.0</item>
+        <item>1.1</item>
+        <item>1.2</item>
+        <item>1.3</item>
+        <item>1.4</item>
+        <item>1.5</item>
+        <item>1.75</item>
+        <item>2.0</item>
+    </string-array>
+    <string-array name="native_re_tabs">
+        <item>概览</item>
+        <item>ELF</item>
+        <item>函数</item>
+        <item>符号</item>
+        <item>导入</item>
+        <item>导出</item>
+        <item>字符串</item>
+        <item>交叉引用</item>
+        <item>JNI</item>
+        <item>报告</item>
+    </string-array>
+    <string-array name="network_sftp_auth_options">
+        <item>密码</item>
+        <item>私钥</item>
+    </string-array>
 </resources>
