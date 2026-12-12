@@ -17,7 +17,6 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.CountDownTimer;
 import android.util.TypedValue;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -203,7 +202,7 @@ public final class PartitionSafetyGuard {
                                     @NonNull Runnable onProceed) {
         SafetyConfirmation.start(activity, onProceed, null, confirmation -> {
             if (!isEnabled(activity)) confirmation.proceed();
-            else showCountdownDialog(activity, assessPartitionFlash(
+            else showGuardDialog(activity, assessPartitionFlash(
                     blockTargets, imageFile != null ? imageFile.getAbsolutePath() : null),
                     activity.getString(R.string.partition_guard_flash_proceed), confirmation);
         });
@@ -244,44 +243,15 @@ public final class PartitionSafetyGuard {
         }
 
         CharSequence readyLabel = pos.getText();
-        final boolean[] countdownDone = {false};
-        pos.setEnabled(false);
-        pos.setAlpha(0.55f);
-
+        // No forced wait: the risk assessment above already decided this target
+        // is dangerous, and the dialog lists it. An acknowledgement checkbox,
+        // when the caller supplied one, still gates the button on its own.
+        pos.setText(readyLabel);
+        pos.setAlpha(1.0f);
+        pos.setEnabled(requiredAckCheckbox == null || requiredAckCheckbox.isChecked());
         if (requiredAckCheckbox != null) {
-            requiredAckCheckbox.setOnCheckedChangeListener((b, checked) ->
-                    pos.setEnabled(countdownDone[0] && checked));
+            requiredAckCheckbox.setOnCheckedChangeListener((b, checked) -> pos.setEnabled(checked));
         }
-
-        final CountDownTimer[] timerHolder = new CountDownTimer[1];
-        SafetyConfirmation.start(activity, () -> { }, null, confirmation -> {
-            confirmation.bindDialog(dialog, () -> {
-                if (timerHolder[0] != null) timerHolder[0].cancel();
-            });
-        });
-        CountDownTimer timer = new CountDownTimer(COUNTDOWN_SECONDS * 1000L, 250L) {
-            @Override
-            public void onTick(long millisUntilFinished) {
-                if (!AppExecutors.isActivityAlive(activity)) { dialog.dismiss(); return; }
-                if (!dialog.isShowing()) return;
-                int secs = Math.max(1, (int) Math.ceil(millisUntilFinished / 1000.0));
-                pos.setText(activity.getString(R.string.partition_guard_wait, secs));
-                pos.setEnabled(false);
-                pos.setAlpha(0.55f);
-            }
-
-            @Override
-            public void onFinish() {
-                if (!AppExecutors.isActivityAlive(activity)) { dialog.dismiss(); return; }
-                if (!dialog.isShowing()) return;
-                countdownDone[0] = true;
-                pos.setText(readyLabel);
-                pos.setAlpha(1.0f);
-                pos.setEnabled(requiredAckCheckbox == null || requiredAckCheckbox.isChecked());
-            }
-        };
-        timerHolder[0] = timer;
-        timer.start();
     }
 
     public static void confirmMount(@Nullable Activity activity,
@@ -306,15 +276,15 @@ public final class PartitionSafetyGuard {
                         Collections.singletonList(imageFile.getAbsolutePath()));
             }
             if (!isEnabled(activity) || !risk.requiresCountdown) confirmation.proceed();
-            else showCountdownDialog(activity, risk,
+            else showGuardDialog(activity, risk,
                     activity.getString(R.string.partition_guard_mount_proceed), confirmation);
         });
     }
 
-    private static void showCountdownDialog(@NonNull Activity activity,
-                                            @NonNull PartitionRisk risk,
-                                            @NonNull String proceedLabel,
-                                            @NonNull SafetyConfirmation confirmation) {
+    private static void showGuardDialog(@NonNull Activity activity,
+                                        @NonNull PartitionRisk risk,
+                                        @NonNull String proceedLabel,
+                                        @NonNull SafetyConfirmation confirmation) {
 
         int pad = dp(activity, 18);
         LinearLayout root = new LinearLayout(activity);
@@ -377,65 +347,35 @@ public final class PartitionSafetyGuard {
         hint.setPadding(0, dp(activity, 10), 0, 2);
         hint.setTextSize(12f);
         hint.setTextColor(onSurfVar);
-        hint.setText(activity.getString(R.string.partition_guard_countdown_hint, COUNTDOWN_SECONDS));
+        hint.setText(activity.getString(R.string.partition_guard_confirm_hint));
         root.addView(hint);
 
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(root);
 
-        final CountDownTimer[] timerHolder = new CountDownTimer[1];
         AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
                 .setIcon(android.R.drawable.ic_dialog_alert)
                 .setTitle(R.string.partition_guard_title)
                 .setView(scroll)
                 .setCancelable(true)
-                .setPositiveButton(activity.getString(R.string.partition_guard_wait, COUNTDOWN_SECONDS),
-                        (d, w) -> {
-                            if (timerHolder[0] != null) timerHolder[0].cancel();
-                            confirmation.proceed();
-                        })
-                .setNegativeButton(android.R.string.cancel, (d, w) -> {
-                    if (timerHolder[0] != null) timerHolder[0].cancel();
-                    confirmation.cancel();
-                })
+                .setPositiveButton(proceedLabel, (d, w) -> confirmation.proceed())
+                .setNegativeButton(android.R.string.cancel, (d, w) -> confirmation.cancel())
                 .create();
 
-        dialog.setOnCancelListener(d -> {
-            if (timerHolder[0] != null) timerHolder[0].cancel();
-            confirmation.cancel();
-        });
-
-        confirmation.bindDialog(dialog, () -> {
-            if (timerHolder[0] != null) timerHolder[0].cancel();
-        });
+        dialog.setOnCancelListener(d -> confirmation.cancel());
 
         dialog.setOnShowListener(dlg -> confirmation.runOnUi(() -> {
             Button pos = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            if (pos == null) { dialog.dismiss(); return; }
-            pos.setEnabled(false);
-            pos.setAlpha(0.55f);
+            if (pos == null) {
+                dialog.dismiss();
+                return;
+            }
+            // No forced wait: the target list and risk text above are the gate.
             pos.setTextColor(MaterialColors.getColor(
                     activity, com.google.android.material.R.attr.colorError, Color.parseColor("#FF5252")));
-            CountDownTimer timer = new CountDownTimer(COUNTDOWN_SECONDS * 1000L, 1000L) {
-                @Override
-                public void onTick(long millisUntilFinished) {
-                    if (!dialog.isShowing()) return;
-                    int secs = Math.max(1, (int) Math.ceil(millisUntilFinished / 1000.0));
-                    pos.setText(activity.getString(R.string.partition_guard_wait, secs));
-                    pos.setEnabled(false);
-                    pos.setAlpha(0.55f);
-                }
-
-                @Override
-                public void onFinish() {
-                    if (!dialog.isShowing()) return;
-                    pos.setText(proceedLabel);
-                    pos.setAlpha(1.0f);
-                    pos.setEnabled(true);
-                }
-            };
-            timerHolder[0] = timer;
-            timer.start();
+            pos.setText(proceedLabel);
+            pos.setAlpha(1.0f);
+            pos.setEnabled(true);
             DialogUtil.keepButtonsHorizontal(dialog);
         }));
         dialog.show();

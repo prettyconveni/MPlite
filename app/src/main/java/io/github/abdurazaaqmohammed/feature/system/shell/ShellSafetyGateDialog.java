@@ -13,7 +13,6 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.CountDownTimer;
 import android.util.TypedValue;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -76,7 +75,7 @@ public final class ShellSafetyGateDialog {
                     ShellCommandAuditor.AuditResult audit = ShellCommandAuditor.audit(
                             commandOrScript, cwd, ShellSafetyGateDialog::readScript);
                     confirmation.runOnUi(() -> {
-                        if (audit.hasHighRiskFindings()) showCountdownDialog(activity, audit, confirmation);
+                        if (audit.hasHighRiskFindings()) showGuardDialog(activity, audit, confirmation);
                         else confirmation.proceed();
                     });
                 } catch (RuntimeException failure) {
@@ -91,7 +90,7 @@ public final class ShellSafetyGateDialog {
                 && DeadManProtectionManager.isScriptAuditEnabled(context);
     }
 
-    private static void showCountdownDialog(@NonNull Activity activity,
+    private static void showGuardDialog(@NonNull Activity activity,
                                             @NonNull ShellCommandAuditor.AuditResult audit,
                                             @NonNull SafetyConfirmation confirmation) {
 
@@ -168,65 +167,34 @@ public final class ShellSafetyGateDialog {
         hintTv.setPadding(0, dp(activity, 10), 0, 2);
         hintTv.setTextSize(12f);
         hintTv.setTextColor(onSurfVar);
-        hintTv.setText(activity.getString(R.string.shell_guard_countdown_hint, ShellCommandAuditor.COUNTDOWN_SECONDS));
+        hintTv.setText(activity.getString(R.string.shell_guard_confirm_hint));
         container.addView(hintTv);
 
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(container);
 
-        final CountDownTimer[] timerHolder = new CountDownTimer[1];
         AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
                 .setIcon(android.R.drawable.ic_dialog_alert)
                 .setTitle(R.string.shell_guard_title)
                 .setView(scroll)
                 .setCancelable(true)
-                .setPositiveButton(activity.getString(R.string.shell_guard_wait, ShellCommandAuditor.COUNTDOWN_SECONDS),
-                        (d, w) -> {
-                            if (timerHolder[0] != null) timerHolder[0].cancel();
-                            confirmation.proceed();
-                        })
-                .setNegativeButton(android.R.string.cancel, (d, w) -> {
-                    if (timerHolder[0] != null) timerHolder[0].cancel();
-                    confirmation.cancel();
-                })
+                .setPositiveButton(R.string.shell_guard_run_anyway, (d, w) -> confirmation.proceed())
+                .setNegativeButton(android.R.string.cancel, (d, w) -> confirmation.cancel())
                 .create();
 
-        dialog.setOnCancelListener(d -> {
-            if (timerHolder[0] != null) timerHolder[0].cancel();
-            confirmation.cancel();
-        });
-
-        confirmation.bindDialog(dialog, () -> {
-            if (timerHolder[0] != null) timerHolder[0].cancel();
-        });
+        dialog.setOnCancelListener(d -> confirmation.cancel());
 
         dialog.setOnShowListener(dlg -> confirmation.runOnUi(() -> {
             Button pos = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            if (pos == null) { dialog.dismiss(); return; }
-            pos.setEnabled(false);
-            pos.setAlpha(0.55f);
+            if (pos == null) {
+                dialog.dismiss();
+                return;
+            }
+            // No forced wait: the flagged command lines above are the warning.
             pos.setTextColor(MaterialColors.getColor(
                     activity, com.google.android.material.R.attr.colorError, Color.parseColor("#FF5252")));
-            CountDownTimer timer = new CountDownTimer(ShellCommandAuditor.COUNTDOWN_SECONDS * 1000L, 1000L) {
-                @Override
-                public void onTick(long millisUntilFinished) {
-                    if (!dialog.isShowing()) return;
-                    int secs = Math.max(1, (int) Math.ceil(millisUntilFinished / 1000.0));
-                    pos.setText(activity.getString(R.string.shell_guard_wait, secs));
-                    pos.setEnabled(false);
-                    pos.setAlpha(0.55f);
-                }
-
-                @Override
-                public void onFinish() {
-                    if (!dialog.isShowing()) return;
-                    pos.setText(R.string.shell_guard_run_anyway);
-                    pos.setAlpha(1.0f);
-                    pos.setEnabled(true);
-                }
-            };
-            timerHolder[0] = timer;
-            timer.start();
+            pos.setAlpha(1.0f);
+            pos.setEnabled(true);
             DialogUtil.keepButtonsHorizontal(dialog);
         }));
         dialog.show();

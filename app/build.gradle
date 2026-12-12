@@ -17,7 +17,7 @@ android {
         minSdk 23
         targetSdk 37
         multiDexEnabled true
-        versionCode 37
+        versionCode 38
         versionName "1.2.3"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // Sentinel CMake arguments: part of AGP's native configuration hash,

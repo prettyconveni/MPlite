@@ -4207,6 +4207,7 @@ abcdefghijklmnopqrstuvwxyz
     <string name="partition_guard_title">关键分区与挂载守卫</string>
     <string name="partition_guard_critical_banner">严重：直接访问裸 /dev/block/ 分区或 boot/system 镜像可能导致不可恢复的启动失败。</string>
     <string name="partition_guard_countdown_hint">请等待 %1$d 秒，期间会校验分区目标，然后再继续。</string>
+    <string name="partition_guard_confirm_hint">请核对上方的分区目标后再继续，确认后立即开始写入。</string>
     <string name="partition_guard_wait">等待（%1$d 秒）</string>
     <string name="partition_guard_flash_proceed">刷写分区</string>
     <string name="partition_guard_mount_proceed">挂载镜像</string>
@@ -4243,6 +4244,7 @@ abcdefghijklmnopqrstuvwxyz
     <string name="shell_guard_title">高风险 shell 命令警告</string>
     <string name="shell_guard_critical_banner">严重：该 shell 命令会修改受保护的系统分区、挂载状态或裸块设备，可能导致设备变砖。</string>
     <string name="shell_guard_countdown_hint">请等待 %1$d 秒，期间可核对被标记的命令行，然后再继续。</string>
+    <string name="shell_guard_confirm_hint">请核对上方被标记的命令行后再执行，确认后命令会立即运行。</string>
     <string name="shell_guard_wait">等待（%1$d 秒）</string>
     <string name="shell_guard_run_anyway">仍然运行</string>
     <string name="shell_exit_running">运行中</string>
