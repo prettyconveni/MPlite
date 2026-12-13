@@ -9,9 +9,14 @@ import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.feature.apk.SignWrapper;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.preference.PreferenceManager;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import com.reandroid.apk.APKLogger;
 
 import java.io.File;
@@ -30,6 +35,21 @@ public final class JiaguUnpackDialog {
 
     private JiaguUnpackDialog() {}
 
+    private static AlertDialog showDialog(MaterialAlertDialogBuilder builder) {
+        AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        applyDialogChrome(dialog);
+        return dialog;
+    }
+
+    private static void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
     public static void show(MainActivity context, File file) {
         AppExecutors.io().execute(() -> {
             String pkg = null;
@@ -43,23 +63,21 @@ public final class JiaguUnpackDialog {
                 return;
             }
             if (!jiagu) {
-                context.handler.post(() -> new MaterialAlertDialogBuilder(context)
+                context.handler.post(() -> showDialog(BaseDialog.builder(context)
                         .setTitle(R.string.jiagu_unpack)
                         .setMessage(R.string.jiagu_not_protected)
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show());
+                        .setPositiveButton(android.R.string.ok, null)));
                 return;
             }
             String packageName = pkg;
             File dump = JiaguDumpEngine.latestDump(context, packageName);
             if (dump == null) {
-                context.handler.post(() -> new MaterialAlertDialogBuilder(context)
+                context.handler.post(() -> showDialog(BaseDialog.builder(context)
                         .setTitle(R.string.jiagu_unpack)
                         .setMessage(context.getString(R.string.jiagu_no_dump, packageName))
                         .setNegativeButton(android.R.string.cancel, null)
                         .setPositiveButton(R.string.jiagu_open_dumper, (d, w) ->
-                                JiaguDumpDialog.show(context, packageName))
-                        .show());
+                                JiaguDumpDialog.show(context, packageName))));
                 return;
             }
             List<File> dexes = new ArrayList<>();
@@ -70,24 +88,22 @@ public final class JiaguUnpackDialog {
                 }
             }
             if (dexes.isEmpty()) {
-                context.handler.post(() -> new MaterialAlertDialogBuilder(context)
+                context.handler.post(() -> showDialog(BaseDialog.builder(context)
                         .setTitle(R.string.jiagu_unpack)
                         .setMessage(context.getString(R.string.jiagu_no_dump, packageName))
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show());
+                        .setPositiveButton(android.R.string.ok, null)));
                 return;
             }
             int dexCount = dexes.size();
             String dumpPath = dump.getAbsolutePath();
             boolean autosign = PreferenceManager.getDefaultSharedPreferences(context)
                     .getBoolean("autosign", true);
-            context.handler.post(() -> new MaterialAlertDialogBuilder(context)
+            context.handler.post(() -> showDialog(BaseDialog.builder(context)
                     .setTitle(R.string.jiagu_unpack)
                     .setMessage(context.getString(R.string.jiagu_unpack_confirm, dexCount, dumpPath))
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(R.string.jiagu_unpack, (d, w) ->
-                            run(context, file, dexes, autosign))
-                    .show());
+                            run(context, file, dexes, autosign))));
         });
     }
 

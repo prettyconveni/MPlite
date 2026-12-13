@@ -66,14 +66,13 @@
     <string name="network_storage_free">%1$s free · Total space unavailable</string>
     <string name="network_ftp_create_unsupported">Creating entries in FTP panes is not supported here.</string>
     <string name="sftp_server">SFTP server</string>
-    <string name="sftp_server_subtitle">Share a folder securely over SSH/SFTP</string>
+
     <string name="sftp_server_status_stopped">SFTP server is stopped</string>
     <string name="sftp_server_status_starting">Starting SFTP server…</string>
     <string name="sftp_server_status_stopping">Stopping SFTP server…</string>
     <string name="sftp_server_status_running">SFTP server is running</string>
     <string name="sftp_server_status_error">Could not start SFTP server: %1$s</string>
-    <string name="sftp_server_address">SFTP address (tap to copy)</string>
-    <string name="sftp_server_root">Shared folder</string>
+
     <string name="sftp_server_root_hint">Folder path to expose</string>
     <string name="sftp_server_root_note">The selected folder is the SFTP root. Users cannot browse above it.</string>
     <string name="sftp_server_username">Username</string>
@@ -89,10 +88,9 @@
     <string name="sftp_server_password_invalid">Use a password at least 12 characters long</string>
     <string name="sftp_server_root_invalid">Choose an existing readable and writable folder</string>
     <string name="sftp_server_notification_channel">SFTP server</string>
-    <string name="sftp_server_notification_permission">Allow notifications to keep the running server visible and easy to stop.</string>
     <string name="sftp_server_notification_text">Listening for SFTP connections on port %1$d</string>
     <string name="sftp_server_notification_stop">Stop</string>
-    <string name="sftp_server_started">SFTP server started on port %1$d</string>
+
     <string name="sftp_server_stopped_toast">SFTP server stopped</string>
     <string name="http_file_server">HTTP file server</string>
     <string name="http_file_server_subtitle">Browse and download files from a browser on your network</string>
@@ -104,9 +102,13 @@
     <string name="http_server_status_error">Could not start HTTP file server: %1$s</string>
     <string name="http_server_port">Port</string>
     <string name="http_server_root_hint">Folder path to expose</string>
+    <string name="http_server_choose_root">Choose folder</string>
     <string name="http_server_root_note">The selected folder is the HTTP root. Browsers cannot leave it.</string>
     <string name="http_server_pin">PIN (4 to 12 digits)</string>
     <string name="http_server_pin_note">Open the address in any browser and enter this PIN. The PIN is stored in app settings.</string>
+    <string name="http_server_pin_copy">Copy PIN</string>
+    <string name="http_server_pin_new">New PIN</string>
+    <string name="http_server_pin_regenerated">New PIN generated. Start the server to apply it.</string>
     <string name="http_server_security_note">Read-only access: anyone with the address and PIN can list and download files inside the shared folder. Only enable the server on a trusted network.</string>
     <string name="http_server_allow_changes">Allow uploads, replacements, deletions and new folders</string>
     <string name="http_server_security_writable_note">Changes allowed: anyone with the address and PIN can upload, replace or delete files, and create folders inside the shared folder. Only enable the server on a trusted network.</string>

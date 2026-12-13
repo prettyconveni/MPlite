@@ -71,7 +71,12 @@ public final class StartupPrivileges {
                     handler.post(refreshSidebar);
                 }
             } else {
-                rm.setWorkingMode(WorkingModePrefs.WorkingMode.NON_ROOT);
+                // Startup root did not take effect: refresh only the legacy
+                // working_mode mirror from the (unchanged) channel switches.
+                // setWorkingMode(NON_ROOT) here would clear the root and
+                // Shizuku channel preferences at every startup — and lose
+                // the user's intent just because one startup probe failed.
+                WorkingModePrefs.refreshMirror(activity);
             }
         }
         try {

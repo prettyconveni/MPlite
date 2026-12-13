@@ -2094,13 +2094,18 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                         } else t.textEncoding.write(f.getEditor().getText(), os);
                         written = true;
                     } catch (Exception ignored) { }
-                    if (written) {
-                        if (!temporary.renameTo(cache)) {
-                            try { FileUtils.copyFile(temporary, cache); written = true; } catch (Exception ignored) { }
-                        }
+                    if (written && !temporary.renameTo(cache)) {
+                        written = false;
+                        try {
+                            FileUtils.copyFile(temporary, cache);
+                            written = true;
+                        } catch (Exception ignored) { }
+                        //noinspection ResultOfMethodCallIgnored
+                        temporary.delete();
+                    } else if (!written) {
+                        //noinspection ResultOfMethodCallIgnored
+                        temporary.delete();
                     }
-                    //noinspection ResultOfMethodCallIgnored
-                    if (!written) temporary.delete();
                 }
             }
             f.getEditor().release();

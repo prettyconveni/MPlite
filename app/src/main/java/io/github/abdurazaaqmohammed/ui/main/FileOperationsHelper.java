@@ -302,7 +302,7 @@ public class FileOperationsHelper {
         }
 
         Map<String, FileUtils.Measure> byPath = new HashMap<>();
-        if (!paths.isEmpty() && PrivilegeManager.Files.active(context) == PrivilegeManager.Backend.ROOT) {
+        if (!paths.isEmpty() && PrivilegeManager.Files.fileBackend(context) == PrivilegeManager.Backend.ROOT) {
             FileUtils.MeasureSet nativeTotals = PrivilegeManager.Native.scan(context, paths);
             if (nativeTotals != null) {
                 for (int i = 0; i < paths.size(); i++) byPath.put(paths.get(i), nativeTotals.each.get(i));
@@ -661,7 +661,7 @@ public class FileOperationsHelper {
                 opFiles += im.files;
             }
             if (!ops.isEmpty()) {
-                PrivilegeManager.Backend moveBackend = PrivilegeManager.Files.active(context);
+                PrivilegeManager.Backend moveBackend = PrivilegeManager.Files.fileBackend(context);
                 boolean mpioHandlesMove = moveBackend == PrivilegeManager.Backend.ROOT
                         || (moveBackend == PrivilegeManager.Backend.SHIZUKU
                             && PrivilegeManager.Native.hasNativeBinary(context));
@@ -681,8 +681,9 @@ public class FileOperationsHelper {
                     done += opFiles;
                     advanceActiveProgress(done, totalFiles);
                 } catch (Exception e) {
-                    // A cancelled batch must not fall through to the plain
-                    // copy path below: the user asked to stop.
+                    // A cancelled native batch must not fall through to the plain path.
+                    // A failed batch may still have moved some items, so other
+                    // failures fall through to the per-item salvage loop below.
                     if (TransferCancelledException.isCancellation(e)) throw e;
                 } finally {
                     if (poller != null) poller.stop();
@@ -773,7 +774,7 @@ public class FileOperationsHelper {
                     FileUtils.copyFile(f, dest, listener);
                     PrivilegeManager.Files.preserveTime(context, f.getAbsolutePath(), dest.getAbsolutePath());
                 }
-                if (copySize(f) != copySize(dest)) {
+                if (!dest.exists() || copySize(f) != copySize(dest)) {
                     throw new IOException("Move failed, copy mismatch: " + f.getName());
                 }
                 deleteRecursive(f);
@@ -1189,7 +1190,7 @@ public class FileOperationsHelper {
                 // mpio already reports every disk-synced chunk. Sampling a raw
                 // /data/media copy through FUSE can return stale sizes and race
                 // those counters, making the bar jump backwards.
-                PrivilegeManager.Backend copyBackend = PrivilegeManager.Files.active(context);
+                PrivilegeManager.Backend copyBackend = PrivilegeManager.Files.fileBackend(context);
                 boolean mpioHandlesCopy = copyBackend == PrivilegeManager.Backend.ROOT
                         || (copyBackend == PrivilegeManager.Backend.SHIZUKU
                             && PrivilegeManager.Native.hasNativeBinary(context));

@@ -77,6 +77,7 @@ public class ThemeEditorDialogInstrumentedTest {
         KIND_LABELS.put("apk", R.string.shortcut_icon_apk);
         KIND_LABELS.put("image", R.string.image);
         KIND_LABELS.put("video", R.string.shortcut_icon_video);
+        KIND_LABELS.put("rive", R.string.shortcut_icon_rive);
         KIND_LABELS.put("audio", R.string.shortcut_icon_audio);
         KIND_LABELS.put("arsc", R.string.shortcut_icon_resources);
         KIND_LABELS.put("dex", R.string.shortcut_icon_dex);

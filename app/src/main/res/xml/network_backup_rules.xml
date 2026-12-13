@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
+    <!-- Never persist internal auto-backup state across installs so fresh installs still check external backups. -->
+    <exclude domain="sharedpref" path="mp_auto_backup_internal.xml" />
     <!-- Keystore keys are device-bound: encrypted profiles must not be restored without them. -->
     <exclude domain="sharedpref" path="network_profiles.xml" />
     <!-- Disposable editor work must not enter cloud/device backups. -->

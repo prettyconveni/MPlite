@@ -373,12 +373,13 @@ public class FileUtils {
     public static void copyFolder(File src, File dest, TransferListener listener) throws IOException {
         if (listener != null) listener.checkpoint();
         if (src.isDirectory()) {
-            if (!dest.exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                dest.mkdir();
+            if (!dest.exists() && !dest.mkdirs() && !dest.isDirectory()) {
+                throw new IOException("Cannot create directory: " + dest.getAbsolutePath());
             }
             String[] children = src.list();
-            if (children == null) return;
+            if (children == null) {
+                throw new IOException("Cannot read directory: " + src.getAbsolutePath());
+            }
             for (String child : children) {
                 if (listener != null) listener.checkpoint();
                 File srcChild = new File(src, child);

@@ -1,5 +1,7 @@
 package io.github.abdurazaaqmohammed.util.misc;
 
+import io.github.abdurazaaqmohammed.data.prefs.WorkingModePrefs;
+
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.os.Build;
@@ -55,40 +57,40 @@ public class AppLogs {
     }
 
     public static File writeCrash(Throwable e, Context context) {
+        if (e == null) return null;
         try {
             DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss");
-
             String timestamp = LocalDateTime.now().format(formatter);
-
             File out = new File(getLogsDir(), "crash_" + timestamp + ".txt");
 
-            //File out = new File(getLogsDir(), "crash_" + System.currentTimeMillis() + ".txt");
-            FileWriter fw = new FileWriter(out, false);
-            fw.write("MPlite ");
-            fw.write(getVersionName(context));
-            fw.write("\nSDK ");
-            fw.write(String.valueOf(Build.VERSION.SDK_INT));
-            fw.write("\nDevice ");
-            fw.write(Build.MANUFACTURER);
-            fw.write(" ");
-            fw.write(Build.MODEL);
-            fw.write("\nAndroid ");
-            fw.write(Build.VERSION.RELEASE);
-            fw.write("\n");
             StringWriter sw = new StringWriter();
             PrintWriter pw = new PrintWriter(sw);
             e.printStackTrace(pw);
-            Throwable cause = e.getCause();
-            while (cause != null) {
-                pw.println("Caused by:");
-                cause.printStackTrace(pw);
-                cause = cause.getCause();
-            }
             pw.flush();
-            fw.write(sw.toString());
-            fw.close();
+
+            try (FileWriter fw = new FileWriter(out, false)) {
+                fw.write("MPlite ");
+                fw.write(getVersionName(context));
+                fw.write("\nSDK ");
+                fw.write(String.valueOf(Build.VERSION.SDK_INT));
+                fw.write("\nDevice ");
+                fw.write(Build.MANUFACTURER);
+                fw.write(" ");
+                fw.write(Build.MODEL);
+                fw.write("\nAndroid ");
+                fw.write(Build.VERSION.RELEASE);
+                if (context != null) {
+                    try {
+                        fw.write("\nMode ");
+                        fw.write(WorkingModePrefs.get(context).label);
+                    } catch (Exception ignored) {
+                    }
+                }
+                fw.write("\n");
+                fw.write(sw.toString());
+            }
             return out;
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
             return null;
         }
     }

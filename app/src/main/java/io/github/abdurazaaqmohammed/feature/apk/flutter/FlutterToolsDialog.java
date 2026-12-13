@@ -5,6 +5,7 @@ import io.github.abdurazaaqmohammed.feature.apk.SignWrapper;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -12,10 +13,13 @@ import android.text.TextWatcher;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
-import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
+
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
@@ -34,6 +38,11 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.codehasan.colorpicker.extensions.Extensions;
@@ -51,6 +60,21 @@ import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 public final class FlutterToolsDialog {
 
     private FlutterToolsDialog() {
+    }
+
+    private static AlertDialog showDialog(MaterialAlertDialogBuilder builder) {
+        AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        applyDialogChrome(dialog);
+        return dialog;
+    }
+
+    private static void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
     }
 
     public static void showForApk(MainActivity context, File apkFile, String fileName) {
@@ -84,19 +108,27 @@ public final class FlutterToolsDialog {
     }
 
     private static void displayApkDialog(MainActivity context, File apkFile, String fileName, FlutterInfo info) {
-        LinearLayout root = new LinearLayout(context);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+        Context dialogContext = builder.getContext();
+        LinearLayout root = new LinearLayout(dialogContext);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = Extensions.dp2px(context, 16);
+        int pad = UiButtons.dp(dialogContext, 16);
         root.setPadding(pad, pad, pad, pad);
 
         // Header info
-        TextView title = new TextView(context);
+        TextView title = new TextView(dialogContext);
         title.setText(fileName + " (" + FileSize.getHumanReadableFileSize(apkFile.length()) + ")");
         title.setTextSize(15f);
         title.setTypeface(null, Typeface.BOLD);
+        AppFont.applyTo(title);
+        title.setTextColor(MaterialColors.getColor(dialogContext,
+                com.google.android.material.R.attr.colorOnSurface, Color.BLACK));
         root.addView(title);
 
-        TextView details = new TextView(context);
+        TextView details = new TextView(dialogContext);
+        AppFont.applyTo(details);
+        details.setTextColor(MaterialColors.getColor(dialogContext,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY));
         StringBuilder sb = new StringBuilder();
         if (!info.abis.isEmpty()) {
             sb.append("Architectures: ").append(String.join(", ", info.abis)).append("\n");
@@ -107,7 +139,7 @@ public final class FlutterToolsDialog {
             sb.append("Flutter assets: ").append(info.assetsCount).append(" files");
         }
         details.setText(sb.toString().trim());
-        details.setPadding(0, Extensions.dp2px(context, 8), 0, Extensions.dp2px(context, 16));
+        details.setPadding(0, UiButtons.dp(dialogContext, 8), 0, UiButtons.dp(dialogContext, 16));
         root.addView(details);
 
         // Actions
@@ -120,8 +152,8 @@ public final class FlutterToolsDialog {
 
         AlertDialog[] dialogHolder = new AlertDialog[1];
 
-        ListView actionList = new ListView(context);
-        actionList.setAdapter(new ArrayAdapter<>(context, android.R.layout.simple_list_item_1, actions));
+        ListView actionList = new ListView(dialogContext);
+        actionList.setAdapter(new ArrayAdapter<>(dialogContext, android.R.layout.simple_list_item_1, actions));
         actionList.setOnItemClickListener((parent, view, position, id) -> {
             if (dialogHolder[0] != null) dialogHolder[0].dismiss();
             switch (position) {
@@ -141,35 +173,41 @@ public final class FlutterToolsDialog {
         });
         root.addView(actionList);
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(context)
+        AlertDialog dialog = showDialog(builder
                 .setTitle(R.string.flutter_tools_title)
                 .setView(root)
-                .setNegativeButton(android.R.string.cancel, null)
-                .create();
+                .setNegativeButton(android.R.string.cancel, null));
         dialogHolder[0] = dialog;
-        dialog.show();
     }
 
     private static void displayLibraryDialog(MainActivity context, File libFile, String fileName, FlutterInfo info) {
         boolean isEngine = fileName.equals(FlutterDetector.LIB_FLUTTER);
-        LinearLayout root = new LinearLayout(context);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+        Context dialogContext = builder.getContext();
+        LinearLayout root = new LinearLayout(dialogContext);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = Extensions.dp2px(context, 16);
+        int pad = UiButtons.dp(dialogContext, 16);
         root.setPadding(pad, pad, pad, pad);
 
-        TextView title = new TextView(context);
+        TextView title = new TextView(dialogContext);
         title.setText(fileName + " (" + FileSize.getHumanReadableFileSize(libFile.length()) + ")");
         title.setTextSize(15f);
         title.setTypeface(null, Typeface.BOLD);
+        AppFont.applyTo(title);
+        title.setTextColor(MaterialColors.getColor(dialogContext,
+                com.google.android.material.R.attr.colorOnSurface, Color.BLACK));
         root.addView(title);
 
-        TextView details = new TextView(context);
+        TextView details = new TextView(dialogContext);
+        AppFont.applyTo(details);
+        details.setTextColor(MaterialColors.getColor(dialogContext,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY));
         if (isEngine) {
             details.setText(context.getString(R.string.flutter_engine_version, info.engineCommit));
         } else {
             details.setText(context.getString(R.string.flutter_dart_version, info.dartSnapshotHash) + "\nFeatures: " + info.dartFeatures);
         }
-        details.setPadding(0, Extensions.dp2px(context, 8), 0, Extensions.dp2px(context, 16));
+        details.setPadding(0, UiButtons.dp(dialogContext, 8), 0, UiButtons.dp(dialogContext, 16));
         root.addView(details);
 
         List<String> actions = new ArrayList<>();
@@ -180,8 +218,8 @@ public final class FlutterToolsDialog {
         actions.add(context.getString(R.string.flutter_snapshot_info));
 
         AlertDialog[] dialogHolder = new AlertDialog[1];
-        ListView actionList = new ListView(context);
-        actionList.setAdapter(new ArrayAdapter<>(context, android.R.layout.simple_list_item_1, actions));
+        ListView actionList = new ListView(dialogContext);
+        actionList.setAdapter(new ArrayAdapter<>(dialogContext, android.R.layout.simple_list_item_1, actions));
         actionList.setOnItemClickListener((parent, view, position, id) -> {
             if (dialogHolder[0] != null) dialogHolder[0].dismiss();
             String chosen = actions.get(position);
@@ -195,13 +233,11 @@ public final class FlutterToolsDialog {
         });
         root.addView(actionList);
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(context)
+        AlertDialog dialog = showDialog(builder
                 .setTitle(R.string.flutter_tools_title)
                 .setView(root)
-                .setNegativeButton(android.R.string.cancel, null)
-                .create();
+                .setNegativeButton(android.R.string.cancel, null));
         dialogHolder[0] = dialog;
-        dialog.show();
     }
 
     private static void performSslBypassApk(MainActivity context, File apkFile) {
@@ -278,24 +314,31 @@ public final class FlutterToolsDialog {
     }
 
     private static void displayStringsList(MainActivity context, File targetFile, List<DartStringsExtractor.DartStringItem> allItems) {
-        LinearLayout root = new LinearLayout(context);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+        Context dialogContext = builder.getContext();
+        LinearLayout root = new LinearLayout(dialogContext);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = Extensions.dp2px(context, 12);
+        int pad = UiButtons.dp(dialogContext, 12);
         root.setPadding(pad, pad, pad, pad);
 
-        EditText searchInput = new EditText(context);
-        searchInput.setHint(R.string.flutter_search_hint);
-        root.addView(searchInput);
+        TextInputLayout searchLayout = MpFields.outlinedText(dialogContext, null,
+                dialogContext.getString(R.string.flutter_search_hint), false);
+        TextInputEditText searchInput = (TextInputEditText) searchLayout.getEditText();
+        searchInput.setSingleLine(true);
+        root.addView(searchLayout);
 
-        TextView countView = new TextView(context);
-        countView.setText(context.getString(R.string.flutter_strings_count, allItems.size()));
-        countView.setPadding(0, Extensions.dp2px(context, 4), 0, Extensions.dp2px(context, 4));
+        TextView countView = new TextView(dialogContext);
+        countView.setText(dialogContext.getString(R.string.flutter_strings_count, allItems.size()));
+        countView.setTextColor(MaterialColors.getColor(dialogContext,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY));
+        AppFont.applyTo(countView);
+        countView.setPadding(0, UiButtons.dp(dialogContext, 4), 0, UiButtons.dp(dialogContext, 4));
         root.addView(countView);
 
         List<DartStringsExtractor.DartStringItem> filtered = new ArrayList<>(allItems);
-        FastScrollerRecyclerView recyclerView = new FastScrollerRecyclerView(context);
-        recyclerView.setLayoutManager(new LinearLayoutManager(context));
-        recyclerView.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Extensions.dp2px(context, 380)));
+        FastScrollerRecyclerView recyclerView = new FastScrollerRecyclerView(dialogContext);
+        recyclerView.setLayoutManager(new LinearLayoutManager(dialogContext));
+        recyclerView.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiButtons.dp(dialogContext, 380)));
 
         class StringViewHolder extends RecyclerView.ViewHolder {
             final TextView t1;
@@ -313,20 +356,26 @@ public final class FlutterToolsDialog {
             @NonNull
             @Override
             public StringViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-                LinearLayout itemLayout = new LinearLayout(context);
+                LinearLayout itemLayout = new LinearLayout(dialogContext);
                 itemLayout.setOrientation(LinearLayout.VERTICAL);
-                int pVer = Extensions.dp2px(context, 6);
-                int pHor = Extensions.dp2px(context, 8);
+                int pVer = UiButtons.dp(dialogContext, 6);
+                int pHor = UiButtons.dp(dialogContext, 8);
                 itemLayout.setPadding(pHor, pVer, pHor, pVer);
                 itemLayout.setBackgroundResource(android.R.drawable.list_selector_background);
 
-                TextView text1 = new TextView(context);
+                TextView text1 = new TextView(dialogContext);
                 text1.setTextSize(14f);
+                AppFont.applyTo(text1);
+                text1.setTextColor(MaterialColors.getColor(dialogContext,
+                        com.google.android.material.R.attr.colorOnSurface, Color.BLACK));
                 text1.setMaxLines(2);
                 text1.setEllipsize(TextUtils.TruncateAt.END);
 
-                TextView text2 = new TextView(context);
+                TextView text2 = new TextView(dialogContext);
                 text2.setTextSize(12f);
+                AppFont.applyTo(text2);
+                text2.setTextColor(MaterialColors.getColor(dialogContext,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY));
                 text2.setAlpha(0.65f);
 
                 itemLayout.addView(text1);
@@ -339,6 +388,8 @@ public final class FlutterToolsDialog {
                 DartStringsExtractor.DartStringItem item = filtered.get(position);
                 holder.t1.setText(item.text());
                 holder.t2.setText(item.category());
+                holder.itemView.setFocusable(true);
+                holder.itemView.setContentDescription(item.text() + ", " + item.category());
                 holder.itemView.setOnClickListener(v -> {
                     ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
                     if (cm != null) {
@@ -377,7 +428,7 @@ public final class FlutterToolsDialog {
             }
         });
 
-        new MaterialAlertDialogBuilder(context)
+        showDialog(builder
                 .setTitle(R.string.flutter_extract_strings)
                 .setView(root)
                 .setNeutralButton("Export .txt", (dialog, which) -> {
@@ -390,8 +441,7 @@ public final class FlutterToolsDialog {
                         Extensions.showMessage(context, "Export failed: " + e.getMessage());
                     }
                 })
-                .setPositiveButton(android.R.string.ok, null)
-                .show();
+                .setPositiveButton(android.R.string.ok, null));
     }
 
     private static void extractAssets(MainActivity context, File apkFile) {
@@ -444,11 +494,10 @@ public final class FlutterToolsDialog {
         }
         sb.append("• Assets: \n  ").append(info.assetsCount).append(" files (Manifest: ").append(info.hasManifest ? "yes" : "no").append(")");
 
-        new MaterialAlertDialogBuilder(context)
+        showDialog(BaseDialog.builder(context)
                 .setTitle(R.string.flutter_snapshot_info)
                 .setMessage(sb.toString())
-                .setPositiveButton(android.R.string.ok, null)
-                .show();
+                .setPositiveButton(android.R.string.ok, null));
     }
 
     private static String truncate(String s, int max) {

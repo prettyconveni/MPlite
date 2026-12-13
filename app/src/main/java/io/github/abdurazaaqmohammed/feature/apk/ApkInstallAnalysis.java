@@ -21,8 +21,13 @@ import java.security.MessageDigest;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.utils.CertUtil;
@@ -66,13 +71,14 @@ public final class ApkInstallAnalysis {
     public final String signerCertSha256;
     public final String installedSignerCertSha256;
     public final int candidateSignatureStatus;
+    public final SecurityScanReport securityScan;
 
     private ApkInstallAnalysis(boolean installed, String packageName, String versionName, long versionCode,
                               String installedVersionName, long installedVersionCode, int versionRelation,
                               int signerRelation, boolean sameBytes, String checksum, String installedChecksum,
                               String signerSubject, String installedSignerSubject,
                               String signerCertSha256, String installedSignerCertSha256,
-                              int candidateSignatureStatus) {
+                              int candidateSignatureStatus, SecurityScanReport securityScan) {
         this.installed = installed;
         this.packageName = packageName;
         this.versionName = versionName;
@@ -89,6 +95,7 @@ public final class ApkInstallAnalysis {
         this.signerCertSha256 = signerCertSha256;
         this.installedSignerCertSha256 = installedSignerCertSha256;
         this.candidateSignatureStatus = candidateSignatureStatus;
+        this.securityScan = securityScan;
     }
 
     public boolean isDifferentSigner() {
@@ -176,41 +183,51 @@ public final class ApkInstallAnalysis {
 
     public static ApkInstallAnalysis analyze(Context context, File apk) {
         File effectiveApk = apk;
-        File tempExtracted = null;
+        final List<File> tempExtractedFiles = new ArrayList<>();
+        // Every .apk materialized from a bundle archive, base included, so the
+        // security scan aggregates protections/permissions over all splits.
+        final List<File> bundleSplits = new ArrayList<>();
         if (apk != null && apk.exists()) {
             String name = apk.getName().toLowerCase(Locale.ROOT);
             boolean isArchive = name.endsWith(".apks") || name.endsWith(".xapk") || name.endsWith(".apkm") || name.endsWith(".aspk") || name.endsWith(".zip");
             if (isArchive) {
                 try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(apk)) {
+                    List<java.util.zip.ZipEntry> apkEntries = new ArrayList<>();
                     java.util.zip.ZipEntry baseEntry = null;
+                    java.util.zip.ZipEntry firstApkEntry = null;
                     java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zf.entries();
                     while (entries.hasMoreElements()) {
                         java.util.zip.ZipEntry ze = entries.nextElement();
                         String en = ze.getName().toLowerCase(Locale.ROOT);
-                        if (en.equals("base.apk") || en.endsWith("/base.apk") || en.equals("base-master.apk") || en.endsWith("/base-master.apk") || en.equals("master.apk") || en.equals("main.apk") || en.equals("standalone.apk")) {
+                        if (ze.isDirectory() || !en.endsWith(".apk")) continue;
+                        apkEntries.add(ze);
+                        if (firstApkEntry == null) firstApkEntry = ze;
+                        if (baseEntry == null
+                                && (en.equals("base.apk") || en.endsWith("/base.apk") || en.equals("base-master.apk") || en.endsWith("/base-master.apk") || en.equals("master.apk") || en.equals("main.apk") || en.equals("standalone.apk"))) {
                             baseEntry = ze;
-                            break;
                         }
                     }
-                    if (baseEntry == null) {
-                        entries = zf.entries();
-                        while (entries.hasMoreElements()) {
-                            java.util.zip.ZipEntry ze = entries.nextElement();
-                            if (ze.getName().toLowerCase(Locale.ROOT).endsWith(".apk")) {
-                                baseEntry = ze;
-                                break;
-                            }
-                        }
-                    }
-                    if (baseEntry != null) {
-                        tempExtracted = new File(context.getCacheDir(), "analysis_" + System.currentTimeMillis() + ".apk");
-                        try (InputStream is = zf.getInputStream(baseEntry);
-                             FileOutputStream fos = new FileOutputStream(tempExtracted)) {
+                    if (baseEntry == null) baseEntry = firstApkEntry;
+                    long stamp = System.currentTimeMillis();
+                    int index = 0;
+                    for (java.util.zip.ZipEntry ze : apkEntries) {
+                        File extracted = new File(context.getCacheDir(),
+                                "analysis_" + stamp + "_" + (index++) + ".apk");
+                        try (InputStream is = zf.getInputStream(ze);
+                             FileOutputStream fos = new FileOutputStream(extracted)) {
                             byte[] buf = new byte[65536];
                             int n;
                             while ((n = is.read(buf)) != -1) fos.write(buf, 0, n);
+                            tempExtractedFiles.add(extracted);
+                            bundleSplits.add(extracted);
+                            if (ze == baseEntry) effectiveApk = extracted;
+                        } catch (Throwable ignored) {
+                            // Fail open: a split that will not extract simply
+                            // does not contribute to the aggregated scan.
+                            if (extracted.exists() && !tempExtractedFiles.contains(extracted)) {
+                                extracted.delete();
+                            }
                         }
-                        effectiveApk = tempExtracted;
                     }
                 } catch (Throwable ignored) {
                 }
@@ -221,9 +238,13 @@ public final class ApkInstallAnalysis {
             String pkg = null;
             String versionName = null;
             long versionCode = 0;
+            PackageInfo archive = null;
             try {
-                PackageInfo archive = context.getPackageManager()
-                        .getPackageArchiveInfo(effectiveApk.getAbsolutePath(), 0);
+                // GET_PERMISSIONS here lets the scan reuse this fetch for the
+                // base APK instead of fetching its permissions a second time.
+                archive = context.getPackageManager()
+                        .getPackageArchiveInfo(effectiveApk.getAbsolutePath(),
+                                PackageManager.GET_PERMISSIONS);
                 if (archive != null) {
                     pkg = archive.packageName;
                     versionName = archive.versionName;
@@ -243,11 +264,35 @@ public final class ApkInstallAnalysis {
             String archiveSubject = archiveSig == null ? null : subjectOf(archiveSig.getPrimaryCertificate());
 
             int candidateSigStatus = archiveSig == null ? ApkSignatureInfo.STATUS_UNKNOWN : archiveSig.getStatus();
+            boolean debugCert = isDebugCert(archiveSubject);
+            boolean v1Only = isV1Only(archiveSig);
+
+            // Aggregate the scan over every split in the bundle, not just the
+            // base: bundle archives materialize all splits above; when the
+            // caller hands us only a base file (ApkInstallDialogHelper picks
+            // one with baseSplitApk()), its companion splits were extracted
+            // alongside it, so same-package siblings are the bundle's splits.
+            Map<String, PackageInfo> fetchedByPath = new HashMap<>();
+            if (archive != null && effectiveApk != null) {
+                fetchedByPath.put(effectiveApk.getAbsolutePath(), archive);
+            }
+            List<File> splitFiles = new ArrayList<>();
+            if (!bundleSplits.isEmpty()) {
+                splitFiles.addAll(bundleSplits);
+            } else {
+                if (effectiveApk != null) splitFiles.add(effectiveApk);
+                splitFiles.addAll(samePackageSiblings(context, effectiveApk, pkg, fetchedByPath));
+            }
+
+            List<String> detectedProtections = collectProtections(splitFiles);
+            int[] permRisk = permissionRiskCounts(context, splitFiles, effectiveApk, archive, fetchedByPath);
+            SecurityScanReport unsignedScan = SecurityScanReport.build(candidateSigStatus,
+                    SIGNER_UNKNOWN, detectedProtections, permRisk[0], permRisk[1], debugCert, v1Only);
 
             if (pkg == null) {
                 return new ApkInstallAnalysis(false, null, versionName, versionCode, null, 0,
                         VERSION_DIFFERENT, SIGNER_UNKNOWN, false, checksum, null, archiveSubject, null,
-                        archiveCert, null, candidateSigStatus);
+                        archiveCert, null, candidateSigStatus, unsignedScan);
             }
 
             PackageInfo installedInfo;
@@ -256,12 +301,12 @@ public final class ApkInstallAnalysis {
             } catch (Throwable e) {
                 return new ApkInstallAnalysis(false, pkg, versionName, versionCode, null, 0,
                         VERSION_DIFFERENT, SIGNER_UNKNOWN, false, checksum, null, archiveSubject, null,
-                        archiveCert, null, candidateSigStatus);
+                        archiveCert, null, candidateSigStatus, unsignedScan);
             }
             if (installedInfo == null) {
                 return new ApkInstallAnalysis(false, pkg, versionName, versionCode, null, 0,
                         VERSION_DIFFERENT, SIGNER_UNKNOWN, false, checksum, null, archiveSubject, null,
-                        archiveCert, null, candidateSigStatus);
+                        archiveCert, null, candidateSigStatus, unsignedScan);
             }
 
             long installedCode = ApkInfoUtil.getVersionCode(installedInfo);
@@ -300,12 +345,16 @@ public final class ApkInstallAnalysis {
 
             String installedSubject = subjectOf(installedSignerCert(installedInfo));
 
+            SecurityScanReport scan = SecurityScanReport.build(candidateSigStatus,
+                    signerRelation, detectedProtections, permRisk[0], permRisk[1], debugCert, v1Only);
             return new ApkInstallAnalysis(true, pkg, versionName, versionCode, installedName, installedCode,
                     relation, signerRelation, sameBytes, checksum, installedChecksum, archiveSubject,
-                    installedSubject, archiveCert, installedCert, candidateSigStatus);
+                    installedSubject, archiveCert, installedCert, candidateSigStatus, scan);
         } finally {
-            if (tempExtracted != null && tempExtracted.exists()) {
-                tempExtracted.delete();
+            for (File temp : tempExtractedFiles) {
+                if (temp != null && temp.exists()) {
+                    temp.delete();
+                }
             }
         }
     }
@@ -313,6 +362,126 @@ public final class ApkInstallAnalysis {
     private static int signingFlags() {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+    }
+
+    /** Union of protection names detected across every split, order-preserving. */
+    private static List<String> collectProtections(List<File> apks) {
+        Set<String> union = new LinkedHashSet<>();
+        if (apks != null) {
+            for (File apk : apks) {
+                try {
+                    ApkProtectionDetector.Result r = ApkProtectionDetector.detect(apk);
+                    if (r != null && r.protections != null) union.addAll(r.protections);
+                } catch (Throwable ignored) {
+                    // Fail open: one unreadable split must not lose the rest.
+                }
+            }
+        }
+        return new ArrayList<>(union);
+    }
+
+    /**
+     * Sibling-split APKs sitting next to {@code baseApk} (see the bundle note in
+     * {@link #analyze}), kept only when they declare the same package so
+     * unrelated APKs that merely share a folder never pollute the scan. Their
+     * already-fetched PackageInfos are cached in {@code fetchedByPath}.
+     */
+    private static List<File> samePackageSiblings(Context context, File baseApk, String pkg,
+                                                  Map<String, PackageInfo> fetchedByPath) {
+        List<File> out = new ArrayList<>();
+        if (context == null || baseApk == null || TextUtils_isEmpty(pkg)) return out;
+        File dir = baseApk.getParentFile();
+        if (dir == null || !dir.isDirectory()) return out;
+        File[] files = dir.listFiles((d, name) -> name.toLowerCase(Locale.ROOT).endsWith(".apk"));
+        if (files == null) return out;
+        String basePath = baseApk.getAbsolutePath();
+        for (File candidate : files) {
+            if (candidate == null || !candidate.isFile()
+                    || candidate.getAbsolutePath().equals(basePath)) {
+                continue;
+            }
+            try {
+                PackageInfo pi = context.getPackageManager().getPackageArchiveInfo(
+                        candidate.getAbsolutePath(), PackageManager.GET_PERMISSIONS);
+                if (pi != null && pkg.equals(pi.packageName)) {
+                    out.add(candidate);
+                    fetchedByPath.put(candidate.getAbsolutePath(), pi);
+                }
+            } catch (Throwable ignored) {
+                // Fail open: skip a sibling that cannot be read.
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Risk counts over the union of permission names across all splits
+     * (deduplicated by full permission name), reusing PackageInfos already
+     * fetched for the base APK and any cached siblings where available.
+     */
+    private static int[] permissionRiskCounts(Context context, List<File> apks, File baseApk,
+                                              PackageInfo baseInfo,
+                                              Map<String, PackageInfo> fetchedByPath) {
+        try {
+            Map<String, ApkPermissionAnalyzer.Entry> byName = new LinkedHashMap<>();
+            if (apks != null) {
+                for (File apk : apks) {
+                    if (apk == null) continue;
+                    String path = apk.getAbsolutePath();
+                    PackageInfo pi = fetchedByPath == null ? null : fetchedByPath.get(path);
+                    if (pi == null && baseInfo != null && baseApk != null
+                            && path.equals(baseApk.getAbsolutePath())) {
+                        pi = baseInfo;
+                    }
+                    if (pi == null) {
+                        try {
+                            pi = context.getPackageManager().getPackageArchiveInfo(
+                                    path, PackageManager.GET_PERMISSIONS);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    if (pi == null) continue;
+                    if (fetchedByPath != null) fetchedByPath.put(path, pi);
+                    for (ApkPermissionAnalyzer.Entry entry
+                            : ApkPermissionAnalyzer.analyze(context, pi)) {
+                        if (entry != null && entry.fullName != null) {
+                            byName.putIfAbsent(entry.fullName, entry);
+                        }
+                    }
+                }
+            }
+            return ApkPermissionAnalyzer.countByRisk(new ArrayList<>(byName.values()));
+        } catch (Throwable ignored) {
+            return new int[]{0, 0, 0};
+        }
+    }
+
+    private static boolean isDebugCert(String subject) {
+        return subject != null
+                && subject.toLowerCase(Locale.ROOT).contains("cn=android debug");
+    }
+
+    /**
+     * True when the scheme list (tokens such as "V1", "V2", "V3" from
+     * {@link ApkSignatureInfo#getSchemes()}) contains v1 and no v2/v3/v3.1;
+     * v4 only ever accompanies v3, so it also disqualifies v1-only.
+     */
+    private static boolean isV1Only(ApkSignatureInfo sig) {
+        if (sig == null) return false;
+        String schemes = sig.getSchemes();
+        if (schemes == null || schemes.isEmpty()) return false;
+        boolean v1 = false, v2 = false, v3 = false, v31 = false, v4 = false;
+        for (String token : schemes.split("[^A-Za-z0-9.]+")) {
+            switch (token.toUpperCase(Locale.ROOT)) {
+                case "V1": v1 = true; break;
+                case "V2": v2 = true; break;
+                case "V3": v3 = true; break;
+                case "V3.1": v31 = true; break;
+                case "V4": v4 = true; break;
+                default: break;
+            }
+        }
+        return v1 && !v2 && !v3 && !v31 && !v4;
     }
 
     private static String installedSignerSha256(PackageInfo info) {

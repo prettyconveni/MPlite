@@ -19,7 +19,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.widget.PopupMenu;
+import androidx.appcompat.app.AlertDialog;
 import androidx.core.widget.ImageViewCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -49,6 +49,10 @@ import io.github.abdurazaaqmohammed.feature.webpreview.model.ProjectStructureRep
 import io.github.abdurazaaqmohammed.feature.webpreview.model.WebProject;
 import io.github.abdurazaaqmohammed.feature.webpreview.model.WebProjectType;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.abdurazaaqmohammed.ui.editor.EditorLongPressHints;
 import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
 
@@ -179,21 +183,29 @@ public class WebPreviewStudioActivity extends BaseActivity {
         emptyView.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
+    private static void showDialog(MaterialAlertDialogBuilder builder) {
+        AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
     private void showImportMethodDialog() {
         String[] options = {
                 getString(R.string.wp_import_html_file) + "\n" + getString(R.string.wp_import_html_file_desc),
                 getString(R.string.wp_import_folder) + "\n" + getString(R.string.wp_import_folder_desc),
                 getString(R.string.wp_import_archive) + "\n" + getString(R.string.wp_import_archive_desc)
         };
-        new MaterialAlertDialogBuilder(this)
+        showDialog(BaseDialog.builder(this)
                 .setTitle(R.string.wp_choose_import_method)
                 .setItems(options, (d, which) -> {
                     if (which == 0) pickHtmlFile();
                     else if (which == 1) showFolderPickerSourceDialog();
                     else pickZipArchive();
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     private void pickHtmlFile() {
@@ -228,7 +240,7 @@ public class WebPreviewStudioActivity extends BaseActivity {
                 getString(R.string.wp_import_folder_saf),
                 getString(R.string.wp_import_folder_local)
         };
-        new MaterialAlertDialogBuilder(this)
+        showDialog(BaseDialog.builder(this)
                 .setTitle(R.string.wp_import_folder)
                 .setItems(items, (d, which) -> {
                     if (which == 0) {
@@ -237,8 +249,7 @@ public class WebPreviewStudioActivity extends BaseActivity {
                         pickLocalFolder();
                     }
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     private void pickLocalFolder() {
@@ -302,11 +313,10 @@ public class WebPreviewStudioActivity extends BaseActivity {
                         ArchiveProjectAnalyzer.ArchiveSubProject sp = result.subProjects.get(i);
                         labels[i] = sp.displayName + " (" + sp.report.selectedEntry + ")";
                     }
-                    new MaterialAlertDialogBuilder(this)
+                    showDialog(BaseDialog.builder(this)
                             .setTitle(R.string.wp_archive_multi_project_title)
                             .setItems(labels, (d, which) -> finishArchiveSubProjectImport(zipFile, result.subProjects.get(which)))
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .show();
+                            .setNegativeButton(android.R.string.cancel, null));
                 } else {
                     finishArchiveSubProjectImport(zipFile, result.subProjects.get(0));
                 }
@@ -340,17 +350,17 @@ public class WebPreviewStudioActivity extends BaseActivity {
     }
 
     private void showProjectActionsMenu(View anchor, WebProject project) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 0, R.string.wp_action_open_project_preview);
-        menu.getMenu().add(0, 2, 1, R.string.tool_web_live_reload_title);
-        menu.getMenu().add(0, 3, 2, R.string.tool_web_responsive_title);
-        menu.getMenu().add(0, 4, 3, R.string.tool_web_console_title);
-        menu.getMenu().add(0, 5, 4, R.string.wp_action_change_entry);
-        menu.getMenu().add(0, 6, 5, R.string.wp_action_inspect_structure);
-        menu.getMenu().add(0, 7, 6, R.string.wp_action_rescan);
-        menu.getMenu().add(0, 8, 7, R.string.wp_action_rename);
-        menu.getMenu().add(0, 9, 8, R.string.wp_action_remove);
-        menu.setOnMenuItemClickListener(item -> {
+        PopupMenus.show(anchor, menu -> {
+            menu.add(0, 1, 0, R.string.wp_action_open_project_preview);
+            menu.add(0, 2, 1, R.string.tool_web_live_reload_title);
+            menu.add(0, 3, 2, R.string.tool_web_responsive_title);
+            menu.add(0, 4, 3, R.string.tool_web_console_title);
+            menu.add(0, 5, 4, R.string.wp_action_change_entry);
+            menu.add(0, 6, 5, R.string.wp_action_inspect_structure);
+            menu.add(0, 7, 6, R.string.wp_action_rescan);
+            menu.add(0, 8, 7, R.string.wp_action_rename);
+            menu.add(0, 9, 8, R.string.wp_action_remove);
+        }, item -> {
             switch (item.getItemId()) {
                 case 1 -> WebPreviewManager.launchTool(this, WebPreviewManager.ToolTarget.PROJECT_PREVIEW, project);
                 case 2 -> WebPreviewManager.launchTool(this, WebPreviewManager.ToolTarget.LIVE_RELOAD, project);
@@ -387,7 +397,6 @@ public class WebPreviewStudioActivity extends BaseActivity {
             }
             return true;
         });
-        menu.show();
     }
 
     private final class RecentAdapter extends RecyclerView.Adapter<RecentAdapter.VH> {
@@ -417,6 +426,7 @@ public class WebPreviewStudioActivity extends BaseActivity {
             TextView tv = new TextView(parent.getContext());
             tv.setPadding(dpPx(14), dpPx(10), dpPx(14), dpPx(10));
             tv.setTextColor(MaterialColors.getColor(parent, com.google.android.material.R.attr.colorOnSurface, 0xFF000000));
+            AppFont.applyTo(tv);
             card.addView(tv);
             return new VH(card, tv);
         }

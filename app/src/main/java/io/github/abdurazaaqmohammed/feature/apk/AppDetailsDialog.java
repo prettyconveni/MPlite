@@ -35,6 +35,10 @@ import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import io.github.abdurazaaqmohammed.ui.main.AppRecyclerViewAdapter;
 import io.github.abdurazaaqmohammed.feature.apk.SignatureInfoDialog;
 import io.github.abdurazaaqmohammed.util.io.CopyUtil;
@@ -52,52 +56,69 @@ public final class AppDetailsDialog {
 
     private static boolean isEditMode = false;
 
+    private static AlertDialog showDialog(MaterialAlertDialogBuilder builder) {
+        AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+        return dialog;
+    }
+
     public static void show(APKExtractorActivity act, AppInfo ai, AppRecyclerViewAdapter adapter) {
         AlertDialog[] dialogRef = new AlertDialog[1];
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(act);
+        Context dialogContext = builder.getContext();
 
-        ScrollView scroll = new ScrollView(act);
+        ScrollView scroll = new ScrollView(dialogContext);
         scroll.setFillViewport(true);
-        LinearLayout root = new LinearLayout(act);
+        LinearLayout root = new LinearLayout(dialogContext);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(act, 16);
+        int pad = UiButtons.dp(dialogContext, 16);
         root.setPadding(pad, pad, pad, pad);
         scroll.addView(root);
 
         // Header
-        LinearLayout header = new LinearLayout(act);
+        LinearLayout header = new LinearLayout(dialogContext);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView icon = new ImageView(act);
-        int iconSize = dp(act, 52);
+        ImageView icon = new ImageView(dialogContext);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int iconSize = UiButtons.dp(dialogContext, 52);
         icon.setLayoutParams(new LinearLayout.LayoutParams(iconSize, iconSize));
         if (ai.icon != null) icon.setImageDrawable(ai.icon);
         header.addView(icon);
 
-        LinearLayout titles = new LinearLayout(act);
+        LinearLayout titles = new LinearLayout(dialogContext);
         titles.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        tp.setMarginStart(dp(act, 12));
+        tp.setMarginStart(UiButtons.dp(dialogContext, 12));
         titles.setLayoutParams(tp);
-        TextView nameView = new TextView(act);
+        TextView nameView = new TextView(dialogContext);
         nameView.setText(ai.name);
         nameView.setTextSize(19);
         nameView.setTypeface(nameView.getTypeface(), Typeface.BOLD);
+        AppFont.applyTo(nameView);
         titles.addView(nameView);
-        TextView pkgView = new TextView(act);
+        TextView pkgView = new TextView(dialogContext);
         pkgView.setText(ai.packageName);
         pkgView.setTextSize(13);
+        AppFont.applyTo(pkgView);
         titles.addView(pkgView);
         header.addView(titles);
 
         // Pencil / Edit button
-        ImageButton editBtn = new ImageButton(act);
+        ImageButton editBtn = new ImageButton(dialogContext);
         editBtn.setImageResource(R.drawable.edit_24px);
-        editBtn.setBackgroundResource(getSelectableBackground(act));
-        int btnPad = dp(act, 8);
+        editBtn.setBackgroundResource(getSelectableBackground(dialogContext));
+        editBtn.setMinimumWidth(UiButtons.dp(dialogContext, 48));
+        editBtn.setMinimumHeight(UiButtons.dp(dialogContext, 48));
+        int btnPad = UiButtons.dp(dialogContext, 8);
         editBtn.setPadding(btnPad, btnPad, btnPad, btnPad);
         editBtn.setContentDescription(act.getString(R.string.edit_app_details));
         TypedValue primaryColor = new TypedValue();
-        act.getTheme().resolveAttribute(android.R.attr.colorPrimary, primaryColor, true);
+        dialogContext.getTheme().resolveAttribute(android.R.attr.colorPrimary, primaryColor, true);
         editBtn.setImageTintList(ColorStateList.valueOf(primaryColor.data));
         header.addView(editBtn);
 
@@ -132,10 +153,10 @@ public final class AppDetailsDialog {
             });
         }
 
-        addDivider(act, root);
+        addDivider(dialogContext, root);
 
         // Container that switches between Normal Mode and Edit Mode
-        LinearLayout contentContainer = new LinearLayout(act);
+        LinearLayout contentContainer = new LinearLayout(dialogContext);
         contentContainer.setOrientation(LinearLayout.VERTICAL);
         root.addView(contentContainer);
 
@@ -145,10 +166,10 @@ public final class AppDetailsDialog {
             contentContainer.removeAllViews();
             if (!isEditMode) {
                 editBtn.setImageResource(R.drawable.edit_24px);
-                renderNormalMode(act, contentContainer, ai, adapter, dialogRef[0]);
+                renderNormalMode(act, dialogContext, contentContainer, ai, adapter, dialogRef[0]);
             } else {
                 editBtn.setImageResource(R.drawable.baseline_check_circle_24);
-                renderEditMode(act, contentContainer, ai, renderContent[0]);
+                renderEditMode(act, dialogContext, contentContainer, ai, renderContent[0]);
             }
         };
 
@@ -161,12 +182,10 @@ public final class AppDetailsDialog {
         isEditMode = false;
         renderContent[0].run();
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(act)
+        AlertDialog dialog = showDialog(builder
                 .setView(scroll)
-                .setNegativeButton(R.string.close, null)
-                .create();
+                .setNegativeButton(R.string.close, null));
         dialogRef[0] = dialog;
-        act.styleAlertDialog(dialog);
 
         View.OnLongClickListener copy = v -> {
             if (v instanceof TextView tv && !TextUtils.isEmpty(tv.getText())) CopyUtil.copyToClipboard(act, tv.getText());
@@ -243,7 +262,7 @@ public final class AppDetailsDialog {
         }
     }
 
-    private static void renderNormalMode(APKExtractorActivity act, LinearLayout container, AppInfo ai, AppRecyclerViewAdapter adapter, AlertDialog dialog) {
+    private static void renderNormalMode(APKExtractorActivity act, Context dialogContext, LinearLayout container, AppInfo ai, AppRecyclerViewAdapter adapter, AlertDialog dialog) {
         List<String> order = AppDetailsConfig.getOrder(act);
         Set<String> hidden = AppDetailsConfig.getHiddenKeys(act);
 
@@ -258,23 +277,24 @@ public final class AppDetailsDialog {
             if (item == null) continue;
 
             if (item.category == AppDetailsConfig.ItemCategory.DETAIL) {
-                renderDetailRow(act, container, id, ai, dialog);
+                renderDetailRow(act, dialogContext, container, id, ai, dialog);
             } else {
                 if (!hasAddedActionHeader) {
-                    addDivider(act, container);
-                    TextView actionsTitle = new TextView(act);
+                    addDivider(dialogContext, container);
+                    TextView actionsTitle = new TextView(dialogContext);
                     actionsTitle.setText(R.string.actions_label);
                     actionsTitle.setTextSize(13);
-                    actionsTitle.setPadding(0, 0, 0, dp(act, 4));
+                    AppFont.applyTo(actionsTitle);
+                    actionsTitle.setPadding(0, 0, 0, UiButtons.dp(dialogContext, 4));
                     container.addView(actionsTitle);
                     hasAddedActionHeader = true;
                 }
-                renderActionRow(act, container, id, ai, adapter, dialog);
+                renderActionRow(act, dialogContext, container, id, ai, adapter, dialog);
             }
         }
     }
 
-    private static void renderDetailRow(APKExtractorActivity act, LinearLayout container, String id, AppInfo ai, AlertDialog dialog) {
+    private static void renderDetailRow(APKExtractorActivity act, Context dialogContext, LinearLayout container, String id, AppInfo ai, AlertDialog dialog) {
         View.OnLongClickListener copy = v -> {
             TextView targetTv = null;
             if (v instanceof TextView tv) targetTv = tv;
@@ -288,7 +308,7 @@ public final class AppDetailsDialog {
         switch (id) {
             case "detail:version": {
                 String version = (ai.versionName == null || ai.versionName.isEmpty()) ? "—" : "v" + ai.versionName;
-                TextView v = addRow(act, container, act.getString(R.string.version_name), version + " (" + ai.getVersionCode() + ")", null, false);
+                TextView v = addRow(act, dialogContext, container, act.getString(R.string.version_name), version + " (" + ai.getVersionCode() + ")", null, false);
                 v.setOnLongClickListener(copy);
                 break;
             }
@@ -305,19 +325,20 @@ public final class AppDetailsDialog {
                     } else {
                         size = Formatter.formatFileSize(act, ai.baseSize > 0 ? ai.baseSize : ai.totalSize);
                     }
-                    TextView v = addRow(act, container, act.getString(R.string.apk_size), size, null, false);
+                    TextView v = addRow(act, dialogContext, container, act.getString(R.string.apk_size), size, null, false);
                     v.setOnLongClickListener(copy);
                 }
                 break;
             }
             case "detail:signature": {
-                TextView sigValue = addRow(act, container, act.getString(R.string.signature),
+                TextView sigValue = addRow(act, dialogContext, container, act.getString(R.string.signature),
                         ai.sigType == null ? "…" : ai.sigType, null, false);
                 if (ai.filePath != null) {
                     View sigParent = (View) sigValue.getParent();
                     if (sigParent != null) {
                         sigParent.setClickable(true);
-                        sigParent.setBackgroundResource(getSelectableBackground(act));
+                        sigParent.setFocusable(true);
+                        sigParent.setBackgroundResource(getSelectableBackground(dialogContext));
                         View.OnClickListener openSig = v -> SignatureInfoDialog.show(act, new File(ai.filePath));
                         sigParent.setOnClickListener(openSig);
                         sigValue.setOnClickListener(openSig);
@@ -343,76 +364,76 @@ public final class AppDetailsDialog {
             }
             case "detail:first_install": {
                 if (ai.firstInstalled != null && !ai.firstInstalled.isEmpty()) {
-                    TextView v = addRow(act, container, act.getString(R.string.first_install_date), ai.firstInstalled, null, false);
+                    TextView v = addRow(act, dialogContext, container, act.getString(R.string.first_install_date), ai.firstInstalled, null, false);
                     v.setOnLongClickListener(copy);
                 }
                 break;
             }
             case "detail:last_updated": {
                 if (ai.lastUpdated != null && !ai.lastUpdated.isEmpty()) {
-                    TextView v = addRow(act, container, act.getString(R.string.last_updated_date), ai.lastUpdated, null, false);
+                    TextView v = addRow(act, dialogContext, container, act.getString(R.string.last_updated_date), ai.lastUpdated, null, false);
                     v.setOnLongClickListener(copy);
                 }
                 break;
             }
             case "detail:apk_dir": {
                 if (ai.apkDir != null && !ai.apkDir.isEmpty()) {
-                    TextView v = addRow(act, container, act.getString(R.string.apk_dir), ai.apkDir, ai.apkDir, true);
+                    TextView v = addRow(act, dialogContext, container, act.getString(R.string.apk_dir), ai.apkDir, ai.apkDir, true);
                     v.setOnLongClickListener(copy);
                 }
                 break;
             }
             case "detail:data_dir": {
                 if (ai.dataDir != null && !ai.dataDir.isEmpty()) {
-                    TextView v = addRow(act, container, act.getString(R.string.data_dir), ai.dataDir, ai.dataDir, true);
+                    TextView v = addRow(act, dialogContext, container, act.getString(R.string.data_dir), ai.dataDir, ai.dataDir, true);
                     v.setOnLongClickListener(copy);
                 }
                 break;
             }
             case "detail:ext_data": {
                 if (ai.extDataDir != null && !ai.extDataDir.isEmpty()) {
-                    TextView v = addRow(act, container, act.getString(R.string.ext_data_dir), ai.extDataDir, ai.extDataDir, true);
+                    TextView v = addRow(act, dialogContext, container, act.getString(R.string.ext_data_dir), ai.extDataDir, ai.extDataDir, true);
                     v.setOnLongClickListener(copy);
                 }
                 break;
             }
             case "detail:target_sdk": {
                 if (ai.targetSdk > 0) {
-                    TextView v = addRow(act, container, act.getString(R.string.target_sdk), ApkInfoUtil.getAndroidVersionName(ai.targetSdk), null, false);
+                    TextView v = addRow(act, dialogContext, container, act.getString(R.string.target_sdk), ApkInfoUtil.getAndroidVersionName(ai.targetSdk), null, false);
                     v.setOnLongClickListener(copy);
                 }
                 break;
             }
             case "detail:min_sdk": {
                 if (ai.minSdk >= 0) {
-                    TextView v = addRow(act, container, act.getString(R.string.min_sdk), ApkInfoUtil.getAndroidVersionName(ai.minSdk), null, false);
+                    TextView v = addRow(act, dialogContext, container, act.getString(R.string.min_sdk), ApkInfoUtil.getAndroidVersionName(ai.minSdk), null, false);
                     v.setOnLongClickListener(copy);
                 }
                 break;
             }
             case "detail:installer": {
                 if (ai.installer != null && !ai.installer.isEmpty()) {
-                    TextView v = addRow(act, container, act.getString(R.string.installer), installerDisplay(act, ai.installer), null, false);
+                    TextView v = addRow(act, dialogContext, container, act.getString(R.string.installer), installerDisplay(act, ai.installer), null, false);
                     v.setOnLongClickListener(copy);
                 }
                 break;
             }
             case "detail:initiator": {
                 if (ai.installInitiator != null && !ai.installInitiator.isEmpty() && !ai.installInitiator.equals(ai.installer)) {
-                    TextView v = addRow(act, container, act.getString(R.string.install_initiator), installerDisplay(act, ai.installInitiator), null, false);
+                    TextView v = addRow(act, dialogContext, container, act.getString(R.string.install_initiator), installerDisplay(act, ai.installInitiator), null, false);
                     v.setOnLongClickListener(copy);
                 }
                 break;
             }
             case "detail:origin": {
                 if (ai.installOrigin != null && !ai.installOrigin.isEmpty()) {
-                    TextView v = addRow(act, container, act.getString(R.string.install_origin), ai.installOrigin, null, false);
+                    TextView v = addRow(act, dialogContext, container, act.getString(R.string.install_origin), ai.installOrigin, null, false);
                     v.setOnLongClickListener(copy);
                 }
                 break;
             }
             case "detail:status": {
-                TextView v = addRow(act, container, act.getString(R.string.status_label),
+                TextView v = addRow(act, dialogContext, container, act.getString(R.string.status_label),
                         ai.enabled ? act.getString(R.string.enabled_state) : act.getString(R.string.disabled_state), null, false);
                 v.setOnLongClickListener(copy);
                 break;
@@ -420,7 +441,7 @@ public final class AppDetailsDialog {
         }
     }
 
-    private static void renderActionRow(APKExtractorActivity act, LinearLayout container, String id, AppInfo ai, AppRecyclerViewAdapter adapter, AlertDialog dialog) {
+    private static void renderActionRow(APKExtractorActivity act, Context dialogContext, LinearLayout container, String id, AppInfo ai, AppRecyclerViewAdapter adapter, AlertDialog dialog) {
         Integer actionId = getActionId(id);
         if (actionId == null) return;
 
@@ -436,9 +457,10 @@ public final class AppDetailsDialog {
         AppDetailsConfig.ConfigItem item = AppDetailsConfig.findItem(id);
         if (item == null) return;
 
-        LayoutInflater inflater = LayoutInflater.from(act);
+        LayoutInflater inflater = LayoutInflater.from(dialogContext);
         View row = inflater.inflate(R.layout.item_dropdown_option, container, false);
         ImageView rowIcon = row.findViewById(R.id.optionIcon);
+        rowIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         TextView rowText = row.findViewById(R.id.optionText);
 
         int iconRes = item.defaultIconResId;
@@ -447,6 +469,8 @@ public final class AppDetailsDialog {
         }
         rowIcon.setImageResource(iconRes);
         rowText.setText(item.labelResId);
+        AppFont.applyTo(rowText);
+        row.setFocusable(true);
 
         row.setOnClickListener(v -> {
             try { dialog.dismiss(); } catch (Exception ignored) {}
@@ -484,21 +508,22 @@ public final class AppDetailsDialog {
     }
 
     // --- Edit Mode (Organize & Toggle Visibility) ---
-    private static void renderEditMode(APKExtractorActivity act, LinearLayout container, AppInfo ai, Runnable refreshCallback) {
+    private static void renderEditMode(APKExtractorActivity act, Context dialogContext, LinearLayout container, AppInfo ai, Runnable refreshCallback) {
         List<String> order = AppDetailsConfig.getOrder(act);
         Set<String> hidden = AppDetailsConfig.getHiddenKeys(act);
 
-        TextView info = new TextView(act);
+        TextView info = new TextView(dialogContext);
         info.setText(R.string.edit_app_details);
         info.setTextSize(14);
         info.setTypeface(info.getTypeface(), Typeface.BOLD);
-        info.setPadding(0, 0, 0, dp(act, 8));
+        AppFont.applyTo(info);
+        info.setPadding(0, 0, 0, UiButtons.dp(dialogContext, 8));
         TypedValue primaryColor = new TypedValue();
-        act.getTheme().resolveAttribute(android.R.attr.colorPrimary, primaryColor, true);
+        dialogContext.getTheme().resolveAttribute(android.R.attr.colorPrimary, primaryColor, true);
         info.setTextColor(primaryColor.data);
         container.addView(info);
 
-        LayoutInflater inflater = LayoutInflater.from(act);
+        LayoutInflater inflater = LayoutInflater.from(dialogContext);
 
         for (int i = 0; i < order.size(); i++) {
             final String id = order.get(i);
@@ -515,7 +540,9 @@ public final class AppDetailsDialog {
 
             rowIcon.setImageResource(isHidden ? R.drawable.visibility_off_24px : item.defaultIconResId);
             rowIcon.setAlpha(isHidden ? 0.45f : 1f);
+            rowIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             rowText.setText(item.labelResId);
+            AppFont.applyTo(rowText);
             rowText.setAlpha(isHidden ? 0.45f : 1f);
             row.setAlpha(isHidden ? 0.6f : 1f);
 
@@ -578,31 +605,33 @@ public final class AppDetailsDialog {
         return pkg;
     }
 
-    private static TextView addRow(APKExtractorActivity act, LinearLayout root, String label, String value, String tapPath, boolean isExpandable) {
-        LinearLayout row = new LinearLayout(act);
+    private static TextView addRow(APKExtractorActivity act, Context dialogContext, LinearLayout root, String label, String value, String tapPath, boolean isExpandable) {
+        LinearLayout row = new LinearLayout(dialogContext);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        int vPad = dp(act, 6);
+        int vPad = UiButtons.dp(dialogContext, 6);
         row.setPadding(0, vPad, 0, vPad);
 
-        TextView labelView = new TextView(act);
+        TextView labelView = new TextView(dialogContext);
         labelView.setText(label);
         labelView.setTextSize(14);
+        AppFont.applyTo(labelView);
         labelView.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         row.addView(labelView);
 
-        TextView valueView = new TextView(act);
+        TextView valueView = new TextView(dialogContext);
         valueView.setText(value == null ? "" : value);
         valueView.setTextSize(14);
         valueView.setTypeface(Typeface.MONOSPACE);
         LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f);
-        vp.setMarginStart(dp(act, 8));
+        vp.setMarginStart(UiButtons.dp(dialogContext, 8));
         valueView.setLayoutParams(vp);
         row.addView(valueView);
 
         if (tapPath != null) {
             row.setClickable(true);
-            row.setBackgroundResource(getSelectableBackground(act));
+            row.setFocusable(true);
+            row.setBackgroundResource(getSelectableBackground(dialogContext));
             row.setOnClickListener(v -> act.openInFileManager(tapPath));
         }
 
@@ -611,11 +640,11 @@ public final class AppDetailsDialog {
         return valueView;
     }
 
-    private static void addDivider(APKExtractorActivity act, LinearLayout root) {
-        View divider = new View(act);
+    private static void addDivider(Context context, LinearLayout root) {
+        View divider = new View(context);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(act, 1));
-        int m = dp(act, 8);
+                LinearLayout.LayoutParams.MATCH_PARENT, UiButtons.dp(context, 1));
+        int m = UiButtons.dp(context, 8);
         lp.setMargins(0, m, 0, m);
         divider.setLayoutParams(lp);
         divider.setBackgroundColor(0x33FFFFFF);

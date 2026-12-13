@@ -103,6 +103,51 @@ public class PaneNavigationController {
         refresh();
     }
 
+    /**
+     * Updates the zip subfolder recorded on the current history slot if it matches
+     * {@code zipFile}. Called right before pushing a nested archive so stepping back
+     * restores the exact subfolder inside the parent archive rather than its root.
+     */
+    public void updateCurrentZipPath(boolean pane1, File zipFile, String zipPath) {
+        if (zipFile == null) return;
+        List<NavigationHistoryEntry> history = historyFor(pane1);
+        int idx = pane1 ? pane1HistoryIndex : pane2HistoryIndex;
+        if (idx < 0 || idx >= history.size()) return;
+        NavigationHistoryEntry cur = history.get(idx);
+        if (cur.isZip() && zipFile.equals(cur.file())) {
+            history.set(idx, new NavigationHistoryEntry(zipFile, true, zipPath == null ? "" : zipPath));
+        }
+    }
+
+    /**
+     * Rewinds the history cursor across contiguous slots belonging to {@code leavingZip}
+     * back to {@code targetOuterZip} and ensures its recorded path matches {@code targetOuterPath}.
+     */
+    public boolean syncBackToArchive(boolean pane1, File leavingZip, File targetOuterZip, String targetOuterPath) {
+        if (targetOuterZip == null) return false;
+        List<NavigationHistoryEntry> history = historyFor(pane1);
+        int idx = pane1 ? pane1HistoryIndex : pane2HistoryIndex;
+        if (idx <= 0 || idx >= history.size()) return false;
+        int scan = idx;
+        while (scan > 0) {
+            NavigationHistoryEntry cur = history.get(scan);
+            if (leavingZip != null && cur.isZip() && leavingZip.equals(cur.file())) {
+                scan--;
+            } else {
+                break;
+            }
+        }
+        NavigationHistoryEntry candidate = history.get(scan);
+        if (candidate.isZip() && targetOuterZip.equals(candidate.file())) {
+            history.set(scan, new NavigationHistoryEntry(targetOuterZip, true,
+                    targetOuterPath == null ? "" : targetOuterPath));
+            setIndex(pane1, scan);
+            refresh();
+            return true;
+        }
+        return false;
+    }
+
     public void refresh() {
         host.showHistory(historyFor(host.shownPane() == 1));
     }

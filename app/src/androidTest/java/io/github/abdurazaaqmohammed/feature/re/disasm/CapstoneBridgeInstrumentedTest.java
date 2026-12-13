@@ -5,15 +5,30 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import android.content.Context;
+
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.junit.Before;
 import org.junit.Test;
 
 import java.util.List;
 
+import io.github.abdurazaaqmohammed.feature.re.NativeReLibraries;
+
 /**
  * Device proof that the Capstone JNI bridge loads and decodes on the shipped
  * ABI. Runs on an emulator/device through connectedFullDebugAndroidTest.
+ * The library is download-on-demand now, so each test first provisions it
+ * (a no-network no-op once loaded/downloaded).
  */
 public class CapstoneBridgeInstrumentedTest {
+
+    @Before
+    public void provisionBridge() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        NativeReLibraries.ensureLoaded(context, true, null);
+    }
 
     @Test
     public void bridgeLoadsWithVersion() {

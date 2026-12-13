@@ -1,12 +1,28 @@
-# Manual unit-test verification workflow.
-# Incremental to android.yml, which stays the manual release pipeline.
+# Unit-test verification workflow: runs on pull requests touching code
+# paths (plus manual dispatch). Incremental to android.yml, which stays
+# the manual release pipeline.
 name: CI
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'app/**'
+      - 'apkkit/**'
+      - '*.gradle'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - '.github/workflows/ci.yml'
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   unit-tests:
@@ -46,6 +62,18 @@ jobs:
 
           print(f"Total replacements: {count}")
           PY
+
+      - name: Run mpio C tests
+        run: |
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+          for src in app/src/test/c-mpio/*_test.c; do
+            bin="$tmpdir/$(basename "$src" .c)"
+            echo "Compiling $src"
+            gcc -pthread -Wall -Wextra -o "$bin" "$src"
+            echo "Running $bin"
+            "$bin" "$tmpdir"
+          done
 
       - name: Run Unit Tests
         run: ./gradlew test

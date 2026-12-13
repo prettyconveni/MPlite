@@ -330,12 +330,12 @@ public class EntryDialogs {
                 targetInsideBinCalc = true;
             } else if (multi) {
                 for (int i : state.selectedPositions()) {
-                    if (values[i] instanceof File f && RecycleBin.isInsideBin(context, f)) {
+                    if (values[i] instanceof File f && RecycleBin.cannotMoveToBin(context, f)) {
                         targetInsideBinCalc = true;
                         break;
                     }
                 }
-            } else if (file != null && RecycleBin.isInsideBin(context, file)) {
+            } else if (file != null && RecycleBin.cannotMoveToBin(context, file)) {
                 targetInsideBinCalc = true;
             }
         }
@@ -518,7 +518,7 @@ public class EntryDialogs {
         }
         pm.setFile(files.get(0));
         pm.setPaths(files.get(0).getAbsolutePath(), null);
-        PrivilegeManager.Backend backend = PrivilegeManager.Files.active(context);
+        PrivilegeManager.Backend backend = PrivilegeManager.Files.fileBackend(context);
         List<String> paths = new ArrayList<>();
         for (File file : files) paths.add(file.getAbsolutePath());
         boolean allLocal = files.stream().noneMatch(file -> file instanceof SafFile);
@@ -938,7 +938,7 @@ public class EntryDialogs {
         if (target == null || target instanceof SafFile) return false;
         String mode = RecycleBin.mode(context);
         if (RecycleBin.MODE_NEVER.equals(mode)) return false;
-        if (RecycleBin.isInsideBin(context, target)) return false;
+        if (RecycleBin.cannotMoveToBin(context, target)) return false;
         return RecycleBin.MODE_ALWAYS.equals(mode) || RecycleBin.lastChoiceEnabled(context);
     }
 
@@ -986,7 +986,7 @@ public class EntryDialogs {
                 List<String> paths = new ArrayList<>();
                 for (File t : targets) paths.add(t.getAbsolutePath());
                 boolean local = targets.stream().noneMatch(t -> t instanceof SafFile);
-                List<DirectoryStats> batch = local && PrivilegeManager.Files.active(context) == PrivilegeManager.Backend.ROOT
+                List<DirectoryStats> batch = local && PrivilegeManager.Files.fileBackend(context) == PrivilegeManager.Backend.ROOT
                         ? PrivilegeManager.Native.stats(context, paths, scanControl, 10_000) : null;
                 boolean complete = true;
                 for (int i = 0; i < targets.size(); i++) {
@@ -1101,7 +1101,8 @@ public class EntryDialogs {
         pm.show();
         SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(context);
         AppExecutors.io().execute(() -> {
-
+            final File[] outerStageRef = new File[1];
+            try {
                 List<File> sources = new ArrayList<>();
                 if (multi) {
                     for (int i : state.selectedPositions()) sources.add((File) values[i]);
@@ -1145,6 +1146,7 @@ public class EntryDialogs {
                     if (anyNeedStage) {
                         try {
                             compressStageTmp = new File(context.getCacheDir(), "compress_stage_" + System.currentTimeMillis());
+                            outerStageRef[0] = compressStageTmp;
                             //noinspection ResultOfMethodCallIgnored
                             compressStageTmp.mkdirs();
                             readableSources = new ArrayList<>();
@@ -1157,6 +1159,7 @@ public class EntryDialogs {
                                 } else readableSources.add(s);
                             }
                         } catch (Exception e) {
+                            if (outerStageRef[0] != null) Util.deleteDir(outerStageRef[0]);
                             pm.dismiss();
                             new ErrorUtil(context).showError(e);
                             return;
@@ -1169,6 +1172,7 @@ public class EntryDialogs {
                         if (compressStageTmp == null) {
                             compressStageTmp = new File(context.getCacheDir(),
                                     "compress_stage_" + System.currentTimeMillis());
+                            outerStageRef[0] = compressStageTmp;
                             //noinspection ResultOfMethodCallIgnored
                             compressStageTmp.mkdirs();
                         }
@@ -1182,6 +1186,7 @@ public class EntryDialogs {
                     if (compressStageTmp == null) {
                         compressStageTmp = new File(context.getCacheDir(),
                                 "compress_stage_" + System.currentTimeMillis());
+                        outerStageRef[0] = compressStageTmp;
                         //noinspection ResultOfMethodCallIgnored
                         compressStageTmp.mkdirs();
                     }
@@ -1283,6 +1288,14 @@ public class EntryDialogs {
                         if (finalStageTmp != null) Util.deleteDir(finalStageTmp);
                     }
                 }
+                outerStageRef[0] = null;
+            } catch (Throwable t) {
+                pm.dismiss();
+                if (outerStageRef[0] != null) Util.deleteDir(outerStageRef[0]);
+                if (!TransferCancelledException.isCancellation(t) && !pm.control().isCancelled()) {
+                    new ErrorUtil(context).showError(t instanceof Exception ex ? ex : new RuntimeException(t));
+                }
+            }
         });
     }
 }

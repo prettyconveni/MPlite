@@ -47,9 +47,11 @@ import io.github.codehasan.colorpicker.extensions.Extensions;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Listing sort/filter/hidden-files behaviour extracted from MainActivity.
@@ -185,8 +187,29 @@ public class SortFilterController {
     }
 
     public boolean isNotHidden(File f) {
-        return (prefs.showSystemHidden() || (!f.isHidden() && !f.getName().startsWith(".")))
+        if (f == null) return false;
+        String name = f.getName();
+        return (prefs.showSystemHidden() || name == null || !name.startsWith("."))
                 && (prefs.showManualHidden() || !prefs.manuallyHidden().contains(f.getPath()));
+    }
+
+    public File[] filterNotHidden(File[] raw) {
+        if (raw == null) return null;
+        boolean showSys = prefs.showSystemHidden();
+        boolean showMan = prefs.showManualHidden();
+        if (showSys && showMan) return raw;
+        Set<String> manualHidden = showMan ? Collections.emptySet() : prefs.manuallyHidden();
+        List<File> out = new ArrayList<>(raw.length);
+        for (File f : raw) {
+            if (f == null) continue;
+            if (!showSys) {
+                String name = f.getName();
+                if (name != null && name.startsWith(".")) continue;
+            }
+            if (!showMan && manualHidden.contains(f.getPath())) continue;
+            out.add(f);
+        }
+        return out.toArray(new File[0]);
     }
 
     public boolean isNotHidden(ZipEntryInfo e) {

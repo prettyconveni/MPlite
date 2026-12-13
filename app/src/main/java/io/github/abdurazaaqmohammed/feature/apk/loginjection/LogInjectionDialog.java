@@ -16,6 +16,7 @@ import androidx.preference.PreferenceManager;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.textfield.TextInputLayout;
 
 import java.io.File;
 
@@ -45,6 +46,17 @@ public final class LogInjectionDialog {
     private static final String PREF_EXIT = "log_inject_exit";
     private static final String PREF_FIELD_READS = "log_inject_field_reads";
     private static final String PREF_FIELD_WRITES = "log_inject_field_writes";
+    private static final String PREF_ARGUMENTS = "log_inject_arguments";
+    private static final String PREF_RETURN_VALUES = "log_inject_return_values";
+    private static final String PREF_LEVEL = "log_inject_level";
+    private static final String[] LOG_LEVELS = {"v", "d", "i", "w", "e"};
+    private static final int[] LOG_LEVEL_LABELS = {
+            R.string.log_inject_level_verbose,
+            R.string.log_inject_level_debug,
+            R.string.log_inject_level_info,
+            R.string.log_inject_level_warn,
+            R.string.log_inject_level_error
+    };
 
     private LogInjectionDialog() {
     }
@@ -104,18 +116,41 @@ public final class LogInjectionDialog {
                 R.string.log_inject_synthetic, PREF_SYNTHETIC, false);
         MaterialSwitch exit = switchFor(dialogContext,
                 R.string.log_inject_exit, PREF_EXIT, true);
+        MaterialSwitch arguments = switchFor(dialogContext,
+                R.string.log_inject_arguments, PREF_ARGUMENTS, false);
+        MaterialSwitch returnValues = switchFor(dialogContext,
+                R.string.log_inject_return_values, PREF_RETURN_VALUES, false);
         MaterialSwitch fieldReads = switchFor(dialogContext,
                 R.string.log_inject_field_reads, PREF_FIELD_READS, false);
         MaterialSwitch fieldWrites = switchFor(dialogContext,
                 R.string.log_inject_field_writes, PREF_FIELD_WRITES, false);
+
+        // Return values only exist when exits are instrumented.
+        returnValues.setEnabled(exit.isChecked());
+        exit.setOnCheckedChangeListener((button, checked) -> returnValues.setEnabled(checked));
+
+        String[] levelLabels = new String[LOG_LEVEL_LABELS.length];
+        for (int i = 0; i < LOG_LEVEL_LABELS.length; i++) {
+            levelLabels[i] = dialogContext.getString(LOG_LEVEL_LABELS[i]);
+        }
+        int[] selectedLevel = {savedLevelIndex(context)};
+        TextInputLayout levelField = MpFields.exposedSelect(dialogContext,
+                dialogContext.getString(R.string.log_inject_level), levelLabels,
+                selectedLevel[0], index -> selectedLevel[0] = index);
 
         layout.addView(constructors);
         layout.addView(staticInit);
         layout.addView(skipLibraries);
         layout.addView(synthetic);
         layout.addView(exit);
+        layout.addView(arguments);
+        layout.addView(returnValues);
         layout.addView(fieldReads);
         layout.addView(fieldWrites);
+        LinearLayout.LayoutParams levelLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        levelLp.topMargin = Extensions.dp2px(dialogContext, 8);
+        layout.addView(levelField, levelLp);
 
         OptionsScrollView scroll = new OptionsScrollView(dialogContext,
                 context.getWindow().getDecorView());
@@ -142,8 +177,12 @@ public final class LogInjectionDialog {
                     options.skipLibraries = skipLibraries.isChecked();
                     options.includeSynthetic = synthetic.isChecked();
                     options.logExit = exit.isChecked();
+                    options.logArguments = arguments.isChecked();
+                    options.logReturnValues = returnValues.isChecked();
                     options.logFieldReads = fieldReads.isChecked();
                     options.logFieldWrites = fieldWrites.isChecked();
+                    options.logLevel = LOG_LEVELS[Math.max(0,
+                            Math.min(LOG_LEVELS.length - 1, selectedLevel[0]))];
                     saveOptions(context, options);
                     run(context, file, options);
                 });
@@ -349,11 +388,26 @@ public final class LogInjectionDialog {
                 .getBoolean(PREF_SYNTHETIC, false);
         options.logExit = PreferenceManager.getDefaultSharedPreferences(context)
                 .getBoolean(PREF_EXIT, true);
+        options.logArguments = PreferenceManager.getDefaultSharedPreferences(context)
+                .getBoolean(PREF_ARGUMENTS, false);
+        options.logReturnValues = PreferenceManager.getDefaultSharedPreferences(context)
+                .getBoolean(PREF_RETURN_VALUES, false);
         options.logFieldReads = PreferenceManager.getDefaultSharedPreferences(context)
                 .getBoolean(PREF_FIELD_READS, false);
         options.logFieldWrites = PreferenceManager.getDefaultSharedPreferences(context)
                 .getBoolean(PREF_FIELD_WRITES, false);
+        options.logLevel = PreferenceManager.getDefaultSharedPreferences(context)
+                .getString(PREF_LEVEL, "d");
         return options;
+    }
+
+    private static int savedLevelIndex(Context context) {
+        String saved = PreferenceManager.getDefaultSharedPreferences(context)
+                .getString(PREF_LEVEL, "d");
+        for (int i = 0; i < LOG_LEVELS.length; i++) {
+            if (LOG_LEVELS[i].equals(saved)) return i;
+        }
+        return 1;
     }
 
     private static void saveOptions(MainActivity context, LogInjector.Options options) {
@@ -363,8 +417,11 @@ public final class LogInjectionDialog {
                 .putBoolean(PREF_SKIP_LIBRARIES, options.skipLibraries)
                 .putBoolean(PREF_SYNTHETIC, options.includeSynthetic)
                 .putBoolean(PREF_EXIT, options.logExit)
+                .putBoolean(PREF_ARGUMENTS, options.logArguments)
+                .putBoolean(PREF_RETURN_VALUES, options.logReturnValues)
                 .putBoolean(PREF_FIELD_READS, options.logFieldReads)
                 .putBoolean(PREF_FIELD_WRITES, options.logFieldWrites)
+                .putString(PREF_LEVEL, options.logLevel)
                 .apply();
     }
 

@@ -390,7 +390,7 @@ public class ThemePackParserTest {
         assertFalse(ThemePackContracts.isIconKey("folder_extra"));
         assertFalse(ThemePackContracts.isIconKey("FOLDER"));
         assertFalse(ThemePackContracts.isIconKey("java_extra"));
-        assertEquals(32, ThemePackContracts.ICON_KINDS.length);
+        assertEquals(33, ThemePackContracts.ICON_KINDS.length);
     }
 
     @Test

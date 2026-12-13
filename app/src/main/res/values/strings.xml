@@ -1,5 +1,4 @@
 <resources>
-
     <string name="hex_diff_cancelled">Comparison cancelled</string>
     <string name="app_name" translatable="false">MPlite</string>
     <string name="success_saved">File saved successfully to %s</string>
@@ -66,6 +65,11 @@
     <string name="reading_mode_comic">Continuous scroll</string>
     <string name="reading_mode_switched_comic">Continuous scroll</string>
     <string name="reading_mode_switched_paged">Page by page</string>
+    <string name="comic_options">Comic mode options</string>
+    <string name="comic_options_hint">Fit height keeps each page fully visible; fit width fills the screen width and flows long strips. Spacing adds a gap between pages.</string>
+    <string name="comic_fit_width">Fit width</string>
+    <string name="comic_fit_height">Fit height</string>
+    <string name="comic_spacing_value">Page spacing: %1$d dp</string>
     <string name="svg_export_title">Export SVG</string>
     <string name="svg_export_png_512">PNG · 512 px</string>
     <string name="svg_export_png_1024">PNG · 1024 px</string>
@@ -132,9 +136,6 @@
     <string name="pw_zip">Password (no encryption if empty)</string>
     <string name="extract">Extract</string>
     <string name="extracting_to_folder">Extracting to %1$s</string>
-    <string name="archive_target_needs_root">This folder needs root permission to write</string>
-    <string name="archive_extract_multi_not_supported">Extracting several archive entries at once is not supported yet</string>
-    <string name="archive_extract_into_archive_unsupported">The other pane is inside an archive. Extract into a normal folder instead.</string>
     <string name="password">Password</string>
     <string name="wrong_unzip_password">Wrong password</string>
     <string name="archive_saved_passwords">Saved passwords</string>
@@ -182,6 +183,7 @@
     <string name="about_by_author">by %1$s</string>
     <string name="about_open_source_projects">Open Source Projects Used</string>
     <string name="about_tap_for_license">Tap a project to view its license and source link</string>
+
     <string name="go_to">Go To</string>
     <string name="arsc_copy_id">ID</string>
     <string name="arsc_goto_id">Goto ID</string>
@@ -216,6 +218,7 @@
     <string name="usedpt">%1$d%%</string>
     <string name="used">Used: %1$s Free: %2$s</string>
     <string name="signed_by">Signed By</string>
+
     <string name="auto_copy">Auto-copy command to clipboard</string>
     <string name="auto_copy_desc">Automatically copy generated command when profile is selected</string>
     <string name="profiles">Profiles</string>
@@ -255,7 +258,6 @@
         <item>@string/ftp_security_sftp</item>
     </string-array>
     <string name="screen_capture_permission_needed_for_color_picker">Screen capture permission needed for color picker</string>
-    <string name="tg">Telegram Discussion</string>
     <string name="enter_name">Enter name</string>
     <string name="failed_to_create_folder">Failed to create folder %1$s</string>
     <string name="failed_to_create_file">Failed to create file %1$s</string>
@@ -276,11 +278,11 @@
     <string name="image_viewer">Image viewer</string>
     <string name="hex_editor">Hex editor</string>
     <string name="out_of_memory_operation">Not enough free memory for this operation. Try a smaller file, or close other apps and retry.</string>
-    <string name="not_enough_storage_space">Not enough free storage space. Free up space on internal storage and try again.</string>
+
     <string name="media_player">Media player</string>
     <string name="apk_info">APK info</string>
     <string name="pdf_viewer">PDF viewer</string>
-    <string name="epub_reader">EPUB reader</string>
+
     <string name="epub_previous">Previous</string>
     <string name="epub_next">Next</string>
     <string name="epub_chapter_progress">%1$d / %2$d</string>
@@ -310,7 +312,7 @@
     <string name="unsparse_btn">📂 Unsparse</string>
     <string name="unsparsing_progress">Unsparsing %1$s…</string>
     <string name="unsparsed_success">Unsparsed successfully: %1$s</string>
-    <string name="fix_mime_type">Fix MIME type before share/open with (detect from bytes)</string>
+
     <string name="reported_mime">Reported MIME</string>
     <string name="real_mime">Real MIME</string>
     <string name="saved">Saved</string>
@@ -413,12 +415,12 @@
     <string name="sig_algorithm">Algorithm</string>
     <string name="protection_not_found">Not found</string>
     <string name="version_name_unset">—</string>
-    <string name="apk_info_unavailable">Could not read this APK</string>
+
     <string name="optimizing">Optimizing %1$s…</string>
     <string name="opt_done">Optimization complete</string>
     <string name="permissions_none">None</string>
     <string name="folders_files_x">Folders: %1$d Files: %2$d</string>
-    <string name="non_root">Non-root</string>
+
     <string name="root">Root</string>
     <string name="yes">Yes</string>
     <string name="termux">Termux</string>
@@ -442,6 +444,7 @@
     <string name="batch_disable">Disable these %1$d apps? Disabled apps disappear from the launcher and may break other apps that depend on them:</string>
     <string name="batch_done_x">Done: %1$d apps processed</string>
     <string name="batch_failed_x">Failed (%1$d): %2$s</string>
+    <string name="batch_done_failed_cancelled">Done: %1$d, Failed: %2$d, Cancelled: %3$d</string>
     <string name="and_n_more">and %1$d more</string>
     <string name="clear_app_data">Clear App Data</string>
     <string name="rename_failed">Rename failed: %1$s</string>
@@ -557,8 +560,7 @@
     <string name="restore">Restore</string>
     <string name="show_restore_dialog">Show restore dialog for .bak files</string>
     <string name="show_restore_dialog_desc">When enabled, tapping an editor backup asks to restore it. Turn off to open the backup with the original file type instead. MIUI and Android backup archives still open normally.</string>
-    <string name="show_editor_tasks_in_recents">Show editor tasks in Recents</string>
-    <string name="show_editor_tasks_in_recents_desc">Keep separate cards for each open or minimized editor in the Android Recents menu. Turn off to show only the main app card while keeping minimized editors accessible from the sidebar.</string>
+
     <string name="restore_invalid_name">Invalid name for the restored file</string>
     <string name="image_properties">Image Properties</string>
     <string name="player_settings">Player Settings</string>
@@ -603,6 +605,8 @@
     <string name="replacement_errors">Replacement Errors</string>
     <string name="fix_first">Fix First</string>
     <string name="search_exceed">The number of search results exceeds the limit, the search has been stopped</string>
+
+    <!-- ApkToolsHandler strings -->
     <string name="select_activity">Select Activity</string>
     <string name="choose_font">Choose font (ttf/otf)</string>
     <string name="next_button">Next</string>
@@ -678,6 +682,25 @@
     <string name="flowchart_not_ready">The graph is still rendering. Try again in a moment.</string>
     <string name="flowchart_export_failed">Could not export the flowchart: %1$s</string>
     <string name="generating">Generating…</string>
+
+    <!--
+Layout Inspector
+/*
+ *   Copyright (C) 2022 Ratul Hasan
+ *
+ *   This program is free software: you can redistribute it and/or modify
+ *   it under the terms of the GNU General Public License as published by
+ *   the Free Software Foundation, either version 3 of the License, or
+ *   (at your option) any later version.
+ *
+ *   This program is distributed in the hope that it will be useful,
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *   GNU General Public License for more details.
+ *
+ *   You should have received a copy of the GNU General Public License
+ *   along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */   -->
     <string name="github" translatable="false">GitHub</string>
     <string name="accessibility_service_description">We use accessibility service to monitor window state change events. All data is processed offline and no log is kept.</string>
     <string name="checking_for_update">Checking for update</string>
@@ -737,6 +760,7 @@
     <string name="pref_show_grid_lines_summary">Display grid lines on magnifier</string>
     <string name="tips">1. Both text and icon on the magnifier are clickable.\n2. Swipe on magnifier for precise fine-tuning.\n3. If your phone lags when picking colors, reduce capture speed.\n4. If you are asked to select a single app or entire screen, select entire screen.</string>
     <string name="tips_label">Tips</string>
+
     <string name="ellipsis">…</string>
     <string name="flowchart">Flow Chart</string>
     <string name="graphview">Graph View</string>
@@ -831,6 +855,23 @@
     <string name="apk_compare_signature_warning">Warning: this APK is signed by a different key than the already installed app with the same package name. It is not an update of that app. Android will refuse to install it on top (INSTALL_FAILED_UPDATE_INCOMPATIBLE) unless you uninstall the existing copy first — so make sure you trust this file before you do.</string>
     <string name="install_core_patch">How to install a differently signed APK (Core Patch)</string>
     <string name="install_save_data">Keep app data</string>
+    <string name="install_security_scan">Security scan: this APK was flagged before installation</string>
+    <string name="install_security_scan_high_title">High risk — review before installing</string>
+    <string name="install_security_scan_unsigned">Not signed: Android will refuse to install this APK.</string>
+    <string name="install_security_scan_invalid">Signature invalid: this APK appears tampered with.</string>
+    <string name="install_security_scan_unverified">Signature could not be verified.</string>
+    <string name="install_security_scan_different_signer">Signed by a different key than the installed app.</string>
+    <string name="install_security_scan_debug_cert">Signed with the Android debug key.</string>
+    <string name="install_security_scan_v1_only">Only the legacy (v1) signature; no v2+ protection.</string>
+    <string name="install_security_scan_packer">Packer/protector detected: %1$s</string>
+    <plurals name="install_security_scan_high_perms">
+        <item quantity="one">%d high-risk permission requested</item>
+        <item quantity="other">%d high-risk permissions requested</item>
+    </plurals>
+    <plurals name="install_security_scan_med_perms">
+        <item quantity="one">%d medium-risk permission requested</item>
+        <item quantity="other">%d medium-risk permissions requested</item>
+    </plurals>
     <string name="install_save_data_failed">Could not back up this app\'s data, so it was not uninstalled. Grant root access if you want the data preserved.</string>
     <string name="install_backup_failed">Could not back up this app\'s data, so it was not uninstalled.\n\nReason: %1$s</string>
     <string name="install_restore_failed">App was installed, but restoring its data failed.\n\nReason: %1$s</string>
@@ -851,17 +892,13 @@
     <string name="install_info_never">Never</string>
     <string name="install_info_when_differs">Only when the signature differs</string>
     <string name="install_info_always">Always</string>
-    <string name="install_allow_test">Allow test packages</string>
-    <string name="install_allow_downgrade">Allow downgrade</string>
-    <string name="install_grant_all">Grant all requested permissions on install</string>
-    <string name="install_bypass_low_target">Bypass low target-SDK block</string>
-    <string name="install_all_users">Install for all users</string>
+
     <string name="root_file_operations">Root file operations</string>
     <string name="root_extractor_features">Root features in APK Extractor</string>
     <string name="use_biometrics">Use device biometrics instead of password</string>
     <string name="zipalign">Zipalign before signing</string>
     <string name="zipalign_explanation">Aligns uncompressed data inside the APK (manifest, resources, native libraries) so Android can install and run it efficiently. This must run before signing, so keep it on unless the APK is already aligned.</string>
-    <string name="choose_signature_key">Choose signature key</string>
+
     <string name="select_signature_file">Select signature file</string>
     <string name="pick_file">Pick file</string>
     <string name="advanced_options">Advanced Options</string>
@@ -926,7 +963,7 @@
     <string name="batch_operations">Batch operations</string>
     <string name="ask_bookmark_tab">Ask which tab to save bookmarks in</string>
     <string name="deep_optimize">Remove unused resources &amp; code (deep)</string>
-    <string name="deep_optimize_phase_b">Shorten resource names (experimental)</string>
+
     <string name="deep_optimize_preserve_debug">Keep debug info (line numbers)</string>
     <string name="deep_optimize_remove_classes">Remove unused classes</string>
     <string name="deep_optimize_remove_methods">Remove unused methods</string>
@@ -947,16 +984,20 @@
     <string name="shizuku_not_running">Shizuku not running</string>
     <string name="shizuku_running_no_perm">Shizuku running, permission missing</string>
     <string name="shizuku_ready">Shizuku connected</string>
-    <string name="shizuku_unsupported">Shizuku needs Android 6+</string>
     <string name="grant_shizuku">Grant Shizuku permission</string>
     <string name="grant_dhizuku">Grant Dhizuku permission</string>
     <string name="dhizuku_pending">Dhizuku permission not granted</string>
     <string name="dhizuku_granted">Dhizuku permission granted</string>
     <string name="dhizuku_denied">Dhizuku permission denied</string>
+    <string name="dhizuku_mode">Dhizuku</string>
+    <string name="dhizuku_channel_hint">Device-owner channel: powers the app permissions manager (grant/revoke, app ops, freeze, uninstall) when neither Root nor Shizuku is enabled.</string>
+    <string name="dhizuku_not_installed">Dhizuku app not installed</string>
+    <string name="channel_checking">Checking…</string>
+    <string name="channel_unavailable">Unavailable</string>
     <string name="shizuku_file_operations">Shizuku file operations (Android/data, obb, media)</string>
     <string name="pick_file_activity_label">MPlite</string>
     <string name="storage_provider_label">MPlite</string>
-    <string name="storage_provider_internal">Internal storage</string>
+
     <string name="storage_provider_appdata">Android data (root/Shizuku)</string>
     <string name="storage_provider_root">Root filesystem</string>
     <string name="su_command">Root (su) command · blank = auto (su)</string>
@@ -985,10 +1026,9 @@
     <string name="file_operations">File operations</string>
     <string name="elevated_access">Elevated access</string>
     <string name="elevated_install">Installing</string>
-    <string name="elevated_install_flags">Install flags</string>
-    <string name="restart_to_apply_theme">Restart the app to apply the new theme</string>
+
     <string name="elevated_status_available">available</string>
-    <string name="elevated_status_unavailable">unavailable</string>
+
     <string name="behavior">Behavior</string>
     <string name="signing_card">Signing</string>
     <string name="file_list_size">File list size (%1$d%%)</string>
@@ -1104,8 +1144,7 @@
     <string name="cannot_launch_app">Cannot launch this app</string>
     <string name="no_launch_activities">No launchable activities found</string>
     <string name="root_not_available">Root not available</string>
-    <string name="profile_name_empty">Name cannot be empty</string>
-    <string name="profile_template_empty">Command template cannot be empty</string>
+
     <string name="storage_perm_needed">Storage perm needed as file manager</string>
     <string name="archive_no_longer_open">Archive no longer open</string>
     <string name="file_no_longer_available">File no longer available</string>
@@ -1183,7 +1222,7 @@
     <string name="show_plugin_groups_sidebar">Show plugins in sidebar</string>
     <string name="left_menu_hide_headers">Left menu hide headers</string>
     <string name="right_menu_hide_headers">Right menu hide headers</string>
-    <string name="plugin_open">Open</string>
+
     <string name="plugin_create_shortcut">Create shortcut</string>
     <string name="plugin_expand">Expand</string>
     <string name="plugin_shortcut_done">Shortcut request sent</string>
@@ -1206,7 +1245,7 @@
     <string name="translation_dictionary_saved">Dictionary saved: %1$s</string>
     <string name="translation_dictionary_manager">Dictionary manager</string>
     <string name="translation_dictionary_applied">Applied %1$d translation(s)</string>
-    <string name="translation_no_dictionaries">No dictionaries saved for this file yet</string>
+
     <string name="translation_delete_dictionary">Delete %1$s?</string>
     <string name="translation_no_strings">No strings found in the selected dex files</string>
     <string name="translation_nothing_matched">Nothing matched</string>
@@ -1217,7 +1256,7 @@ Translated: %2$d
 Untranslated: %3$d</string>
     <string name="translation_check_placeholders">Placeholder mismatches: %1$d</string>
     <string name="translation_jump_out_of_range">Enter a number between 1 and %1$d</string>
-    <string name="translation_replace_failed">Replace failed: %1$s</string>
+
     <string name="translation_jump_first">Jump to first untranslated</string>
     <string name="translation_select_all">Select all</string>
     <string name="translation_invert">Invert selection</string>
@@ -1394,8 +1433,7 @@ Strings are sent to the external service you configured.</string>
     <string name="color_stop">Stop</string>
     <string name="color_start">Start</string>
     <string name="storage_manager">Storage Manager</string>
-    <string name="adb_browser">ADB File Browser</string>
-    <string name="adb_browser_subtitle">Browse system paths as shell (uid 2000) over wireless debugging</string>
+
     <string name="storage_free_up">Free up space</string>
     <string name="storage_volumes">Volumes</string>
     <string name="storage_space_by_type">Space By Type</string>
@@ -1609,6 +1647,10 @@ Strings are sent to the external service you configured.</string>
     <string name="native_required">Native tools required</string>
     <string name="native_need_download">This feature needs native binaries (~%1$s MB download). Download now?</string>
     <string name="download">Download</string>
+    <string name="framework_download_title">Download framework resources</string>
+    <string name="framework_download_message">Decompiling needs framework resources for this Android version (~2.4 MB), downloaded once.</string>
+    <string name="framework_download_failed">Framework download failed. Check your connection and try again.</string>
+    <string name="framework_continue_without">Continue without</string>
     <string name="native_pack_server">Tool pack server</string>
     <string name="native_pack_msg">Base URL hosting packs.json plus the pack zips. Leave empty for the default.</string>
     <string name="native_downloading">Downloading native tools</string>
@@ -1751,7 +1793,7 @@ Strings are sent to the external service you configured.</string>
     <string name="animation_speed_ms">Animation speed ms</string>
     <string name="title_color">Title Color</string>
     <string name="cancelable">Cancelable</string>
-    <string name="add_don_t_show_again_option">Add \'Don\'t show again\' option</string>
+
     <string name="show_mode">Display behavior</string>
     <string name="always_show">Always show</string>
     <string name="show_once">Show once</string>
@@ -2016,14 +2058,11 @@ Strings are sent to the external service you configured.</string>
     <string name="save_axml">Save as AXML</string>
     <string name="save_plain">Save as plain text</string>
     <string name="sh_select_action">Select an action to perform</string>
-    <string name="sh_execute">Execute</string>
+
     <string name="sh_run_as_root">Run as root</string>
     <string name="sh_root_unavailable">Root mode is not enabled</string>
     <string name="sh_warning">Warning: shell scripts execute with full privileges and can modify or damage your device, erase data, or compromise security. Only execute scripts obtained from sources you trust, and review the script contents before executing. You assume sole responsibility for any consequences resulting from execution.</string>
-    <string name="sh_output">Script output</string>
-    <string name="sh_exit_code">Exit code: %1$d</string>
-    <string name="sh_no_output">(no output)</string>
-    <string name="sh_executing">Executing script…</string>
+
     <string name="overriding_methods_found">%1$d overriding methods found. Do you want to search for usages of the overriding methods?</string>
     <string name="only_this_method">Only this method</string>
     <string name="trace_to_method">Trace to method</string>
@@ -2071,7 +2110,7 @@ Strings are sent to the external service you configured.</string>
     <string name="axml_file_summary_one">1 changed XML file</string>
     <string name="axml_file_summary_detail">%1$d added · %2$d removed · %3$d modified · %4$d unchanged</string>
     <string name="axml_file_hint">Tap a file to open the XML text diff</string>
-    <string name="axml_preparing">Preparing XML decoder…</string>
+
     <string name="axml_no_xml_changes">No XML differences found</string>
     <string name="axml_section_modified">Modified · %1$d</string>
     <string name="axml_section_added">Added · %1$d</string>
@@ -2079,9 +2118,9 @@ Strings are sent to the external service you configured.</string>
     <string name="axml_file_added_detail">Added · %1$s</string>
     <string name="axml_file_removed_detail">Removed · %1$s</string>
     <string name="axml_file_modified_detail">%1$s → %2$s</string>
-    <string name="axml_decode_failed">Could not decode %1$s: %2$s</string>
+
     <string name="axml_structure">Manifest structure</string>
-    <string name="axml_structure_hint">Element-level view of AndroidManifest.xml</string>
+
     <string name="old_file_left">Old file (left)</string>
     <string name="new_file_right">New file (right)</string>
     <string name="exchange_files">Exchange files</string>
@@ -2156,8 +2195,7 @@ Strings are sent to the external service you configured.</string>
     <string name="edpref_auto_indent">Auto Indent</string>
     <string name="edpref_auto_indent_summary">Automatically indent new lines</string>
     <string name="edpref_advanced">Advanced Configuration</string>
-    <string name="edpref_import_syntax">Import Syntax</string>
-    <string name="edpref_import_syntax_summary">Import custom syntax highlighting definitions</string>
+
     <string name="edpref_bottom_bar">Manage Bottom Bar Buttons</string>
     <string name="edpref_bottom_bar_summary">Configure actions shown on the editor\'s bottom bar</string>
     <string name="edpref_floating_menus">Edit Floating Menus</string>
@@ -2201,7 +2239,6 @@ Strings are sent to the external service you configured.</string>
     <string name="edpref_auto_complete_new_line_only_summary">Only trigger suggestions at line starts to prevent typing distraction</string>
     <string name="edpref_completion_on_enter">Apply Suggestion on Enter</string>
     <string name="edpref_completion_on_enter_summary">Select and insert completion candidate when pressing the Enter key</string>
-    <string name="donate">Donate</string>
     <string name="setup">Setup</string>
     <string name="recycle_bin">Recycle bin</string>
     <string name="ask">Ask</string>
@@ -2232,6 +2269,7 @@ Strings are sent to the external service you configured.</string>
     <string name="save_to_original">Apply to original</string>
     <string name="keep_exported_copy_only">Keep exported copy only</string>
     <string name="set_edit">SetEdit</string>
+    <!-- Jiagu (360 stub) unpacker: root dumper + offline rebuild -->
     <string name="jiagu_dumper_title">Jiagu Dumper</string>
     <string name="jiagu_dumper_subtitle">Dump unpacked DEX from protected apps (root)</string>
     <string name="jiagu_root_required">Jiagu Dumper needs root: it reads the unpacked DEX out of the running process memory.</string>
@@ -2266,6 +2304,14 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="log_inject_exit_count">%1$d returns logged too.</string>
     <string name="log_inject_field_reads">Log field reads (iget/sget)</string>
     <string name="log_inject_field_writes">Log field writes (iput/sput)</string>
+    <string name="log_inject_arguments">Log parameter values on entry</string>
+    <string name="log_inject_return_values">Log return values on exit</string>
+    <string name="log_inject_level">Log level</string>
+    <string name="log_inject_level_verbose">Verbose</string>
+    <string name="log_inject_level_debug">Debug</string>
+    <string name="log_inject_level_info">Info</string>
+    <string name="log_inject_level_warn">Warn</string>
+    <string name="log_inject_level_error">Error</string>
     <string name="log_inject_field_count">%1$d field accesses logged too.</string>
     <string name="log_inject_skipped_count">%1$d methods skipped for safety; see the injection log for reasons.</string>
     <string name="log_inject_run">Inject</string>
@@ -2301,6 +2347,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="renamed">Renamed</string>
     <string name="restored">Restored</string>
     <string name="failed">Failed</string>
+
     <string name="npatch_integrated">LSPatch</string>
     <string name="npatch_title">Patch with Xposed: %1$s</string>
     <string name="npatch_hint">Patches the APK with LSPatch (integrated mode): an Xposed loader is embedded so selected modules run without a manager app. The output is signed with the key configured under Sign Settings — a new patched APK is created.</string>
@@ -2318,6 +2365,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="multiplex_no_host">No stored embedded APK found inside this file. Multiplexing applies to Xposed-patcher outputs or similar packages that embed the original APK uncompressed.</string>
     <string name="multiplex_run">Multiplex</string>
     <string name="multiplex_done">Multiplexed: %1$s (saved %2$s)</string>
+
+    <!-- il2cppdumper (Il2Cpp Self-Dumper, runtime dump of Unity IL2CPP games) -->
     <string name="il2cpp_dump_native">Dump IL2CPP (il2cppdumper)</string>
     <string name="il2cpp_dump_title">IL2CPP runtime dumper</string>
     <string name="il2cpp_dump_desc">Injects libil2cppdumper.so into this APK and loads it from the app class static initializer. When the patched app runs, it waits for the Unity IL2CPP runtime to initialize, then writes a C#-like dump of every managed type (dump.cs) plus IDA/Ghidra scripts (script.json). No hooking, no root needed on the target.</string>
@@ -2337,6 +2386,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="il2cpp_no_abi">This APK has no ABI folder we ship a dumper library for.</string>
     <string name="il2cpp_output_hint">After installing the patched app and launching it once, dump.cs appears in /data/data/&lt;package&gt;/files/il2cpp_dump/ (fallbacks: Android/data/&lt;package&gt;/files/il2cpp_dump/, then /sdcard/il2cpp_dump/). With the provider option on, reach it without root through Documents providers.</string>
     <string name="il2cpp_done">IL2CPP dumper injected: %1$s</string>
+
+    <!-- LibPatcher (native library offset patcher) -->
     <string name="patch_native_libs">Patch native libs (LibPatcher)</string>
     <string name="libpatcher_title">Native library patcher</string>
     <string name="libpatcher_desc">Port of LibPatcher (TDOhex): patches the selected .so with instruction stubs so a function returns a fixed value — boolean true/false, integer zero/max, long zero/-1, float/double zero, or void (NOP). Choose the library, enter hex offsets (e.g. from Ghidra, IDA or r2) and patch. Only armeabi-v7a and arm64-v8a are supported.</string>
@@ -2358,6 +2409,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="libpatcher_pick_lib">Select a native library first</string>
     <string name="libpatcher_done">Patched %1$s: %2$s</string>
     <string name="patch_apk">Patch</string>
+
+    <!-- Documents providers (SAF): locations opened in a pane like a folder -->
     <string name="docs_browser_title">Documents providers</string>
     <string name="docs_tool_title">Documents providers</string>
     <string name="docs_tool_subtitle">Browse SAF locations in the pane, e.g. a patched app\'s data</string>
@@ -2397,13 +2450,19 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="npatch_done_title">Patching finished</string>
     <string name="npatch_done">Patched: %1$s</string>
     <string name="npatch_install_prompt">%1$s was created. Modules are embedded — the app runs standalone. Install it?</string>
+
+    <!-- Progress dialog: operation captions -->
     <string name="op_copying">COPY</string>
     <string name="op_moving">MOVE</string>
     <string name="op_deleting">DELETE</string>
     <string name="op_extracting">EXTRACT</string>
     <string name="op_compressing">COMPRESS</string>
+
+    <!-- Progress dialog: path labels -->
     <string name="progress_from">From</string>
     <string name="progress_to">To</string>
+
+    <!-- Progress dialog: statistics. %1$d%% is an escaped percent sign. -->
     <string name="progress_stat_bytes">%1$d%% • %2$s / %3$s</string>
     <string name="progress_stat_items">%1$d / %2$d (%3$d%%)</string>
     <string name="progress_stat_elapsed">%1$s elapsed</string>
@@ -2416,6 +2475,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="progress_pause">Pause</string>
     <string name="resume">Resume</string>
     <string name="cancel">Cancel</string>
+    <!-- Progress dialog: pause / cancel controls -->
     <string name="progress_paused">Paused</string>
     <string name="progress_cancelling">Cancelling…</string>
     <string name="tasks">Tasks</string>
@@ -2428,6 +2488,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="edit_app_details">Organize app details</string>
     <string name="special_permissions">Special Permissions</string>
     <string name="mime">MIME</string>
+
+    <!-- MCP service (AI tools over the Model Context Protocol, like MT Manager's MCP feature) -->
     <string name="mcp_server">MCP Service</string>
     <string name="mcp_start">Start</string>
     <string name="mcp_stop">Stop</string>
@@ -2485,8 +2547,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="upper_case">Upper case</string>
     <string name="hash_label">HASH</string>
     <string name="icon_saved">Icon exported to %1$s</string>
-    <string name="apply_crop">Apply Crop</string>
-    <string name="crop_canvas">Crop Canvas</string>
+
+    <!-- Split & Merge Archive / File Tools -->
     <string name="split_file">Split</string>
     <string name="merge_split_files">Merge</string>
     <string name="split_dialog_title">Split file</string>
@@ -2504,6 +2566,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="delete_parts_after_merge">Delete split parts after merging</string>
     <string name="split_missing_parts">No other split parts found for this file in this folder.</string>
     <string name="output_filename">Output filename:</string>
+
+    <!-- Flutter Tools & Inspection -->
     <string name="flutter_tools">Flutter Tools</string>
     <string name="flutter_tools_title">Flutter Inspector &amp; Modder</string>
     <string name="flutter_engine_version">Engine commit: %1$s</string>
@@ -2516,6 +2580,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="flutter_search_hint">Search strings / URLs / endpoints…</string>
     <string name="flutter_copied">Copied to clipboard</string>
     <string name="flutter_strings_count">%1$d strings found</string>
+
+    <!-- Android OTA Payload Dumper & Inspector -->
     <string name="payload_search_hint">Search partitions (boot, vendor, system…)…</string>
     <string name="payload_partitions_count">%1$d partitions found (%2$s uncompressed)</string>
     <string name="payload_extract_partition">Extract partition (.img)</string>
@@ -2525,6 +2591,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="payload_extract_success">Partition extracted: %1$s</string>
     <string name="payload_extract_all_success">Extracted %1$d partitions</string>
     <string name="payload_copy_hash">Copy SHA-256 Hash</string>
+
+    <!-- Safety warnings for sensitive tools -->
     <string name="safety_warning_title">⚠️ Safety Warning</string>
     <string name="warning_dont_show_again">Don\'t show this warning again</string>
     <string name="warning_proceed">I understand, proceed</string>
@@ -2532,6 +2600,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="setedit_write_confirm_title">Confirm write</string>
     <string name="setedit_write_confirm_msg">You are about to write to the %1$s table with root privileges:\n\n%2$s = %3$s\n\nWriting system settings or properties can destabilize your device. Continue?</string>
     <string name="dumper_open_warning">This tool reads raw partitions and can flash images directly to them (dd to block devices).\n\nFlashing an incompatible, corrupt, or wrong image can permanently brick your device — including critical partitions such as boot, modem, or firmware.\n\nDumped images may also contain sensitive data (IMEI, keys, personal data). Store and share them carefully.\n\nUse at your own risk.</string>
+
+    <!-- Partition Dumper -->
     <string name="tool_partition_dumper">Partition Dumper</string>
     <string name="tool_partition_dumper_subtitle">Dump device hardware &amp; dynamic partitions to .img</string>
     <string name="set_edit_subtitle">Edit Android system, global, and secure settings</string>
@@ -2549,6 +2619,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="title_success">Success</string>
     <string name="partition_root_required">Partition dumping requires Root privileges (su).</string>
     <string name="partition_count_summary">%1$d partitions available</string>
+
+    <!-- Partition Action Dialog: Copy vs Flash -->
     <string name="partition_action_dialog_title">Partition: %1$s</string>
     <string name="partition_opt_copy">Backup Partition (Copy / Dump)</string>
     <string name="partition_opt_flash">Flash Image to Partition</string>
@@ -2562,6 +2634,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="property_image_type">Image Type</string>
     <string name="partition_flash_unsparse_to_file">Save Raw Image (.img)</string>
     <string name="partition_unsparse_success">Image unsparsed successfully:\n%1$s\n(Size: %2$s)</string>
+
     <string name="frida_gadget">Frida Gadget</string>
     <string name="frida_console">Frida Console</string>
     <string name="frida_console_subtitle">Inject the hook engine into a running app (root)</string>
@@ -2661,6 +2734,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="frida_console_sort_name">Name</string>
     <string name="frida_console_sort_updated">Date updated</string>
     <string name="frida_console_sort_installed">Date installed</string>
+
+    <!-- Drawable XML preview (resources inside APK/ZIP archives) -->
     <string name="drawable_preview">Drawable preview</string>
     <string name="drawable_preview_rendered_with">Rendering: %1$s</string>
     <string name="drawable_preview_error">Could not render this drawable.\n%1$s</string>
@@ -2685,17 +2760,21 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="drawable_bg_white">White</string>
     <string name="drawable_bg_black">Black</string>
     <string name="drawable_bg_theme">Theme</string>
+
+    <!-- Folder Diff & Compare -->
     <string name="compare_folders">Compare Folders</string>
     <string name="comparing_folders">Comparing folders…</string>
     <string name="compare_folders_err">Both panes must show valid folders to compare</string>
     <string name="compare_folders_result">Comparison complete: %1$d Added (Green), %2$d Modified (Yellow), %3$d Identical</string>
+
+    <!-- SQLite Database Viewer & Editor -->
     <string name="sqlite_viewer">SQLite database editor</string>
     <string name="sqlite_cipher_title">Encrypted database support</string>
     <string name="sqlite_cipher_retry">Retry</string>
     <string name="tool_sqlite_subtitle">Browse app databases in /data and edit them in place</string>
-    <string name="sqlite_saved_to_original">Database saved back to its original location</string>
+
     <string name="sqlite_save_failed">Could not save database: %1$s</string>
-    <string name="sqlite_editor_subtitle">Browse, edit and run SQL</string>
+
     <string name="sqlite_choose_table">Choose table</string>
     <string name="sqlite_search_hint">Search rows</string>
     <string name="sqlite_schema">Schema</string>
@@ -2777,8 +2856,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="sqlite_keep_editing">Keep editing</string>
     <string name="sqlite_saving">Saving and verifying…</string>
     <string name="sqlite_saved_verified">Saved and verified · %1$s</string>
-    <string name="sqlite_blob_cell">Binary value · %1$s</string>
-    <string name="sqlite_blob_readonly">Binary cells cannot be edited as text. You can set them to NULL.</string>
+
     <string name="sqlite_blob_too_large">This value is %1$s; hex editing stops at %2$s. Set it to NULL, or edit it through the SQL console with a targeted statement.</string>
     <string name="sqlite_blob_hint">Hex bytes · %1$s</string>
     <string name="sqlite_blob_bytes">%1$d bytes in this value</string>
@@ -2808,11 +2886,11 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="sqlite_import_failed">Could not import rows: %1$s</string>
     <string name="sqlite_import_empty">The CSV file has no data rows</string>
     <string name="sqlite_import_no_columns">No CSV column matches this table</string>
-    <string name="sqlite_import_too_many">The file has %1$d data rows; one import accepts up to %2$d</string>
+
     <string name="sqlite_import_bad_value">Line %1$d: \u201c%3$s\u201d is not a valid value for %2$s</string>
     <string name="sqlite_tools_need_table">Choose a table first</string>
     <string name="sqlite_schema_title">Database schema</string>
-    <string name="sqlite_schema_empty">No objects to show</string>
+
     <string name="sqlite_schema_tables">Tables</string>
     <string name="sqlite_schema_views">Views</string>
     <string name="sqlite_schema_indexes">Indexes</string>
@@ -2843,13 +2921,12 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="sqlite_run">Run</string>
     <string name="sqlite_history">History</string>
     <string name="sqlite_history_empty">No saved statements yet</string>
-    <string name="sqlite_result_info">%1$d rows</string>
+
     <string name="sqlite_no_result">Statement executed</string>
     <string name="sqlite_query_error">SQL error: %1$s</string>
     <string name="sqlite_query_changed">Query complete · database changed</string>
-    <string name="sqlite_view_label">VIEW</string>
-    <string name="sqlite_table_label">TABLE</string>
-    <string name="sqlite_search_statement">Find a table or column</string>
+
+    <!-- Universal database editor -->
     <string name="database_open_folder">Open database</string>
     <string name="database_h2_title">H2 database</string>
     <string name="database_h2_subtitle">H2 1.x file · %1$s</string>
@@ -2885,18 +2962,14 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="database_field_required">Required</string>
     <string name="database_schema_version">Schema version %1$d</string>
     <string name="database_schema_empty">This Realm file has no classes</string>
-    <string name="database_class_actions">%1$s</string>
+
     <string name="database_clear_class">Delete all rows</string>
     <string name="database_clear_class_title">Delete every row in %1$s?</string>
     <string name="database_clear_class_message">All objects of this class are removed from the working copy. The class itself stays.</string>
     <string name="database_delete_class">Delete class</string>
     <string name="database_delete_class_title">Delete %1$s?</string>
     <string name="database_delete_class_message">The class and all of its rows are removed from the working copy.</string>
-    <string name="database_remove_field">Remove field</string>
-    <string name="database_remove_field_title">Remove %1$s?</string>
-    <string name="database_remove_field_message">The field and its values are removed from every object of this class.</string>
-    <string name="database_link_readonly">[link]</string>
-    <string name="database_list_readonly">[list]</string>
+
     <string name="database_null_value">NULL</string>
     <string name="database_invalid_value">%1$s is not a valid %2$s value</string>
     <string name="database_required_value">%1$s is required</string>
@@ -2909,7 +2982,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="database_add_entry">Add entry</string>
     <string name="database_edit_entry">Edit entry</string>
     <string name="database_entry_actions">Entry actions</string>
-    <string name="database_rename_key">Rename key</string>
+
     <string name="database_delete_entry">Delete entry</string>
     <string name="database_delete_entry_title">Delete this entry?</string>
     <string name="database_delete_entry_message">The key is removed from the working copy. Nothing changes on disk until you save.</string>
@@ -2924,6 +2997,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="database_folder_size">%1$s in this folder</string>
     <string name="database_read_only_format">This format is identified for inspection only. Editing is not implemented, so the original file is never modified.</string>
     <string name="shizuku_root_data_unavailable">The Shizuku ADB shell cannot read this system directory on this Android version. Start Shizuku with root, or switch to root mode, to browse it.</string>
+
+    <!-- App Ops & Permission Inspector -->
     <string name="app_ops">App Ops</string>
     <string name="app_ops_subtitle">True runtime permissions, granular ops &amp; restrictions</string>
     <string name="app_ops_banner_hint">App ops are what the platform itself consults, and root/elevated commands can change them. A few capabilities are special access in system settings rather than app ops: all files access, usage access, exact alarms, modifying system settings, etc.</string>
@@ -3025,18 +3100,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="run_script">Run script</string>
     <string name="run_script_confirm">Do you want to run this script?\n\n%s</string>
     <string name="shell_mode_status">Working Mode: %s</string>
-    <string name="privacy_audit_title">Privacy &amp; Invasiveness Audit</string>
-    <string name="privacy_sanitize_btn">Sanitize &amp; Patch</string>
-    <string name="privacy_done">APK sanitized! %1$d privacy mutations applied.</string>
-    <string name="privacy_no_threats">No invasive privacy threats or tracking calls were found.</string>
-    <string name="privacy_hw_score">Hardware Fingerprinting: %d/100</string>
-    <string name="privacy_track_score">Tracking &amp; Telemetry: %d/100</string>
-    <string name="privacy_surv_score">Surveillance &amp; Probes: %d/100</string>
-    <string name="privacy_log_score">Debug Log Leaks: %d/100</string>
-    <string name="privacy_mode_standard_title">Standard Mode</string>
-    <string name="privacy_mode_standard_desc">Generally guarantees app remains stable, but may miss some targets in highly obfuscated or encrypted apps</string>
-    <string name="privacy_mode_aggressive_title">Aggressive Mode</string>
-    <string name="privacy_mode_aggressive_desc">Generally will kill all telemetry, but might also kill your app. If you try this and your app doesn\'t launch, try standard mode</string>
+
     <string name="extracted_versions">Extracted Versions</string>
     <string name="protected_app_warning_title">Warning: Protected App</string>
     <string name="antisplit_protected_warning_msg">This app is protected by: %1$s.\n\nConverting this app from split bundle (APKS) to a single APK (Antisplit) may cause it to crash and fail to run after installation due to anti-tamper and integrity protection.\n\nDo you want to proceed with Antisplit anyway?</string>
@@ -3084,9 +3148,10 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="image_explorer_title">System Image Explorer</string>
     <string name="image_browse_files">Browse Files</string>
     <string name="use_3d_icons_title">3D Icons</string>
-    <string name="use_3d_icons_summary">Use adaptive 3D artwork for file and folder icons</string>
+
+    <!-- Launcher icon customization (activity-alias based; see LauncherIconHelper). -->
     <string name="app_icon_title">App Icon</string>
-    <string name="app_icon_summary">Choose the launcher icon</string>
+
     <string name="app_icon_note">The launcher usually refreshes the icon within a minute; some launchers only pick it up after restarting the app or the device.</string>
     <string name="app_icon_theme_note">Theme plugins can request one of these bundled icons only. Android cannot use arbitrary plugin images as the launcher icon, so unknown requests fall back to the default icon.</string>
     <string name="app_icon_applied">App icon changed. It may take a moment to show in your launcher.</string>
@@ -3100,6 +3165,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="app_icon_follow_theme">Follow theme</string>
     <string name="with_warning_suffix">\u0020with warning</string>
     <string name="warning_word">warning</string>
+
+    <!-- DEX Browser -->
     <string name="dex_browser">DEX Browser</string>
     <string name="dex_browser_search_hint">Search class or package name…</string>
     <string name="dex_browser_no_classes">No classes found</string>
@@ -3115,6 +3182,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="dex_browser_detail_interfaces">Interfaces:</string>
     <string name="dex_browser_detail_methods">Methods (%d):</string>
     <string name="dex_browser_detail_fields">Fields (%d):</string>
+
+    <!-- File Crypto Workspace -->
     <string name="file_crypto_title">File Crypto &amp; Decryption</string>
     <string name="file_crypto_subtitle">Detect encoding, compression &amp; encryption · Preview · Keys · Batch</string>
     <string name="crypto_copy_report">Copy Report</string>
@@ -3163,7 +3232,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="crypto_pick_app_title">Select an Installed App</string>
     <string name="crypto_report_copied">Full report copied to clipboard.</string>
     <string name="crypto_save_success">Result saved to:\n%s</string>
-    <string name="crypto_save_fail">Failed to save result: %s</string>
+
     <string name="crypto_extract_success">Extracted %1$d entries to:\n%2$s</string>
     <string name="crypto_open_file_failed">Failed to open file: %s</string>
     <string name="crypto_folder_path_failed">Failed to convert folder to readable path.</string>
@@ -3230,8 +3299,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="signature_versions">Signature Versions</string>
     <string name="authentication">Authentication</string>
     <string name="use_biometrics_short">Use Biometrics</string>
-    <string name="shortcuts_title">Long-press shortcuts</string>
-    <string name="shortcuts_subtitle">Customize long-press actions for the bottom bar buttons</string>
+
     <string name="shortcut_default">Default (Show description)</string>
     <string name="shortcut_default_short">Default</string>
     <string name="shortcut_picker_title">Shortcut: %1$s</string>
@@ -3243,8 +3311,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="shortcut_sub_bookmark">Bookmark</string>
     <string name="shortcut_sub_pin">Pinned</string>
     <string name="shortcut_sub_plugin">Plugin</string>
-    <string name="shortcut_reset_all">Reset all</string>
-    <string name="shortcut_reset_confirm">Reset all bottom button long-press shortcuts to default?</string>
+
     <string name="shortcut_action_unavailable">This action is not available here</string>
     <string name="shortcut_toggle_on">%1$s: ON</string>
     <string name="shortcut_toggle_off">%1$s: OFF</string>
@@ -3264,8 +3331,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="bottom_bar_cat_nav">Navigation</string>
     <string name="bottom_bar_cat_file">File actions</string>
     <string name="bottom_bar_cat_selection">Selection</string>
-    <string name="bottom_bar_nav_summary">Navigation · tap to run</string>
-    <string name="bottom_bar_selection_action_summary">Selection helper · tap to run</string>
+
     <string name="selection_action_help">Selection help</string>
     <string name="selection_action_exit">Exit selection</string>
     <string name="bottom_bar_both_summary">%1$s · Long-press: %2$s</string>
@@ -3280,8 +3346,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="bottom_bar_select_items_first">Select files first, then tap this button again</string>
     <string name="bottom_bar_max_reached">You can add up to 10 buttons</string>
     <string name="bottom_bar_min_buttons">Keep at least one button</string>
-    <string name="bottom_bar_long_press_summary">Long-press: %1$s</string>
-    <string name="bottom_bar_file_action_summary">File action · tap to run on the selection</string>
+
     <string name="move_up">Move up</string>
     <string name="move_down">Move down</string>
     <string name="invalid_filename">Invalid file name</string>
@@ -3297,8 +3362,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="shortcut_expand_left_menu">Expand left menu</string>
     <string name="bottom_bar_cat_right">Right menu</string>
     <string name="bottom_bar_cat_left">Left menu</string>
-    <string name="bottom_bar_right_menu_summary">Right menu action · tap to run</string>
-    <string name="bottom_bar_left_menu_summary">Left menu item · tap to open</string>
+
     <string name="clear_command">Clear command</string>
     <string name="symlink">Symlink</string>
     <string name="symlink_create_title">Create symlink</string>
@@ -3500,11 +3564,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="dex_adding_class">Adding class...</string>
     <string name="dex_rename_result_fmt">Total replaced %1$d times in %2$d classes.</string>
     <string name="dex_rename_target_failed">Rename aborted because renamed class failed to assemble:\n%1$s</string>
-    <string name="editor_status_jump_title">Jump to line</string>
-    <string name="editor_status_jump_hint">Line or line:col (e.g. 42 or 42:10)</string>
-    <string name="editor_status_jump_invalid">Invalid line number</string>
-    <string name="font_metrics_preview_fmt">Preview %1$dsp | top: %2$.1f  ascent: %3$.1f  descent: %4$.1f  bottom: %5$.1f  leading: %6$.1f</string>
-    <string name="font_metrics_sfnt_fmt">%1$s · %2$d tables · %3$d UPM · hhea(%4$d / %5$d / gap %6$d)</string>
+
     <string name="class_viewer">Class viewer</string>
     <string name="class_file_text_truncated">… (output truncated for preview)</string>
     <string name="class_file_loading">Reading class file…</string>
@@ -3519,15 +3579,57 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="bytecode_menu_copy">Copy bytecode</string>
     <string name="bytecode_menu_share">Share bytecode</string>
     <string name="class_menu_edit">Edit method body</string>
+    <string name="class_menu_flags">Edit access flags</string>
     <string name="jasm_method_loading">Reading method…</string>
     <string name="jasm_no_methods">This class has no methods to edit.</string>
     <string name="jasm_save">Save method</string>
     <string name="jasm_saved">Method saved. Structural backup kept as .bak.</string>
     <string name="jasm_save_failed">Method not saved</string>
     <string name="jasm_editor_title">Jasm method editor</string>
+    <string name="jasm_access_title">Class access flags</string>
+    <string name="jasm_access_section_class">Class</string>
+    <string name="jasm_access_section_fields">Fields (%1$d)</string>
+    <string name="jasm_access_section_methods">Methods (%1$d)</string>
+    <string name="jasm_access_note">Only access flags are written. Code, members and all other attributes are copied unchanged. Flags that change register or code semantics stay as they are.</string>
+    <string name="jasm_access_saved">Access flags saved. Backup kept as .bak.</string>
+    <string name="jasm_access_save_failed">Flags not saved: %1$s</string>
+    <string name="jasm_flag_public">public</string>
+    <string name="jasm_flag_private">private</string>
+    <string name="jasm_flag_protected">protected</string>
+    <string name="jasm_flag_final">final</string>
+    <string name="jasm_flag_synchronized">synchronized</string>
+    <string name="jasm_flag_bridge">bridge</string>
+    <string name="jasm_flag_varargs">varargs</string>
+    <string name="jasm_flag_strict">strictfp</string>
+    <string name="jasm_flag_volatile">volatile</string>
+    <string name="jasm_flag_transient">transient</string>
+    <string name="jasm_flag_synthetic">synthetic</string>
     <string name="jasm_unsaved_message">Save or discard this method draft before continuing?</string>
     <string name="jasm_clipboard_truncated">Copied the first 65,536 characters. Share the listing for the complete displayed text.</string>
     <string name="jasm_text_action_failed">Cannot copy or share text: %1$s</string>
+    <string name="class_menu_annotations">Edit annotations</string>
+    <string name="jasm_annotations_title">Jasm annotations</string>
+    <string name="jasm_annotations_none">This class has no annotations.</string>
+    <string name="jasm_annotations_note">Scalar values only. Use quotes for String, type(descriptor) for class literals, \'x\' or \'\\uxxxx\' for char. Arrays, enums and nested annotations stay read-only.</string>
+    <string name="jasm_annotations_saved">Annotation saved. Structural backup kept as .bak.</string>
+    <string name="jasm_annotations_save_failed">Annotation not saved: %1$s</string>
+    <string name="rive_viewer_title">Rive animation viewer</string>
+    <string name="rive_play">Play</string>
+    <string name="rive_pause">Pause</string>
+    <string name="rive_restart">Restart</string>
+    <string name="rive_artboard">Artboard</string>
+    <string name="rive_animation">Animation</string>
+    <string name="rive_state_machine_label">State machine · %1$s</string>
+    <string name="rive_animation_label">Animation · %1$s</string>
+    <string name="rive_no_content">This Rive file has no animations or state machines.</string>
+    <string name="rive_not_rive">This is not a Rive animation file.</string>
+    <string name="rive_failed">Cannot open Rive animation: %1$s</string>
+    <string name="rive_download_title">Download Rive runtime</string>
+    <string name="rive_download_message">Playing .riv animations requires the Rive runtime library (~13 MB), downloaded once from Maven Central.</string>
+    <string name="rive_download_progress">Downloading Rive runtime… %1$d%%</string>
+    <string name="rive_license">Rive license (MIT)</string>
+    <string name="rive_download_failed">Rive runtime download failed. Check your connection and try again.</string>
+    <string name="rive_not_downloaded">Rive runtime is not downloaded yet. Reopen the file to download it.</string>
     <string name="hardening_title">Harden APK</string>
     <string name="hardening_intro">Writes a hardened copy next to the original. The source APK is not modified. Unchecked rules are left as they are.</string>
     <string name="hardening_rule_debuggable">Drop android:debuggable when it is true</string>
@@ -3535,19 +3637,30 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="hardening_rule_allow_backup">Force android:allowBackup to false</string>
     <string name="hardening_rule_cleartext">Force android:usesCleartextTraffic to false</string>
     <string name="hardening_rule_encrypt_strings">Encrypt string literals in DEX code</string>
+    <string name="hardening_rule_control_flow">Add never-taken branches to DEX methods</string>
+    <string name="hardening_rule_debug_guard">Insert a debugger check in the application class</string>
     <string name="hardening_sign_after">Sign the hardened APK</string>
     <string name="hardening_apply">Harden</string>
     <string name="hardening_working">Hardening the APK…</string>
     <string name="hardening_no_changes">Nothing to change with the selected rules</string>
-    <string name="hardening_done">Wrote %1$s (%2$d changes)</string>
-    <string name="hardening_done_strings">Wrote %1$s (%2$d strings encrypted)</string>
-    <string name="hardening_done_mixed">Wrote %1$s (%2$d strings encrypted, %3$d manifest changes)</string>
+
+    <string name="hardening_done_parts">Wrote %1$s (%2$s)</string>
+    <string name="hardening_count_strings">%1$d strings encrypted</string>
+    <string name="hardening_count_branches">%1$d methods padded</string>
+    <string name="hardening_count_manifest">%1$d manifest changes</string>
+    <string name="hardening_count_guard">debugger check inserted</string>
     <string name="hardening_strings_serialization_skipped">String encryption skipped %1$d DEX files to preserve valid code.</string>
     <string name="nine_patch_title">Nine-patch regions</string>
     <string name="nine_patch_edit_regions">Edit stretch regions</string>
     <string name="nine_patch_edit_image">Crop / adjust image</string>
     <string name="nine_patch_hint">Tap the image to add a stretch line; tap near a line to remove it. With the image focused, arrow keys move the line, Enter toggles it, and Delete removes the nearest line.</string>
     <string name="nine_patch_canvas_description">Nine-patch canvas, %1$s axis. X divs: %2$d, Y divs: %3$d. Arrow keys move the editing line, Enter adds or removes a line, Delete removes the nearest line.</string>
+    <string name="nine_patch_padding_title">Content padding (px)</string>
+    <string name="nine_patch_padding_left">Left</string>
+    <string name="nine_patch_padding_right">Right</string>
+    <string name="nine_patch_padding_top">Top</string>
+    <string name="nine_patch_padding_bottom">Bottom</string>
+    <string name="nine_patch_padding_too_large">Padding must leave a content area inside the %1$d × %2$d image.</string>
     <string name="nine_patch_axis_x">X stretch</string>
     <string name="nine_patch_axis_y">Y stretch</string>
     <string name="nine_patch_summary">X divs: %1$d · Y divs: %2$d</string>
@@ -3557,113 +3670,77 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="nine_patch_no_chunk">This PNG has no nine-patch chunk. Only .9.png resources compiled with aapt can be edited here.</string>
     <string name="nine_patch_open_failed">Could not read the PNG: %1$s</string>
     <string name="nine_patch_write_failed">Could not write the PNG: %1$s</string>
-    <string name="terminal_title">Terminal Emulator</string>
-    <string name="terminal_subtitle">Built-in terminal with PTY and shell support</string>
-    <string name="terminal_clear">Clear</string>
-    <string name="terminal_copy_all">Copy All</string>
-    <string name="terminal_paste">Paste</string>
-    <string name="terminal_toggle_ime">Keyboard</string>
-    <string name="terminal_session_finished">Process finished</string>
-    <string name="sh_run_in_terminal">Run in Terminal</string>
-    <string name="terminal_input_hint">Enter input (option/confirm/args)...</string>
-    <string name="terminal_send">Send</string>
-    <string name="terminal_interrupt">Interrupt</string>
-    <string name="terminal_running_root">Running as Root</string>
-    <string name="terminal_running_normal">Running with standard privileges</string>
-    <string name="terminal_finished">Finished</string>
-    <string name="extract_encoding_prompt">Archive File Name Encoding</string>
-    <string name="encoding_auto">Auto-detect (UTF-8 / GBK / Big5)</string>
-    <string name="encoding_utf8">UTF-8</string>
-    <string name="encoding_gbk">GBK / GB18030 (Simplified Chinese)</string>
-    <string name="encoding_big5">Big5 (Traditional Chinese)</string>
-    <string name="encoding_shiftjis">Shift-JIS (Japanese)</string>
-    <string name="encoding_cp437">CP437 (DOS OEM Default)</string>
-    <string name="encoding_custom">Custom Charset…</string>
-    <string name="haptic">Haptic Feedback</string>
-    <string name="open_with_linux_script">Linux Script</string>
-    <string name="remote_switch_connection">Switch connection</string>
-    <string name="remote_reconnect">Reconnect</string>
-    <string name="remote_queue_download">Queue download to %1</string>
-    <string name="remote_queue_upload">Queue upload to this folder</string>
-    <string name="remote_queue_title">Transfer queue</string>
-    <string name="remote_queue_summary">Done: %1, failed: %2</string>
-    <string name="remote_queue_failed_item">Failed: %1</string>
-    <string name="remote_queue_cancelled">Cancelled</string>
-    <string name="remote_queue_need_local_target">Switch the other pane to a local folder first</string>
-    <string name="remote_queue_need_local_source">Switch the other pane to a local folder first; there is nothing local to upload</string>
-    <string name="remote_queue_waiting">Waiting</string>
-    <string name="remote_queue_running">Running</string>
-    <string name="remote_queue_done_item">Done</string>
-    <string name="remote_manage_connections">Manage connections</string>
-    <string name="network_webdav_endpoint_fixed">Connected with the WebDAV entry at %1$s (the site root is not a WebDAV collection)</string>
+    <string name="err_technical_divider">─── Technical details (for developer / AI) ───</string>
+    <string name="err_title_generic">Operation failed</string>
+    <string name="err_summary_generic">An unexpected error occurred while completing this action.\nTry again, or copy the technical details below to report or troubleshoot the issue.</string>
+    <string name="err_title_permission">Access denied</string>
+    <string name="err_summary_permission">The app does not have permission to access or modify this location, or the storage is read-only.\nCheck storage permission, or verify Root / Shizuku mode in Settings.</string>
+    <string name="err_title_no_space">Not enough storage space</string>
+    <string name="err_summary_no_space">There is not enough free storage space left on the device to finish this operation.\nFree up some space and try again.</string>
+    <string name="err_title_not_found">File or folder not found</string>
+    <string name="err_summary_not_found">The target file or folder no longer exists, was moved, or was renamed.\nRefresh the list and verify the path before trying again.</string>
+    <string name="err_title_path_issue">Invalid or busy path</string>
+    <string name="err_summary_path_issue">This path has a circular symbolic link, an invalid or overly long name, or is currently locked/busy.\nCheck the path name or links, or retry without using the Recycle Bin.</string>
+    <string name="err_title_archive_format">Corrupted or unsupported file</string>
+    <string name="err_summary_archive_format">The archive, APK, or file appears damaged, uses an unsupported format, or was given a wrong password.\nVerify the file integrity or password and try again.</string>
+    <string name="err_title_network">Connection failed</string>
+    <string name="err_summary_network">Could not connect to the remote server, the connection timed out, or login credentials were rejected.\nCheck your network connection, host/port, and credentials, then retry.</string>
+    <string name="err_title_memory">File or selection too large</string>
+    <string name="err_summary_memory">The file or selected data is too large for available memory or the Android clipboard limit.\nTry processing a smaller item or closing other apps first.</string>
+    <string name="err_title_no_app">Cannot open or share file</string>
+    <string name="err_summary_no_app">No installed app can handle this file type, or Android blocked sharing directly from this location.\nInstall a compatible app or copy the file to internal storage first.</string>
+    <string name="err_title_cancelled">Operation cancelled</string>
+    <string name="err_summary_cancelled">The operation was cancelled or interrupted before finishing.\nStart it again if you still want to complete it.</string>
+    <string name="privacy_audit_title">Privacy &amp; Invasiveness Audit</string>
+    <string name="privacy_sanitize_btn">Sanitize &amp; Patch</string>
+    <string name="privacy_done">APK sanitized! %1$d privacy mutations applied.</string>
+    <string name="privacy_no_threats">No invasive privacy threats or tracking calls were found.</string>
+    <string name="privacy_hw_score">Hardware Fingerprinting: %d/100</string>
+    <string name="privacy_track_score">Tracking &amp; Telemetry: %d/100</string>
+    <string name="privacy_surv_score">Surveillance &amp; Probes: %d/100</string>
+    <string name="privacy_log_score">Debug Log Leaks: %d/100</string>
+    <string name="privacy_mode_standard_title">Standard Mode</string>
+    <string name="privacy_mode_standard_desc">Generally guarantees app remains stable, but may miss some targets in highly obfuscated or encrypted apps</string>
+    <string name="privacy_mode_aggressive_title">Aggressive Mode</string>
+    <string name="privacy_mode_aggressive_desc">Generally will kill all telemetry, but might also kill your app. If you try this and your app doesn\'t launch, try standard mode</string>
+    <string name="privacy_nothing_selected">Select at least one threat to sanitize.</string>
+    <string name="privacy_no_mutations">No active privacy targets needed patching; no file was created.</string>
 
-
-    
-    <!-- ApkToolsHandler strings -->
-
-    <!--
-Layout Inspector
-/*
- *   Copyright (C) 2022 Ratul Hasan
- *
- *   This program is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   This program is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */   -->
-
-
-    <!-- Jiagu (360 stub) unpacker: root dumper + offline rebuild -->
-
-
-    <!-- il2cppdumper (Il2Cpp Self-Dumper, runtime dump of Unity IL2CPP games) -->
-
-    <!-- LibPatcher (native library offset patcher) -->
-
-    <!-- Documents providers (SAF): locations opened in a pane like a folder -->
-
-    <!-- Progress dialog: operation captions -->
-
-    <!-- Progress dialog: path labels -->
-
-    <!-- Progress dialog: statistics. %1$d%% is an escaped percent sign. -->
-    <!-- Progress dialog: pause / cancel controls -->
-
-    <!-- MCP service (AI tools over the Model Context Protocol, like MT Manager's MCP feature) -->
-
-    <!-- Split & Merge Archive / File Tools -->
-
-    <!-- Flutter Tools & Inspection -->
-
-    <!-- Android OTA Payload Dumper & Inspector -->
-
-    <!-- Safety warnings for sensitive tools -->
-
-    <!-- Partition Dumper -->
-
-    <!-- Partition Action Dialog: Copy vs Flash -->
-
-
-    <!-- Drawable XML preview (resources inside APK/ZIP archives) -->
-
-    <!-- Folder Diff & Compare -->
-
-    <!-- SQLite Database Viewer & Editor -->
-
-    <!-- Universal database editor -->
-
-    <!-- App Ops & Permission Inspector -->
-    <!-- Launcher icon customization (activity-alias based; see LauncherIconHelper). -->
-
-    <!-- DEX Browser -->
-
-    <!-- File Crypto Workspace -->
+    <!-- MPlite fork additions -->
+<string name="archive_target_needs_root">This folder needs root permission to write</string>
+<string name="archive_extract_multi_not_supported">Extracting several archive entries at once is not supported yet</string>
+<string name="archive_extract_into_archive_unsupported">The other pane is inside an archive. Extract into a normal folder instead.</string>
+<string name="sh_execute">Execute</string>
+<string name="sh_output">Script output</string>
+<string name="sh_exit_code">Exit code: %1$d</string>
+<string name="sh_no_output">(no output)</string>
+<string name="terminal_title">Terminal Emulator</string>
+<string name="terminal_subtitle">Built-in terminal with PTY and shell support</string>
+<string name="terminal_clear">Clear</string>
+<string name="terminal_copy_all">Copy All</string>
+<string name="terminal_paste">Paste</string>
+<string name="terminal_toggle_ime">Keyboard</string>
+<string name="terminal_session_finished">Process finished</string>
+<string name="terminal_input_hint">Enter input (option/confirm/args)...</string>
+<string name="terminal_send">Send</string>
+<string name="terminal_interrupt">Interrupt</string>
+<string name="terminal_running_root">Running as Root</string>
+<string name="terminal_running_normal">Running with standard privileges</string>
+<string name="terminal_finished">Finished</string>
+<string name="open_with_linux_script">Linux Script</string>
+<string name="remote_switch_connection">Switch connection</string>
+<string name="remote_reconnect">Reconnect</string>
+<string name="remote_queue_download">Queue download to %1</string>
+<string name="remote_queue_upload">Queue upload to this folder</string>
+<string name="remote_queue_title">Transfer queue</string>
+<string name="remote_queue_summary">Done: %1, failed: %2</string>
+<string name="remote_queue_failed_item">Failed: %1</string>
+<string name="remote_queue_cancelled">Cancelled</string>
+<string name="remote_queue_need_local_target">Switch the other pane to a local folder first</string>
+<string name="remote_queue_need_local_source">Switch the other pane to a local folder first; there is nothing local to upload</string>
+<string name="remote_queue_waiting">Waiting</string>
+<string name="remote_queue_running">Running</string>
+<string name="remote_queue_done_item">Done</string>
+<string name="remote_manage_connections">Manage connections</string>
+<string name="network_webdav_endpoint_fixed">Connected with the WebDAV entry at %1$s (the site root is not a WebDAV collection)</string>
 </resources>

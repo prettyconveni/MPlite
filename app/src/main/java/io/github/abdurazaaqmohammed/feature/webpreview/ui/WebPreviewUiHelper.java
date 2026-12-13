@@ -12,7 +12,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
+
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.TextInputLayout;
 
 import java.text.DateFormat;
 import java.util.Date;
@@ -26,11 +29,25 @@ import io.github.abdurazaaqmohammed.feature.webpreview.model.HtmlEntryPoint;
 import io.github.abdurazaaqmohammed.feature.webpreview.model.ProjectStructureReport;
 import io.github.abdurazaaqmohammed.feature.webpreview.model.WebProject;
 import io.github.abdurazaaqmohammed.feature.webpreview.model.WebProjectType;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 
 /** Shared Material 3 dialog and formatting helpers across Web Preview Studio activities. */
 public final class WebPreviewUiHelper {
 
     private WebPreviewUiHelper() {}
+
+    private static void showDialog(MaterialAlertDialogBuilder builder) {
+        AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
 
     public static String statusLabel(Context ctx, DetectionStatus status) {
         if (status == null) return ctx.getString(R.string.wp_status_unsupported);
@@ -67,11 +84,10 @@ public final class WebPreviewUiHelper {
             WebProject p = projects.get(i);
             labels[i] = p.displayName + " (" + p.safeEntryPath() + ")";
         }
-        new MaterialAlertDialogBuilder(activity)
+        showDialog(BaseDialog.builder(activity)
                 .setTitle(R.string.wp_select_project)
                 .setItems(labels, (d, which) -> onSelected.accept(projects.get(which)))
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     public static void showRecentProjectsDialog(Activity activity,
@@ -86,8 +102,9 @@ public final class WebPreviewUiHelper {
             return;
         }
         final List<WebProject> projects = recent;
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
         android.widget.ArrayAdapter<WebProject> adapter = new android.widget.ArrayAdapter<>(
-                activity, android.R.layout.simple_list_item_2, android.R.id.text1, projects) {
+                builder.getContext(), android.R.layout.simple_list_item_2, android.R.id.text1, projects) {
             @Override
             public android.view.View getView(int position, android.view.View convertView, ViewGroup parent) {
                 android.view.View row = super.getView(position, convertView, parent);
@@ -101,6 +118,7 @@ public final class WebPreviewUiHelper {
                             ? name + " · [" + activity.getString(R.string.wp_lc_active_project_badge) + "]"
                             : name);
                     title.setTypeface(null, isActive ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+                    AppFont.applyTo(title);
                     String loc = (p.originalPath != null && !p.originalPath.isEmpty())
                             ? p.originalPath
                             : p.safeEntryPath();
@@ -108,15 +126,15 @@ public final class WebPreviewUiHelper {
                     subtitle.setMaxLines(1);
                     subtitle.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
                     subtitle.setAlpha(0.75f);
+                    AppFont.applyTo(subtitle);
                 }
                 return row;
             }
         };
-        new MaterialAlertDialogBuilder(activity)
+        showDialog(builder
                 .setTitle(R.string.wp_lc_previous_projects)
                 .setAdapter(adapter, (d, which) -> onSelected.accept(projects.get(which)))
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     public static void showEntryPointChooser(Activity activity, List<String> entries,
@@ -134,27 +152,29 @@ public final class WebPreviewUiHelper {
             }
         }
         final int[] chosen = {checked};
-        new MaterialAlertDialogBuilder(activity)
+        showDialog(BaseDialog.builder(activity)
                 .setTitle(R.string.wp_select_entry_title)
                 .setSingleChoiceItems(items, checked, (d, which) -> chosen[0] = which)
                 .setPositiveButton(android.R.string.ok, (d, w) -> onSelected.accept(items[chosen[0]]))
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     public static void showRenameDialog(Activity activity, WebProject project, Runnable onRenamed) {
         if (project == null) return;
-        float density = activity.getResources().getDisplayMetrics().density;
-        int pad = (int) (20 * density);
-        LinearLayout box = new LinearLayout(activity);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        Context dialogContext = builder.getContext();
+        int pad = UiButtons.dp(dialogContext, 20);
+        LinearLayout box = new LinearLayout(dialogContext);
         box.setPadding(pad, pad / 2, pad, 0);
-        EditText input = new EditText(activity);
+        TextInputLayout field = MpFields.outlinedText(dialogContext,
+                activity.getString(R.string.wp_action_rename), null, false);
+        EditText input = field.getEditText();
         input.setInputType(InputType.TYPE_CLASS_TEXT);
         input.setText(project.displayName);
         input.setSelection(input.getText().length());
-        box.addView(input, new LinearLayout.LayoutParams(
+        box.addView(field, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        new MaterialAlertDialogBuilder(activity)
+        showDialog(builder
                 .setTitle(R.string.wp_action_rename)
                 .setView(box)
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
@@ -165,8 +185,7 @@ public final class WebPreviewUiHelper {
                         if (onRenamed != null) onRenamed.run();
                     }
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     public static void showProjectStructureDialog(Activity activity,
@@ -205,29 +224,30 @@ public final class WebPreviewUiHelper {
             }
         }
 
-        float density = activity.getResources().getDisplayMetrics().density;
-        int pad = (int) (20 * density);
-        TextView tv = new TextView(activity);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        Context dialogContext = builder.getContext();
+        int pad = UiButtons.dp(dialogContext, 20);
+        TextView tv = new TextView(dialogContext);
         tv.setText(sb.toString());
+        AppFont.applyTo(tv);
         tv.setTextIsSelectable(true);
         tv.setPadding(pad, pad / 2, pad, pad / 2);
-        ScrollView sv = new ScrollView(activity);
+        ScrollView sv = new ScrollView(dialogContext);
         sv.addView(tv);
 
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(activity)
-                .setTitle(report.displayTitle != null && !report.displayTitle.isEmpty()
+        builder.setTitle(report.displayTitle != null && !report.displayTitle.isEmpty()
                         ? report.displayTitle : activity.getString(R.string.wp_struct_title))
                 .setView(sv)
                 .setNegativeButton(android.R.string.ok, null);
         if (onOpenEntry != null && report.isPreviewable() && report.selectedEntry != null && !report.selectedEntry.isEmpty()) {
             builder.setPositiveButton(R.string.wp_action_open_preview, (d, w) -> onOpenEntry.accept(report.selectedEntry));
         }
-        builder.show();
+        showDialog(builder);
     }
 
     public static void confirmExternalNavigation(Activity activity, Uri uri) {
         if (activity.isFinishing() || activity.isDestroyed() || uri == null) return;
-        new MaterialAlertDialogBuilder(activity)
+        showDialog(BaseDialog.builder(activity)
                 .setTitle(R.string.wp_external_link_title)
                 .setMessage(activity.getString(R.string.wp_external_link_msg, uri.toString()))
                 .setPositiveButton(R.string.wp_open_external, (d, w) -> {
@@ -237,7 +257,6 @@ public final class WebPreviewUiHelper {
                         Toast.makeText(activity, R.string.no_apps_found, Toast.LENGTH_SHORT).show();
                     }
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
     }
 }

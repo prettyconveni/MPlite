@@ -1,6 +1,6 @@
 # UI / Theme Consistency Plan — MP Manager
 
-Updated: 2026-12-11. **Status: incremental adoption in progress; shared gallery gate accepted.**
+Updated: 2026-12-12. **Status: incremental adoption in progress; shared gallery gate accepted.**
 
 This is the active implementation plan. The detailed audit, historical inventories,
 commands, device results and scope limits through §8.188 are preserved in
@@ -53,12 +53,12 @@ screen-wide theme, accessibility or restoration acceptance.
 
 | Wave | Implemented baseline | Next / remaining scope |
 | --- | --- | --- |
-| A — common UI | Fields, scaffolds, ThemeDialogs, popup/feedback, search history, marquee motion gates | Remaining common utilities and feedback contracts; broader overlay/accessibility review |
-| B — settings | EditorSettings, MainSettings and Dex Settings chrome; unified settings row coverage | Preference rows and remaining settings; activity-monitor integration blocked (historical §8.20) |
-| C — file/APK dialogs | Split/merge, command profiles, entry/bookmark/search/property/FTP dialogs; signing/archive managers, Open With, hardening, nine-patch and log-injection dialogs | Runtime review of compile-only migrations; natural-sort preview/execution, clone/signing appearance, Open With customizer/small-width and drawer gestures |
-| D — tools/databases | DatabaseOpen and SQLite/H2/Realm/key-value dialog/field migrations; Realm/H2/key-value app-font chrome; SQLite schema font/targets; SQLite viewer font/search/targets; SQLite query font/action targets; SetEdit dialogs and Logcat Settings dialog; StorageManager delete dialogs and page/cache chrome; PartitionDumper dialogs; Logcat page chrome; SetEdit page chrome; StorageManager auto-clear progress dialog; PartitionDumper dump/flash flows; PartitionDumper dump-confirmation picker flow; KV viewer page/dialog chrome and restoration; H2 viewer page/dialog chrome and restoration (current slice) | Database page/scaffold adoption and selected tab/query/scroll/edit draft restoration for the remaining viewers; PartitionDumper flash image-picker flow |
-| E — editor/dex | Rename/search/build/switcher controls, class viewer, paged-editor dialogs and save safety; flowchart export | Remaining DexTools/TranslationMode/editor chrome; status-strip jump/EOL/charset, Smali actions, AXML/hex comparison tokens and selection/scroll restoration |
-| F — web/native/remaining | Existing shared foundations available | WebPreviewUiHelper/Studio/ProjectFileExplorer; native inspector toolbar, fields/actions, localization, saved path/tab/search and dialog rendering |
+| A — common UI | Fields, scaffolds, ThemeDialogs, popup/feedback, search history, marquee motion gates; ErrorUtil dialogs (current slice) | Remaining common utilities and feedback contracts; broader overlay/accessibility review |
+| B — settings | EditorSettings, MainSettings and Dex Settings chrome; unified settings row coverage; privilege-channel cards (§8.189–8.190) | Preference rows and remaining settings; activity-monitor integration blocked (historical §8.20) |
+| C — file/APK dialogs | Split/merge, command profiles, entry/bookmark/search/property/FTP dialogs; signing/archive managers, Open With, hardening, nine-patch and log-injection dialogs; Jiagu dump/unpack dialogs; batch-extract determinate progress dialog (§8.191); InstallInfo comparison sheet; AppDetails dialog; SignatureInfo dialog; log-injection level exposed-select; batch text-replace form/confirmation; bulk-AXML replace form/confirmation; Privacy Sanitizer audit dialog construction | Runtime review of compile-only migrations; natural-sort preview/execution, clone/signing appearance, Open With customizer/small-width and drawer gestures; Jiagu unpack message dialogs on a crafted protected APK |
+| D — tools/databases | DatabaseOpen and SQLite/H2/Realm/key-value dialog/field migrations; Realm/H2/key-value app-font chrome; SQLite schema font/targets; SQLite viewer font/search/targets; SQLite query font/action targets; SetEdit dialogs and Logcat Settings dialog; StorageManager delete dialogs and page/cache chrome; PartitionDumper dialogs; Logcat page chrome; SetEdit page chrome; StorageManager auto-clear progress dialog; PartitionDumper dump/flash flows; PartitionDumper dump-confirmation picker flow; KV viewer page/dialog chrome and restoration; H2 viewer page/dialog chrome and restoration; Realm viewer page/dialog chrome and restoration; SQLite viewer page/dialog chrome and restoration; PartitionDumper flash image-picker flow (current slice) | — |
+| E — editor/dex | Rename/search/build/switcher controls, class viewer, paged-editor dialogs and save safety; flowchart export; DexTools dialogs; saved-dictionary manager/summary/delete dialogs; class access-flag/annotation editor dialogs; TranslationMode jump/filter/replace/language/edit/service/check/bottom-bar/auto-translate/exit dialogs + page chrome (current slice) | Remaining TranslationMode/editor chrome; status-strip jump/EOL/charset, Smali actions, AXML/hex comparison tokens and selection/scroll restoration |
+| F — web/native/remaining | Existing shared foundations available; boot/payload inspect dialogs; FlutterTools dialogs; Frida module dialogs; Frida gadget dialog/patcher dialogs; WebPreviewUiHelper and ProjectFileExplorer dialogs; Studio import dialogs, project popup and recent-card font; archive-subproject chooser; JS console details dialog; explorer row/badge sizing; smart web-opening dialog; comic tune dialog; search-within-results refine dialog + results title/row fonts; Rive viewer dialogs + spinner targets/labels | Studio page and explorer search chrome and broader dialog layout/restoration acceptance; native inspector toolbar, fields/actions, localization, saved path/tab/search and dialog rendering |
 
 Recent database evidence is in historical §§8.152–8.188. The signing branch matrix
 and validation gate are in §§8.108–8.148; paged-editor save/session fixes are in
@@ -77,6 +77,17 @@ Explicit deferrals and boundaries:
   synthetic pack coverage does not establish real-pack palette design contrast.
 - New feature UI enters this plan when implemented. Merging a feature does not
   complete its theme migration. `agent.md` remains a separate feature roadmap.
+
+### Module split interaction
+
+[`MODULE_SPLIT_PLAN.md`](MODULE_SPLIT_PLAN.md) moves code into standalone
+modules and plugin packs. Moving code is not migration: UI that relocates into
+a module or pack does not inherit acceptance. Rebuild such screens with the
+shared components (`MpFields`, `UiButtons`, `BaseDialog`, scaffolds,
+`ThemeRegistry`), re-enter the owning wave's adoption gate, and record the
+slice as usual. The same-change adoption rule applies to pack UI from the
+change that extracts it. Cross-module UI infrastructure that stays in core
+(e.g. `ProgressManager`'s hosted dialogs) keeps its existing gates.
 
 ### PR review intake — 2026-12-11
 
@@ -148,6 +159,67 @@ intake in the roadmap. Its remote long-form plan additions must be reconciled in
 this compact inventory when syncing main; preserve the history archive and this
 checkout's latest StorageManager checkpoint. Code adoption gates above remain open.
 
+### PR review intake — 2026-12-12
+
+Cohort #221–#239 reviewed 2026-12-12: 15 merged after repair, 4 held
+(#222, #224, #236, #238). Findings, merge order and unblock conditions are in
+[PR_REVIEW_2026-12-12.md](PR_REVIEW_2026-12-12.md). Merged surfaces enter the
+waves below with adoption gates open; held PRs' UI enters when they land.
+Follow-up session (same day): held #222/#224/#236 merged after repair, new
+#240/#241 merged, and #238 merged after the maintainer render-semantics
+decision plus repairs, verified on the emulator against real
+Root/Shizuku/Dhizuku services. Evidence is in
+[PR_REVIEW_2026-12-12_FOLLOWUP.md](PR_REVIEW_2026-12-12_FOLLOWUP.md).
+
+| Wave | Incoming scope (landed features; adoption pending) | Adoption / restoration gate |
+| --- | --- | --- |
+| B | #238 privilege-channel cards and Root settings page rewrite (Root/Dhizuku/Shizuku switches, status lines, grant actions, per-channel sub-toggles) | Probe-state rendering vs stored preference (render must never persist channel-off on transient unavailability; verified against real services), switch TalkBack/labels, large-font card layout, recreation with probe in flight, collapsed-group state restoration |
+| C | #221 search-within-results dialog (header button, mode query, snippet subtitles); #226 nine-patch padding fields + dashed content overlay; #229/#230 hardening branch-padding/debug-guard checkboxes; #233 log-level selector; #222 batch search/replace dialog + right-menu items; #224 bulk AXML replace dialog + mode selector/help; #238 batch-extract determinate progress dialog and 2-column menu-customizer grid | #221 refined-state restore across dialog recreation, builder-context/`MpFields`/IME/large-font (raw checkboxes and dropdown today); #226 hardcoded canvas green vs light/black, IME focus traversal in scroll body; #229/#230 bounded-scroll viewport with two added rows at large font (longest labels wrap taller than the viewport in short narrow windows — see review report); #233 platform spinner to `MpFields.exposedSelect`, label association, selection restoration; #222/#224 raw `MaterialAlertDialogBuilder` + programmatic layouts (no scroll body), raw checkboxes/dropdown to `MpFields`, scan/confirm/apply draft and recreation state, large-font/short-window bounds; #238 batch dialog pause/cancel targets and progress announcements, customizer grid tile sizing/RTL and row-vs-grid state restoration |
+| E | #228 paged-editor page-bar toggle (hidden by default) + subtitle counter; #234 access-flag editor; #237 annotation editor; #239 archive write-back relay | #228 checked-state/TalkBack announcement, short-page discoverability; #234/#237 dialog scroll bounds at large font, unbounded member-row scaling, annotation `EditText` input type/length; #239 `STATE_MODIFIED` recreation restore and archive prompt/signing path |
+| F | #227 comic tune button + fit/spacing options dialog; #232 HTTP choose-folder picker host + Copy/New PIN row; #236 Rive viewer page, list thumbnails and `rive` icon kind (also Waves C/A); Rive native lib converted to download-on-demand 2026-12-12 (viewer consent/progress dialog, thumbnails gated on the installed library and never prompt) | #227 header crowding at narrow widths, slider step announcements; #232 picker theme/host context, `restoreLastPath` precedence over typed root, PIN row targets/RTL and sensitive-clipboard behavior, recreation with picker open; #236 platform spinners to `MpFields.exposedSelect` + label association, fixed bottom controls at large font/short windows, TalkBack play/pause announcements, thumbnail scroll jank/backpressure and theme-change mid-render, `rive` kind in all 33 chooser/pack slots and locale coverage for `shortcut_icon_rive` |
+
+No new screen: #223 (resolver), #225 (archive search perf), #231/#235 (widened
+method-editor text form), #240 (release build pipeline; no UI), #241
+(elevated-backend routing predicate; no UI). #222/#224 (Wave C), #236
+(Waves F/C/A) and #238 (Waves B/C: channel cards, Root page, menu-customizer
+grid, batch-extract dialog) entered this intake after their held repairs
+merged; adoption gates above remain open. Nothing from this cohort remains
+pending intake.
+
+### PR review intake — #244 (2026-12-12)
+
+#244 (Privacy Sanitizer suite, Android/data perf, error summaries,
+archive/recycle/mpio fixes) merged after repair; evidence in
+[PR_REVIEW_2026-12-12_PR244.md](PR_REVIEW_2026-12-12_PR244.md). Several of its
+commits duplicated #238-era work already on main and were dropped or grafted
+onto main's versions (Dhizuku R8/binder commit, Android/data step-up,
+batch-extract dialog, menu-customizer grid); the cloud-backup agent/toggle
+was dropped per the operator decision scrapping cloud settings backup, so
+Wave B gains no new surface. Merging completes none of these migrations.
+
+| Wave | Incoming scope (landed features; adoption pending) | Adoption / restoration gate |
+| --- | --- | --- |
+| A | #244 `ErrorUtil` plain-language summary above technical details (title/summary + divider, clipboard copy of the full text) | Title/summary wording at large font and narrow widths, technical-details scroll bounds, clipboard truncation marker and failure feedback, dialog recreation, suppressed-cause summaries; `AppLogs` crash-file format shift (one-line offset, standard `Caused by:` chains) |
+| C | #244 Privacy Sanitizer audit dialog (new APK-tool surface: scan progress, threat categories, Standard/Aggressive modes, sanitize + optional sign, jump buttons); batch-autosign signing phase on the #238 batch-extract dialog; nested-archive auto-open with parent-subfolder restore on Back; menu-customizer grid `onMove` remove/add shift fix on the #238 grid | Privacy dialog: bounded scroll body at large font/short windows (autosign row currently inside the scroll), 48dp targets (jump buttons fixed in #244 repair), app-font chrome, hardcoded English strings beyond the localized `privacy_*` set (en/zh only), threat-selection and mode drafts across recreation, cancel-during-write/sign honesty; autosign phase: sign-dialog targets, abandoned-auth unsigned note, combined extract+sign report; archive auto-open: nested-container gating (BACKUP/PAYLOAD/single-file compressors excluded), encrypted-nested password prompt, history-sync timing on failed restore loads |
+
+No new screen: #244's RecycleBin self-nesting guard, mpio deep delete,
+SizeFilter and batch-rename order fixes change existing surfaces only; its
+Dhizuku and step-up commits were exact duplicates of merged main commits.
+
+### PR review intake — #245–#247 (2026-12-12)
+
+#245 (deep-opt validator strictness) and #247 (unit-test CI on PRs) add no
+UI. #246 (pre-install security scan) merged after repair: scoring
+rebalanced so verified same-signer updates cannot go HIGH on
+packer+permissions alone and HIGH requires a signer component, warnings
+localized as reason codes rendered via `R.string`/plurals (en/zh), scan
+aggregated over all splits, debug-cert/v1-only signals added. Evidence in
+[PR_REVIEW_2026-12-12_PR246.md](PR_REVIEW_2026-12-12_PR246.md).
+
+| Wave | Incoming scope (landed features; adoption pending) | Adoption / restoration gate |
+| --- | --- | --- |
+| C | #246 security-scan card inside the existing InstallInfo sheet (HIGH always when shown, MEDIUM in ALWAYS mode, different-signer line deduped against the warning card) | Card contrast (error token on `MaterialCardView`) in light/dark/black + packs, large-font/short-window scroll bounds of the sheet, TalkBack semantics for reason lines, recreation with dialog open, zh rendering; instrumented matrix in `InstallInfoDialogsInstrumentedTest` (class currently times out in this emulator environment identically on main — see review doc) |
+
 ## 4. Verification per slice
 
 Choose the smallest evidence path that checks the changed behavior and its boundary.
@@ -178,35 +250,65 @@ selection/drafts and save/discard behavior. Do not claim unexecuted matrix cover
 
 ## 5. Latest checkpoint
 
-Current slice: H2 viewer page/dialog chrome and recreation restoration.
-Earlier KV viewer, PartitionDumper, SetEdit/Logcat page and StorageManager
-checkpoints are preserved in Git history, as is the SetEdit/Logcat-dialog
-checkpoint in commit `540ec5a4`.
+Current slice: TranslationMode page chrome (Wave E, guarded-tree slice).
+Exit-confirm evidence is preserved in commit `1ed9d75f`;
+auto-translate evidence is preserved in commit `24761fac`;
+bottom-bar evidence is preserved in commit `26f9f138`;
+check-dialog evidence is preserved in commit `fd5ff82a`;
+rive-dialog evidence is preserved in commit `6503c20e`;
+service-dialog evidence is preserved in commit `1e3ba17c`;
+edit-dialog evidence is preserved in commit `9bc5db7b`;
+language-dialog evidence is preserved in commit `c1cf33c2`;
+replace-dialog evidence is preserved in commit `43229eb7`;
+filter-dialog evidence is preserved in commit `a3ebb23b`;
+jump-dialog evidence is preserved in commit `35fee796`;
+privacy Sanitizer evidence is preserved in commit `2f74062e`;
+search-within-results evidence is preserved in commit `60600c96`;
+comic tune evidence is preserved in commit `f8904e5a`;
+class-editor evidence is preserved in commit `f5a210ee`;
+bulk-AXML evidence is preserved in commit `c7e6346f`;
+saved-dictionary evidence is preserved in commit `688942d8`;
+batch text-replace evidence is preserved in commit `9f25b157`;
+smart web-opening evidence is preserved in commit `5f7d5a6a`;
+explorer row/badge evidence is preserved in commit `14d44c23`;
+JS console details evidence is preserved in commit `72fca714`;
+archive-subproject chooser evidence is preserved in commit `28d08c18`;
+log-injection level exposed-select evidence is preserved in commit `37a785ca`.
+Studio import-dialog evidence is preserved in commit `e27b7177f`; WebPreviewUiHelper
+and ProjectFileExplorer dialog evidence is preserved in commit `fc50415b`.
+Earlier ErrorUtil, SignatureInfo, AppDetails,
+InstallInfo, Frida gadget/module, FlutterTools, BootInspect/Payload, DexTools,
+Jiagu, PartitionDumper flash-picker, SQLite/Realm/H2/KV viewer, SetEdit/Logcat
+page and StorageManager checkpoints are preserved in Git history, as is the
+SetEdit/Logcat-dialog checkpoint in commit `540ec5a4`.
 
-- Build: `.\gradlew.bat :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild --console=plain` — exit 0, **BUILD SUCCESSFUL in 8s** (169 actionable tasks; 8 executed).
-- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.database.h2.H2PageInstrumentedTest" --console=plain` — exit 0, **2 tests passed, 0 failures, 0 skipped** (build successful in 58s). Report: `app/build/reports/androidTests/connected/debug/flavors/lite/io.github.abdurazaaqmohammed.feature.database.h2.H2PageInstrumentedTest.html`.
-- Regressions on the same device: existing `H2TablePickerInstrumentedTest` and `H2RowMenuInstrumentedTest` — exit 0 each (build successful in 34s and 41s).
-- Verified app/test APK IDs are `io.github.abdurazaaqmohammed.MPManager.editorregression` and `io.github.abdurazaaqmohammed.MPManager.editorregression.test`. `git diff --check` passed.
+- API 31 (`medium_phone_2(AVD) - 12`): `.\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=io.github.abdurazaaqmohammed.feature.translation.TranslationPageChromeInstrumentedTest" --console=plain` — exit 0, **2 passed, 0 failures, 0 skipped**, **BUILD SUCCESSFUL in 28s** (171 tasks; 10 executed). Report: `app/build/outputs/androidTest-results/connected/debug/flavors/lite/TEST-medium_phone_2(AVD) - 12-_app-lite.xml` (`pageChromeAcrossThemes` 4.127s, `largeFontRowsAndRecreationScroll` 4.041s). Earlier runs hit an emulator UiAutomation wedge (stale client after a crashed finish; cleared by reboot) and a font-scale recreation race in the test; the settled run is clean with the system font scale restored to 1.0.
+- Verified app APK ID is `io.github.abdurazaaqmohammed.MPManager.editorregression`; the tests assert the isolated regression package at runtime.
+- Exit-confirm dialogs passed 3/3 in commit `1ed9d75f`; auto-translate dialogs passed 2/2 in commit `24761fac`; bottom-bar dialogs passed 2/2 in commit `26f9f138`; check dialog passed 2/2 in commit `fd5ff82a`; rive dialogs passed 1/1 in commit `6503c20e`; service dialog passed 2/2 in commit `1e3ba17c` (first run 1/2 on the password field's reset app font; production reapplies it after setting the password variation); edit dialog passed 2/2 in commit `9bc5db7b`; language dialog passed 2/2 in commit `c1cf33c2`; replace dialog passed 2/2 in commit `43229eb7`; filter dialog passed 2/2 in commit `a3ebb23b`; jump dialog passed 2/2 in commit `35fee796` (two earlier runs failed 1/2 on exact-anchor scroll assertions; settled-position capture restored exactly); privacy Sanitizer passed 2/2 in commit `2f74062e` (first run 1/2 on a test-side radio `performClick()` assertion, fixed test-side); search-within-results passed 2/2 in commit `60600c96`; comic tune passed 2/2 in commit `f8904e5a` (first run 1/2 on the fit buttons' missing app font, fixed and re-verified); class-editor dialogs passed 4/4 (with the write-back regression) in commit `f5a210ee`; bulk-AXML passed 2/2 in commit `c7e6346f`; saved-dictionary passed 2/2 in commit `688942d8`; batch text-replace passed 2/2 in commit `9f25b157`; opening-dialog passed 1/1 in commit `5f7d5a6a`; explorer row/badge passed 1/1 in commit `14d44c23`; JS console details passed 1/1 in commit `72fca714`; the archive-chooser helper method passed 1/1 in commit `28d08c18`; the log-injection combined class passed 4/4 in commit `37a785ca`.
 
-Coverage verifies H2 page chrome across light/dark/black themes with default
-and bundled app fonts: toolbar title/subtitle, table picker button (compact
-pill removed), outlined search, info text, 48dp Save action, page controls,
-explicit header/cell text colors, focusable data rows with joined-cell
-descriptions, and intentional monospace cell data. All H2 dialogs (open
-failure, table picker, row form, row actions, delete confirmation, SQL dialog
-and result, saving/saved/save-failed results, leave confirmation, errors) now
-share `applyDialogChrome` font treatment. Recreation fixes verified on a
-two-table fixture: the saved page is restored after the search watcher reset,
-the saved table label is actually read back (previously written but never
-used, always landing on the first table at page one), horizontal/vertical
-scroll is deferred until the rebuilt table measures, and a draft row inserted
-through the real form survives two recreations (table/page/scroll first, then
-search filter) before the real save flow writes it back to the fixture store.
-`onDestroy` now closes the H2 editor so recreation can reopen the working
-copy. The remaining database viewers' page/scaffold adoption and restoration,
-the flash image picker, successful root flows, accents/theme packs/system
-theme, large-font, narrow/landscape, IME, RTL and real TalkBack acceptance
-remain outside this slice.
+TranslationMode page chrome now guarantees its targets and fonts: each
+string row keeps a 48dp minimum height (`item_string_translation`
+inner container), and `StringAdapter.ViewHolder` applies the app font
+to the original/translation text views on creation (idempotent with the
+inflater factory). The bottom-bar buttons were already fixed 48dp
+ImageButtons with content descriptions — now covered by test — and the
+modified-state green (`COLOR_MODIFIED`) stays as the intentional
+indicator color. New `TranslationPageChromeInstrumentedTest` drives the
+real activity in JSON mode with the bundled app font: toolbar subtitle,
+bottom-bar heights/descriptions, row height/fonts and the em-dash
+untranslated placeholder across light/dark/black; at 1.3× font scale
+rows and bottom bar keep 48dp, and recreation restores the settled
+scroll position from retained view state. Toolbar title-font internals,
+selection-mode chrome, API-provider network execution, draft retention,
+font scales beyond 1.3, packs and real TalkBack acceptance remain open.
+The exit-confirm slice is preserved in commit `1ed9d75f`.
+
+Earlier same-day checkpoint from the PR #238 branch (preserved in full in
+merge history/PR_REVIEW_2026-12-12_FOLLOWUP.md): privilege-channel cards,
+batch-extract determinate dialog and recycle-bin row relocation, verified by
+the author on an API 30 emulator (PrivilegeChannelsInstrumentedTest,
+BatchExtractProgressTest) at merge time; re-verified after repair fixes in
+the follow-up session. Its §8.189–8.191 history entries are retained.
 
 Keep this section to the latest implementation/verification result. Preserve older
 details in Git history instead of growing another running log.

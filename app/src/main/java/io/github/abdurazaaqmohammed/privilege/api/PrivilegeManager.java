@@ -16,11 +16,14 @@ import android.content.Intent;
 import android.content.pm.PackageInstaller;
 
 import io.github.abdurazaaqmohammed.privilege.backend.FallbackBackend;
+import io.github.abdurazaaqmohammed.privilege.backend.ShizukuBackend;
 import io.github.abdurazaaqmohammed.privilege.internal.Registry;
 import io.github.abdurazaaqmohammed.privilege.spi.Capability;
 import io.github.abdurazaaqmohammed.privilege.spi.PrivilegeBackend;
+import io.github.abdurazaaqmohammed.privilege.spi.ShellCap;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.ParcelFileDescriptor;
 import java.io.File;
@@ -29,10 +32,14 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.preference.PreferenceManager;
 
+import io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs;
 import io.github.abdurazaaqmohammed.data.prefs.WorkingModePrefs;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.privilege.api.ShellProgress;
 import io.github.abdurazaaqmohammed.privilege.internal.ShizukuManager;
 import io.github.abdurazaaqmohammed.privilege.internal.PrivilegedInstaller;
@@ -51,6 +58,7 @@ import io.github.abdurazaaqmohammed.privilege.internal.RootPermissionHelper;
 import io.github.abdurazaaqmohammed.privilege.internal.RootStaging;
 import io.github.abdurazaaqmohammed.privilege.internal.ShizukuFile;
 import io.github.abdurazaaqmohammed.privilege.internal.ShizukuFileOps;
+import io.github.abdurazaaqmohammed.privilege.internal.ShizukuListingCache;
 import io.github.abdurazaaqmohammed.util.io.DirectoryStats;
 import io.github.abdurazaaqmohammed.privilege.api.FileOpsSession.CopyOp;
 
@@ -60,39 +68,158 @@ public final class PrivilegeManager {
     }
 
     /** Which channel is currently active (mirrors AccessManager.active). */
-    public enum Backend { NONE, ROOT, SHIZUKU } // DHIZUKU slot lands with settings wiring
+    public enum Backend { NONE, ROOT, SHIZUKU, DHIZUKU }
 
     public static Backend active(Context context) {
         AccessManager.Backend legacy = AccessManager.active(context);
         if (legacy == AccessManager.Backend.ROOT) return Backend.ROOT;
         if (legacy == AccessManager.Backend.SHIZUKU) return Backend.SHIZUKU;
+        if (legacy == AccessManager.Backend.DHIZUKU) return Backend.DHIZUKU;
         return Backend.NONE;
     }
 
     /**
-     * Registry-driven backend preference (SHIZUKU > DHIZUKU > ROOT > NONE):
-     * the highest-priority authorized backend for the base capability, i.e.
-     * the general preference across domains — SHIZUKU and DHIZUKU coexist
-     * and are chosen per capability, ROOT is the last-resort fallback.
-     * New code should prefer this over {@link #active(Context)} once
-     * backends are wired into settings.
+     * Registry-driven shell channel (priority ROOT &gt; DHIZUKU &gt; SHIZUKU,
+     * each gated by its channel switch): the highest-priority authorized
+     * backend implementing {@link ShellCap} serves the command. Falls back
+     * to the legacy Shizuku session when no backend is authorized.
+     * Invalidated when channel switches or grants change.
+     *
+     * <p><b>Peek-only, never blocks:</b> resolution reads cached tri-state
+     * availability only ({@link Registry#forCapabilityPeeked}) — no
+     * {@code su} exec and no binder init on the caller's thread, so this
+     * is safe on the main thread. When an enabled channel's availability
+     * is still unknown, an async probe is kicked on the IO pool and the
+     * current fallback session is returned immediately; the probe swaps
+     * in the real backend session when it completes definitively. IO
+     * callers that must resolve synchronously use {@link #shellBlocking()}.
      */
-    public static PrivilegeBackend preferredBackend(Context context) {
-        PrivilegeBackend backend =
-                Registry.forCapability(
-                        context, Capability.class);
-        return backend != null ? backend : FallbackBackend.get();
-    }
-
-    /** Sessions (M3 contract, legacy-backed in M2). */
     public static ShellSession shell() {
-        return LegacyShellSession.INSTANCE;
+        ShellSession cached = cachedShell;
+        if (cached != null) return cached;
+        synchronized (SHELL_LOCK) {
+            cached = cachedShell;
+            if (cached != null) return cached;
+            Context app = io.github.ratul.topactivity.App.getInstance();
+            PrivilegeBackend backend = app == null ? null
+                    : Registry.forCapabilityPeeked(app, ShellCap.class);
+            if (backend instanceof ShellCap) {
+                cachedShell = ((ShellCap) backend).openShell();
+                return cachedShell;
+            }
+            if (app != null && hasUnknownEnabledShellChannel(app)) {
+                kickOffShellProbe(app);
+            }
+            cachedShell = LegacyShellSession.INSTANCE;
+            return cachedShell;
+        }
     }
 
-    /** Alias for {@link #shell()}; the Shizuku channel is the M2 shell impl. */
+    /**
+     * Blocking counterpart of {@link #shell()} for IO-thread callers that
+     * need resolution now: probes through {@link Registry#forCapability},
+     * which may exec {@code su} (up to its probe timeout) and initialize
+     * the Dhizuku binder on the calling thread. Never call on the main
+     * thread.
+     */
+    public static ShellSession shellBlocking() {
+        ShellSession cached = cachedShell;
+        if (cached != null && cached != LegacyShellSession.INSTANCE) return cached;
+        synchronized (SHELL_LOCK) {
+            cached = cachedShell;
+            if (cached != null && cached != LegacyShellSession.INSTANCE) return cached;
+            Context app = io.github.ratul.topactivity.App.getInstance();
+            PrivilegeBackend backend = app == null ? null
+                    : Registry.forCapability(app, ShellCap.class);
+            cachedShell = (backend instanceof ShellCap)
+                    ? ((ShellCap) backend).openShell()
+                    : LegacyShellSession.INSTANCE;
+            return cachedShell;
+        }
+    }
+
+    /**
+     * Drops the cached shell routing decision (call after channel/grant
+     * changes). Per-backend availability peeks are deliberately not
+     * cleared: they are tri-state caches refreshed by their own probes,
+     * so a just-granted Dhizuku peek survives routing invalidation —
+     * force re-init explicitly via {@link Dhizuku#invalidateCache()} when
+     * needed.
+     */
+    public static void invalidateRouting() {
+        synchronized (SHELL_LOCK) {
+            cachedShell = null;
+        }
+    }
+
+    /** True when an enabled shell channel has no definitive peek yet (probe worthwhile). */
+    private static boolean hasUnknownEnabledShellChannel(Context app) {
+        try {
+            if (PrivilegeChannelPrefs.enabled(app, PrivilegeChannelPrefs.Channel.ROOT)
+                    && Root.peekRootAvailable(app) == null) return true;
+            if (PrivilegeChannelPrefs.enabled(app, PrivilegeChannelPrefs.Channel.DHIZUKU)
+                    && (Dhizuku.peekAvailable() == null
+                            || (Boolean.TRUE.equals(Dhizuku.peekAvailable())
+                                    && Dhizuku.peekGranted() == null))) return true;
+            if (PrivilegeChannelPrefs.enabled(app, PrivilegeChannelPrefs.Channel.SHIZUKU)
+                    && (Shizuku.peekRunningCached() == null
+                            || (Boolean.TRUE.equals(Shizuku.peekRunningCached())
+                                    && Shizuku.peekPermissionCached() == null))) return true;
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    /** Single-flight IO probe of enabled shell channels; swaps in the real session on a definitive peek. */
+    private static void kickOffShellProbe(Context app) {
+        if (!shellProbeInFlight.compareAndSet(false, true)) return;
+        try {
+            AppExecutors.io().execute(() -> {
+                try {
+                    if (PrivilegeChannelPrefs.enabled(app, PrivilegeChannelPrefs.Channel.ROOT)) {
+                        Root.probeRootAvailable(app);
+                    }
+                    if (PrivilegeChannelPrefs.enabled(app, PrivilegeChannelPrefs.Channel.DHIZUKU)) {
+                        Dhizuku.probeAvailable(app);
+                        Dhizuku.probePermissionGranted(app);
+                    }
+                    if (PrivilegeChannelPrefs.enabled(app, PrivilegeChannelPrefs.Channel.SHIZUKU)) {
+                        Shizuku.probeRunning();
+                        Shizuku.probePermission();
+                    }
+                    PrivilegeBackend backend = Registry.forCapabilityPeeked(app, ShellCap.class);
+                    if (backend instanceof ShellCap) {
+                        synchronized (SHELL_LOCK) {
+                            // Never clobber a real session a concurrent
+                            // shellBlocking() already cached.
+                            if (cachedShell == null || cachedShell == LegacyShellSession.INSTANCE) {
+                                cachedShell = ((ShellCap) backend).openShell();
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    shellProbeInFlight.set(false);
+                }
+            });
+        } catch (Throwable rejected) {
+            shellProbeInFlight.set(false);
+        }
+    }
+
+    private static volatile ShellSession cachedShell;
+
+    private static final Object SHELL_LOCK = new Object();
+
+    private static final AtomicBoolean shellProbeInFlight = new AtomicBoolean(false);
+
+    /** Sessions (M3 contract; routed through the registry channel priority). */
     public static ShellSession shizuku() {
         return shell();
     }
+
+    /** Explicit Shizuku session, bypassing routed {@link #shell()} priority (which may be Root/Dhizuku). */
+    public static ShellSession shizukuExplicit() { return ShizukuBackend.get().openShell(); }
 
     public static FileOpsSession fileOps(Context context) {
         return new LegacyFileOpsSession(context);
@@ -106,6 +233,54 @@ public final class PrivilegeManager {
     public static final class Files {
 
         public static Backend active(Context context) { return PrivilegeManager.active(context); }
+
+        /**
+         * The file-operations engine (ROOT when root file ops are usable,
+         * else SHIZUKU when granted, else NONE). Per-capability resolution:
+         * a Dhizuku shell champion never shadows the file engines.
+         */
+        public static Backend fileBackend(Context context) {
+            AccessManager.Backend legacy = AccessManager.fileBackend(context);
+            if (legacy == AccessManager.Backend.ROOT) return Backend.ROOT;
+            if (legacy == AccessManager.Backend.SHIZUKU) return Backend.SHIZUKU;
+            return Backend.NONE;
+        }
+
+        /**
+         * Peek-only variant of {@link #fileBackend(Context)} for UI-thread
+         * callers: reads only cached tri-state availability (never execs
+         * {@code su}, never pings the Shizuku binder, never persists) plus
+         * the same channel/pref gates as AccessManager.fileBackend()
+         * (canUseRoot = rootOpsEnabled + root available;
+         * canUseShizuku = shizuku_file_ops + ready). ROOT needs the ROOT
+         * channel enabled, a TRUE root peek, and root file ops enabled
+         * (Root#isRootFileOpsEnabled mirrors AccessManager.rootOpsEnabled:
+         * ROOT channel + root mode + the root_file_ops pref, unset = on).
+         * SHIZUKU needs the SHIZUKU channel enabled, TRUE running and
+         * permission peeks, Shizuku mode, and the shizuku_file_ops pref.
+         * A null (unknown) peek yields NONE for this call only.
+         */
+        public static Backend fileBackendCached(Context context) {
+            if (context == null) return Backend.NONE;
+            try {
+                if (PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.ROOT)
+                        && Boolean.TRUE.equals(Root.peekRootAvailable(context))
+                        && Root.isRootFileOpsEnabled(context)) {
+                    return Backend.ROOT;
+                }
+                if (PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.SHIZUKU)
+                        && Boolean.TRUE.equals(Shizuku.peekRunningCached())
+                        && Boolean.TRUE.equals(Shizuku.peekPermissionCached())
+                        && Root.isShizukuMode(context)) {
+                    SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+                    if (prefs.getBoolean("shizuku_file_ops", false)) {
+                        return Backend.SHIZUKU;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            return Backend.NONE;
+        }
 
         public static boolean fileOpsOn(Context context) { return AccessManager.fileOpsOn(context); }
 
@@ -222,7 +397,13 @@ public final class PrivilegeManager {
 
         public static boolean isRunning() { return ShizukuManager.isRunning(); }
 
+        /** Blocking tri-state probe (IO threads): null = transient failure, cache stays unknown. */
+        public static Boolean probeRunning() { return ShizukuManager.probeRunning(); }
+
         public static boolean hasPermission() { return ShizukuManager.hasPermission(); }
+
+        /** Blocking tri-state probe (IO threads): null = transient failure, cache stays unknown. */
+        public static Boolean probePermission() { return ShizukuManager.probePermission(); }
 
         public static Boolean peekRunningCached() { return ShizukuManager.peekRunningCached(); }
 
@@ -250,6 +431,8 @@ public final class PrivilegeManager {
         public static boolean isAllowed(String path) { return ShizukuManager.isAllowed(path); }
 
         public static boolean isTopLevel(String path) { return ShizukuManager.isTopLevel(path); }
+
+        public static void invalidateListingTree(String path) { ShizukuListingCache.invalidateTree(path); }
 
         public static boolean exists(Context context, String path) { return ShizukuManager.exists(context, path); }
 
@@ -415,6 +598,9 @@ public final class PrivilegeManager {
         public static boolean isRootAvailable(Context context) { return RootManager.getInstance(context).isRootAvailable(); }
 
         public static Boolean peekRootAvailable(Context context) { return RootManager.getInstance(context).peekRootAvailable(); }
+
+        /** Blocking tri-state probe (IO threads only): null = transient failure, cache stays unknown. */
+        public static Boolean probeRootAvailable(Context context) { return RootManager.getInstance(context).probeRootAvailable(); }
 
         public static boolean isRootAvailableCached(Context context) { return RootManager.getInstance(context).isRootAvailableCached(); }
 
@@ -652,30 +838,56 @@ public final class PrivilegeManager {
             return cachedGranted;
         }
 
-        public static boolean isAvailable(Context context) {
-            if (context == null) return false;
+        /**
+         * Blocking tri-state availability probe: only a successful
+         * {@code Dhizuku.init} is cached. A throw — including the
+         * binder-pending {@link IllegalStateException} before the server
+         * binder arrives — returns {@code null} and leaves both caches
+         * untouched (still unknown when nothing definitive was cached),
+         * so a transient failure is never cached as {@code false}.
+         */
+        public static Boolean probeAvailable(Context context) {
+            if (context == null) return null;
             try {
                 boolean available = com.rosan.dhizuku.api.Dhizuku.init(context);
                 cachedAvailable = available;
                 if (!available) cachedGranted = false;
                 return available;
             } catch (Throwable t) {
-                cachedAvailable = false;
-                cachedGranted = false;
-                return false;
+                return null;
             }
         }
 
-        public static boolean isPermissionGranted(Context context) {
-            if (!isAvailable(context)) return false;
+        /** Boolean view of {@link #probeAvailable(Context)}: {@code false} on transient failure for this call only. */
+        public static boolean isAvailable(Context context) {
+            return Boolean.TRUE.equals(probeAvailable(context));
+        }
+
+        /**
+         * Blocking tri-state grant probe, mirroring {@link #probeAvailable}:
+         * only a successful check (or a definitive unavailable answer) is
+         * cached; throws and unknown-availability leave the grant cache
+         * untouched. {@code null} means unknown.
+         */
+        public static Boolean probePermissionGranted(Context context) {
+            Boolean available = probeAvailable(context);
+            if (available == null) return null;
+            if (!available) {
+                cachedGranted = false;
+                return Boolean.FALSE;
+            }
             try {
                 boolean granted = com.rosan.dhizuku.api.Dhizuku.isPermissionGranted();
                 cachedGranted = granted;
                 return granted;
             } catch (Throwable t) {
-                cachedGranted = false;
-                return false;
+                return null;
             }
+        }
+
+        /** Boolean view of {@link #probePermissionGranted(Context)}: {@code false} on transient failure for this call only. */
+        public static boolean isPermissionGranted(Context context) {
+            return Boolean.TRUE.equals(probePermissionGranted(context));
         }
 
         public static void invalidateCache() {
@@ -694,7 +906,8 @@ public final class PrivilegeManager {
                             }
                         });
             } catch (Throwable t) {
-                cachedGranted = false;
+                // Binder may still be pending: that is unknown, not a
+                // denial — leave the grant cache untouched for that call.
                 if (onResult != null) onResult.accept(android.content.pm.PackageManager.PERMISSION_DENIED);
             }
         }

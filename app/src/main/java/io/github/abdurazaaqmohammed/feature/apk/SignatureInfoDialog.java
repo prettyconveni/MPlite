@@ -2,7 +2,10 @@ package io.github.abdurazaaqmohammed.feature.apk;
 
 
 import io.github.abdurazaaqmohammed.feature.apk.ApkSignatureInfo;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
 
 import android.app.Activity;
@@ -22,6 +25,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.io.File;
@@ -64,12 +68,13 @@ public final class SignatureInfoDialog {
             } catch (Throwable t) {
                 pm.dismiss();
                 AppExecutors.runOnUiIfAlive(context, () -> {
-                    View view = errorView(context, context.getString(android.R.string.unknownName));
-                    (dialogUtil != null ? dialogUtil : new DialogUtil(context)).getDialogBuilder()
+                    MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+                    View view = errorView(builder.getContext(),
+                            context.getString(android.R.string.unknownName));
+                    showDialog(builder
                             .setTitle(R.string.signature_info)
                             .setView(view)
-                            .setPositiveButton(android.R.string.ok, null)
-                            .show();
+                            .setPositiveButton(android.R.string.ok, null));
                 });
                 return;
             }
@@ -78,30 +83,38 @@ public final class SignatureInfoDialog {
         });
     }
 
+    private static AlertDialog showDialog(com.google.android.material.dialog.MaterialAlertDialogBuilder builder) {
+        AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+        return dialog;
+    }
+
     private static void displayDialog(AppCompatActivity context, DialogUtil dialogUtil, ApkSignatureInfo info) {
         CharSequence all = flatten(context, info);
         // The sheet already lays out every certificate field inline, so the
         // separate "View certificate" copy is redundant; keep just Close/Copy.
-        DialogUtil du = dialogUtil != null ? dialogUtil : new DialogUtil(context);
-        AlertDialog dialog = du.getDialogBuilder()
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+        showDialog(builder
                 .setTitle(R.string.signature_info)
-                .setView(build(context, info))
+                .setView(build(builder.getContext(), info))
                 .setPositiveButton(R.string.close, null)
-                .setNegativeButton(android.R.string.copy, (d, w) -> CopyUtil.copyToClipboard(context, all))
-                .create();
-        dialog.show();
-        DialogUtil.keepButtonsHorizontal(dialog);
+                .setNegativeButton(android.R.string.copy, (d, w) -> CopyUtil.copyToClipboard(context, all)));
     }
 
-    private static View errorView(Activity context, String message) {
+    private static View errorView(Context context, String message) {
         TextView tv = new TextView(context);
         tv.setText(message);
+        AppFont.applyTo(tv);
         int pad = dp(context, 16);
         tv.setPadding(pad, pad, pad, pad);
         return tv;
     }
 
-    private static View build(Activity context, ApkSignatureInfo info) {
+    private static View build(Context context, ApkSignatureInfo info) {
         ScrollView scroll = new ScrollView(context);
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -128,6 +141,7 @@ public final class SignatureInfoDialog {
                     TextView header = new TextView(context);
                     header.setText(context.getString(R.string.cert, i + 1));
                     header.setTypeface(Typeface.DEFAULT_BOLD);
+                    AppFont.applyTo(header);
                     header.setTextSize(14f);
                     block.addView(header);
                 }
@@ -160,9 +174,11 @@ public final class SignatureInfoDialog {
                 TextView colonLabel = new TextView(context);
                 colonLabel.setText(context.getString(R.string.add_colon));
                 colonLabel.setTextSize(13f);
+                AppFont.applyTo(colonLabel);
                 switchesRow.addView(colonLabel);
 
                 MaterialSwitch colonSwitch = new MaterialSwitch(context);
+                colonSwitch.setMinimumHeight(UiButtons.dp(context, 48));
                 colonSwitch.setChecked(true);
                 LinearLayout.LayoutParams colonParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 colonParams.setMarginStart(dp(context, 6));
@@ -172,9 +188,11 @@ public final class SignatureInfoDialog {
                 TextView caseLabel = new TextView(context);
                 caseLabel.setText(context.getString(R.string.upper_case));
                 caseLabel.setTextSize(13f);
+                AppFont.applyTo(caseLabel);
                 switchesRow.addView(caseLabel);
 
                 MaterialSwitch caseSwitch = new MaterialSwitch(context);
+                caseSwitch.setMinimumHeight(UiButtons.dp(context, 48));
                 caseSwitch.setChecked(true);
                 LinearLayout.LayoutParams caseParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 caseParams.setMarginStart(dp(context, 6));
@@ -192,6 +210,7 @@ public final class SignatureInfoDialog {
 
                 block.addView(switchesRow, matchWrap());
 
+                block.setFocusable(true);
                 block.setOnClickListener(v -> CopyUtil.copyToClipboard(context, blockToText(block)));
                 root.addView(block, matchWrap());
             }
@@ -199,6 +218,7 @@ public final class SignatureInfoDialog {
 
         if (!info.getErrors().isEmpty()) {
             TextView errors = new TextView(context);
+            AppFont.applyTo(errors);
             errors.setTextSize(12f);
             errors.setPadding(0, dp(context, 8), 0, 0);
             errors.setTextColor(errorColor(context));
@@ -248,15 +268,17 @@ public final class SignatureInfoDialog {
         TextView labelView = new TextView(context);
         labelView.setText(label);
         labelView.setTextSize(13f);
+        AppFont.applyTo(labelView);
         int minWidth = dp(context, 92);
         labelView.setMinWidth(minWidth);
         row.addView(labelView, new LinearLayout.LayoutParams(minWidth, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView valueView = new TextView(context);
         valueView.setText(TextUtils.isEmpty(value) ? "—" : value);
+        AppFont.applyTo(valueView);
         valueView.setTextSize(13f);
         valueView.setTextIsSelectable(false);
         row.addView(valueView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        
+
         View.OnLongClickListener copyListener = v -> {
             CharSequence txt = valueView.getText();
             if (!TextUtils.isEmpty(txt) && !txt.equals("—")) {
@@ -267,7 +289,7 @@ public final class SignatureInfoDialog {
         };
         row.setOnLongClickListener(copyListener);
         valueView.setOnLongClickListener(copyListener);
-        
+
         parent.addView(row, matchWrap());
         return valueView;
     }
@@ -294,15 +316,18 @@ public final class SignatureInfoDialog {
         TextView labelView = new TextView(context);
         labelView.setText(label);
         labelView.setTextSize(13f);
+        AppFont.applyTo(labelView);
         int minWidth = dp(context, 92);
         labelView.setMinWidth(minWidth);
         row.addView(labelView, new LinearLayout.LayoutParams(minWidth, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView valueView = new TextView(context);
         valueView.setText(TextUtils.isEmpty(value) ? "—" : value);
+        AppFont.applyTo(valueView);
         valueView.setTextSize(13f);
         valueView.setTextIsSelectable(false);
         if (emphasize) {
             valueView.setTypeface(Typeface.DEFAULT_BOLD);
+            AppFont.applyTo(valueView);
             valueView.setTextColor(errorColor(context));
         }
         row.addView(valueView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

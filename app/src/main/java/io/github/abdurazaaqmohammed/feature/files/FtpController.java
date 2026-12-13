@@ -90,7 +90,8 @@ public class FtpController {
         container.addView(header, 0);
 
         WifiManager wifiManager = (WifiManager) activity.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-        int ipAddress = wifiManager.getConnectionInfo().getIpAddress();
+        android.net.wifi.WifiInfo wifiInfo = wifiManager != null ? wifiManager.getConnectionInfo() : null;
+        int ipAddress = wifiInfo != null ? wifiInfo.getIpAddress() : 0;
         String ipString = Formatter.formatIpAddress(ipAddress);
         TextView ipTv = view.findViewById(R.id.ip);
         ipTv.setText(activity.rss.getString(R.string.ip, ipString));
@@ -103,7 +104,13 @@ public class FtpController {
             ((ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE)).setText(ipString);
             Extensions.showMessage(activity, activity.rss.getString(R.string.copied));
         });
-        view.findViewById(R.id.share).setOnClickListener(v -> activity.startActivity(new Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, ipString).setType("text/plain")));
+        view.findViewById(R.id.share).setOnClickListener(v -> {
+            try {
+                activity.startActivity(new Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, ipString).setType("text/plain"));
+            } catch (Exception e) {
+                new ErrorUtil(activity).showError(e);
+            }
+        });
         EditText portInput = view.findViewById(R.id.portInput);
         EditText userInput = view.findViewById(R.id.userInput);
         EditText passInput = view.findViewById(R.id.passInput);

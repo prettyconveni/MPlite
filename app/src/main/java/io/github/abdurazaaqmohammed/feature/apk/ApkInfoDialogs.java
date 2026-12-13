@@ -10,6 +10,7 @@ import io.github.abdurazaaqmohammed.feature.apk.ApkOverlayTools;
 import io.github.abdurazaaqmohammed.feature.apk.ApkSignatureTools;
 import io.github.abdurazaaqmohammed.feature.apk.JiaguUnpackDialog;
 import io.github.abdurazaaqmohammed.feature.apk.SignatureInfoDialog;
+import io.github.abdurazaaqmohammed.feature.apk.privacy.PrivacyAuditDialog;
 import io.github.abdurazaaqmohammed.feature.apk.loginjection.LogInjectionDialog;
 
 import io.github.abdurazaaqmohammed.feature.apk.ApkDeepOptimizer;
@@ -118,6 +119,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -149,6 +151,7 @@ import io.github.abdurazaaqmohammed.utils.ApkZipAlignUtil;
 import io.github.abdurazaaqmohammed.util.io.CopyUtil;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.ui.main.FileIconLoader;
 import mt.modder.hub.apkCloner.util.ApkCloner;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
@@ -1163,6 +1166,8 @@ public class ApkInfoDialogs {
             showLibPatcherDialog(file, fileName);
         } else if (ApkMoreMenuOrder.JIAGU.equals(actionId)) {
             JiaguUnpackDialog.show(context, file);
+        } else if (ApkMoreMenuOrder.PRIVACY.equals(actionId)) {
+            PrivacyAuditDialog.showForApk(context, file, fileName);
         } else {
             // Check plugin APK actions
             for (ApkMoreAction ext : ExtensionRegistry.apkActions()) {
@@ -1233,6 +1238,7 @@ public class ApkInfoDialogs {
                                     final int[] selectedChoice = {0};
                                     final boolean[] selectedSign = {autoSignMeta != null && (autoSignMeta.equals("1") || autoSignMeta.equalsIgnoreCase("true"))};
                                     final Consumer<ActivityResult> runPlugin = result -> {
+                                        File outFile = null;
                                         try {
                                             Intent data = result == null ? null : result.getData();
                                             // The plugin result may carry its own
@@ -1249,7 +1255,7 @@ public class ApkInfoDialogs {
                                                     int dot = fileName.lastIndexOf('.');
                                                     outName = (dot > 0 ? fileName.substring(0, dot) : fileName) + "_killed.apk";
                                                 }
-                                                File outFile = new File(file.getParentFile(), outName);
+                                                outFile = new File(file.getParentFile(), outName);
                                                 int i = 1;
                                                 while (outFile.exists()) {
                                                     int d = outName.lastIndexOf('.');
@@ -1284,7 +1290,12 @@ public class ApkInfoDialogs {
                                                     context.refreshAllPanes();
                                                 }
                                             }
-                                        } catch (Exception ignored) {
+                                        } catch (Exception e) {
+                                            if (outFile != null) {
+                                                try { outFile.delete(); } catch (Exception ignored) {
+                                                }
+                                            }
+                                            new ErrorUtil(context).showError(e);
                                         } finally {
                                             try { staged.delete(); } catch (Exception ignored) {
                                             }
@@ -1472,70 +1483,134 @@ public class ApkInfoDialogs {
         builder.setTitle(R.string.decompile_options)
                 .setView(dialogView)
                 .setPositiveButton(R.string.decompile, (d, which) -> {
-                    ProgressManager pm = new ProgressManager(context, true).show();
-                    APKLogger logger = pm.getLogger();
+                    // Frameworks ship as a one-time download, so prompt here (UI
+                    // thread, before any decompile IO) when the selected one is
+                    // not cached. The worker below still calls
+                    // ensureFrameworkExtracted unchanged: "Continue without"
+                    // therefore lands on the existing error path when nothing
+                    // is cached, exactly as a failed extraction did before.
+                    Runnable startDecompile = () -> {
+                        ProgressManager pm = new ProgressManager(context, true).show();
+                        APKLogger logger = pm.getLogger();
 
-                    AppExecutors.io().execute(() -> {
-                        try {
-                            int fwVer = settings.getInt("fwVer", FrameworkVersions.DEFAULT_FRAMEWORK_API);
-                            int loadDexValue = settings.getInt("loadDex", 3);
-                            int decodeTypesValue = settings.getInt("decodeTypes", 0);
-                            int dexLibValue = settings.getInt("dexLib", 0);
-                            boolean keepDex = settings.getBoolean("flagDex", false);
-                            boolean noDexDebugValue = settings.getBoolean("noDexDebug", true);
-                            boolean dexMarkersValue = settings.getBoolean("dexMarkers", false);
-                            boolean forceDeleteOutputPath = settings.getBoolean("flagForce", false);
-                            boolean keepResPathValue = settings.getBoolean("keepResPath", false);
-                            boolean splitJsonValue = settings.getBoolean("splitJson", true);
-                            boolean vrdValue = settings.getBoolean("vrd", true);
-                            DecompileOptions decompileOptions = new DecompileOptions();
-                            decompileOptions.inputFile = file;
-                            String decExt = FilenameUtils.getExtension(fileName);
-                            File outputFile = new File(decExt.isEmpty()
-                                    ? file.getPath() + "_decompiled"
-                                    : file.getPath().replaceFirst("(?i)\\." + java.util.regex.Pattern.quote(decExt) + "$", ""));
-                            if (!forceDeleteOutputPath && outputFile.exists()) {
-                                String[] existing = outputFile.list();
-                                if (!outputFile.isDirectory() || (existing != null && existing.length > 0)) {
-                                    throw new IOException("Output directory already exists: " + outputFile.getName());
+                        AppExecutors.io().execute(() -> {
+                            try {
+                                int fwVer = settings.getInt("fwVer", FrameworkVersions.DEFAULT_FRAMEWORK_API);
+                                int loadDexValue = settings.getInt("loadDex", 3);
+                                int decodeTypesValue = settings.getInt("decodeTypes", 0);
+                                int dexLibValue = settings.getInt("dexLib", 0);
+                                boolean keepDex = settings.getBoolean("flagDex", false);
+                                boolean noDexDebugValue = settings.getBoolean("noDexDebug", true);
+                                boolean dexMarkersValue = settings.getBoolean("dexMarkers", false);
+                                boolean forceDeleteOutputPath = settings.getBoolean("flagForce", false);
+                                boolean keepResPathValue = settings.getBoolean("keepResPath", false);
+                                boolean splitJsonValue = settings.getBoolean("splitJson", true);
+                                boolean vrdValue = settings.getBoolean("vrd", true);
+                                DecompileOptions decompileOptions = new DecompileOptions();
+                                decompileOptions.inputFile = file;
+                                String decExt = FilenameUtils.getExtension(fileName);
+                                File outputFile = new File(decExt.isEmpty()
+                                        ? file.getPath() + "_decompiled"
+                                        : file.getPath().replaceFirst("(?i)\\." + java.util.regex.Pattern.quote(decExt) + "$", ""));
+                                if (!forceDeleteOutputPath && outputFile.exists()) {
+                                    String[] existing = outputFile.list();
+                                    if (!outputFile.isDirectory() || (existing != null && existing.length > 0)) {
+                                        throw new IOException("Output directory already exists: " + outputFile.getName());
+                                    }
                                 }
+                                decompileOptions.outputFile = outputFile;
+                                decompileOptions.frameworkVersion = fwVer;
+                                decompileOptions.loadDex = loadDexValue;
+                                decompileOptions.type = decodeTypesValue == 0 ? "xml"
+                                        : decodeTypesValue == 1 ? "json"
+                                        : decodeTypesValue == 2 ? "raw" : "sig";
+                                if (decodeTypesValue == 3) {
+                                    decompileOptions.signaturesDirectory = outputFile;
+                                }
+                                decompileOptions.dexLib = dexLibValue == 0 ? "internal" : "jf";
+                                decompileOptions.dex = keepDex;
+                                decompileOptions.dexMarkers = dexMarkersValue;
+                                decompileOptions.force = forceDeleteOutputPath;
+                                decompileOptions.keepResPath = keepResPathValue;
+                                decompileOptions.noDexDebug = noDexDebugValue;
+                                decompileOptions.splitJson = splitJsonValue;
+                                decompileOptions.validateResDir = vrdValue;
+                                FrameworkExtractor.ensureFrameworkExtracted(context, fwVer);
+                                Decompiler decompiler = decompileOptions.newCommandExecutor(logger);
+                                decompiler.setEnableLog(true);
+                                decompiler.runCommand();
+                                logger.close();
+                                pm.dismiss();
+                                AppExecutors.runOnUiIfAlive(context, () -> {
+                                    Extensions.showMessage(context, context.getString(R.string.decompiled_to, outputFile.getName()));
+                                    context.reloadCurrentFolder();
+                                });
+                            } catch (Exception e) {
+                                pm.dismiss();
+                                AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
+                                logger.close();
                             }
-                            decompileOptions.outputFile = outputFile;
-                            decompileOptions.frameworkVersion = fwVer;
-                            decompileOptions.loadDex = loadDexValue;
-                            decompileOptions.type = decodeTypesValue == 0 ? "xml"
-                                    : decodeTypesValue == 1 ? "json"
-                                    : decodeTypesValue == 2 ? "raw" : "sig";
-                            if (decodeTypesValue == 3) {
-                                decompileOptions.signaturesDirectory = outputFile;
-                            }
-                            decompileOptions.dexLib = dexLibValue == 0 ? "internal" : "jf";
-                            decompileOptions.dex = keepDex;
-                            decompileOptions.dexMarkers = dexMarkersValue;
-                            decompileOptions.force = forceDeleteOutputPath;
-                            decompileOptions.keepResPath = keepResPathValue;
-                            decompileOptions.noDexDebug = noDexDebugValue;
-                            decompileOptions.splitJson = splitJsonValue;
-                            decompileOptions.validateResDir = vrdValue;
-                            FrameworkExtractor.ensureFrameworkExtracted(context, fwVer);
-                            Decompiler decompiler = decompileOptions.newCommandExecutor(logger);
-                            decompiler.setEnableLog(true);
-                            decompiler.runCommand();
-                            logger.close();
-                            pm.dismiss();
-                            AppExecutors.runOnUiIfAlive(context, () -> {
-                                Extensions.showMessage(context, context.getString(R.string.decompiled_to, outputFile.getName()));
-                                context.reloadCurrentFolder();
-                            });
-                        } catch (Exception e) {
-                            pm.dismiss();
-                            AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
-                            logger.close();
-                        }
-                    });
+                        });
+                    };
+                    int selectedFwVer = settings.getInt("fwVer", FrameworkVersions.DEFAULT_FRAMEWORK_API);
+                    if (FrameworkExtractor.isFrameworkAvailable(context, selectedFwVer)) {
+                        startDecompile.run();
+                    } else {
+                        new MaterialAlertDialogBuilder(context)
+                                .setTitle(R.string.framework_download_title)
+                                .setMessage(R.string.framework_download_message)
+                                .setPositiveButton(R.string.download,
+                                        (downloadDialog, w) -> downloadFrameworksThen(startDecompile))
+                                .setNeutralButton(R.string.framework_continue_without,
+                                        (continueDialog, w) -> startDecompile.run())
+                                .setNegativeButton(android.R.string.cancel, null)
+                                .show();
+                    }
                 })
                 .setNegativeButton(android.R.string.cancel, null);
         builder.show();
+    }
+
+    /**
+     * Downloads the pinned framework archive under a controllable progress
+     * dialog, then runs {@code onDownloaded} back on the UI thread (the
+     * decompile action). Cancelling the download just abandons the flow;
+     * any other failure shows the framework download error and does not
+     * proceed.
+     */
+    private void downloadFrameworksThen(Runnable onDownloaded) {
+        ProgressManager pm = new ProgressManager(context, true).setControllable(true).show();
+        pm.setText(context.getString(R.string.framework_download_title));
+        pm.setBytes(0, FrameworkExtractor.ZIP_SIZE);
+        FrameworkExtractor.Progress progress = new FrameworkExtractor.Progress() {
+            @Override
+            public void update(long done, long total) {
+                pm.setBytes(done, total);
+            }
+
+            @Override
+            public void checkpoint() {
+                pm.control().checkpoint();
+            }
+        };
+        AppExecutors.io().execute(() -> {
+            try {
+                FrameworkExtractor.downloadFrameworks(context, progress);
+                pm.dismiss();
+                AppExecutors.runOnUiIfAlive(context, onDownloaded);
+            } catch (Exception e) {
+                boolean cancelled = pm.isCancelling()
+                        || e instanceof InterruptedIOException
+                        || TransferCancelledException.isCancellation(e);
+                pm.dismiss();
+                if (cancelled) return;
+                AppExecutors.runOnUiIfAlive(context, () -> new MaterialAlertDialogBuilder(context)
+                        .setTitle(R.string.framework_download_title)
+                        .setMessage(R.string.framework_download_failed)
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show());
+            }
+        });
     }
 
     /** Upper bound for plugin-supplied result text shown to the user. */
@@ -1838,10 +1913,14 @@ public class ApkInfoDialogs {
                 AppExecutors.runOnUiIfAlive(context, () -> {
                     if (!ad.isShowing()) return;
                     ad.dismiss();
-                    Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".provider", file);
-                    context.startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(uri, context.getContentResolver().getType(uri))
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Open " + fileName));
+                    try {
+                        Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".provider", file);
+                        context.startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW)
+                                .setDataAndType(uri, context.getContentResolver().getType(uri))
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Open " + fileName));
+                    } catch (Exception e) {
+                        new ErrorUtil(context).showError(e);
+                    }
                 });
             }
         });

@@ -16,6 +16,7 @@ import com.reandroid.arsc.chunk.xml.AndroidManifestBlock;
 import com.reandroid.arsc.model.ResourceEntry;
 import com.reandroid.arsc.value.Entry;
 import com.reandroid.arsc.value.ResValueMap;
+import com.reandroid.arsc.value.ValueType;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -107,17 +108,24 @@ public final class ApkValidator {
                         if (maps == null) continue;
                         for (int i = 0; i < maps.size(); i++) {
                             ResValueMap item = maps.get(i);
-                            if (item.getValueType().isReference())
+                            // ValueType.valueOf returns null for unknown type
+                            // bytes: that is a parser-lag case, not corruption
+                            // introduced by this run — skip it (fail-loud below
+                            // still covers structural parse failures).
+                            ValueType itemType = item.getValueType();
+                            if (itemType != null && itemType.isReference())
                                 checkLive(tableIndex, item.getData(), "Kept resource 0x"
                                         + Integer.toHexString(id) + " reference");
                         }
-                    } else if (config.getValueType().isReference()) {
+                    } else if (config.getValueType() != null && config.getValueType().isReference()) {
                         checkLive(tableIndex, config.getResValue().getData(), "Kept resource 0x"
                                 + Integer.toHexString(id) + " reference");
                     }
                 } catch (IOException ex) {
                     throw ex;
-                } catch (Exception ignored) {
+                } catch (RuntimeException ex) {
+                    throw new IOException("Failed to verify resource 0x"
+                            + Integer.toHexString(id) + ": " + ex, ex);
                 }
             }
         }

@@ -21,6 +21,7 @@ public final class ShizukuListingCache {
 
     static final long DEFAULT_LISTING_TTL_MS = 15_000L;
     static final long TRAVERSABLE_LISTING_TTL_MS = 45_000L;
+    static final long PACKAGE_ROOT_LISTING_TTL_MS = 120_000L;
     static final long STAT_TTL_MS = 10_000L;
 
     interface Clock {
@@ -115,7 +116,9 @@ public final class ShizukuListingCache {
             String norm = normalizeKeyPath(dirPath);
             if (norm == null) return;
             long now = clock.nowMs();
-            long ttl = traversableOnly ? TRAVERSABLE_LISTING_TTL_MS : DEFAULT_LISTING_TTL_MS;
+            long ttl = traversableOnly
+                    ? TRAVERSABLE_LISTING_TTL_MS
+                    : (isPackageRootDir(norm) ? PACKAGE_ROOT_LISTING_TTL_MS : DEFAULT_LISTING_TTL_MS);
             String key = dirKey(norm, asShizukuFile);
             File[] snapshot = files.clone();
             synchronized (this) {
@@ -298,6 +301,12 @@ public final class ShizukuListingCache {
 
     public static void clearAll() {
         DEFAULT.clearAll();
+    }
+
+    private static boolean isPackageRootDir(String norm) {
+        if (norm == null) return false;
+        return norm.equals("/sdcard/Android/data") || norm.equals("/sdcard/Android/obb")
+                || norm.matches("^/storage/emulated/\\d+/Android/(?:data|obb)$");
     }
 
     private static String normalizeKeyPath(String path) {

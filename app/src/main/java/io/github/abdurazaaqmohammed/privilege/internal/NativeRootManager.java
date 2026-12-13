@@ -1,6 +1,7 @@
 package io.github.abdurazaaqmohammed.privilege.internal;
 
 import io.github.abdurazaaqmohammed.MPManager.BuildConfig;
+import io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs;
 import io.github.abdurazaaqmohammed.data.prefs.WorkingModePrefs;
 import io.github.abdurazaaqmohammed.privilege.api.FileOpsSession.CopyOp;
 import io.github.abdurazaaqmohammed.privilege.api.NativeCopyException;
@@ -119,12 +120,14 @@ public final class NativeRootManager {
 
     private static Channel resolveChannel(Context context) {
         if (context != null) {
-            RootManager rm = RootManager.getInstance(context);
-            WorkingModePrefs.WorkingMode mode = rm.getWorkingMode();
-            if (mode == WorkingModePrefs.WorkingMode.ROOT && rm.isRootAvailable()) {
-                return Channel.ROOT;
+            // Channel switches are authoritative (Root > Shizuku here; the
+            // native serve layer has no Dhizuku client).
+            if (PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.ROOT)) {
+                RootManager rm = RootManager.getInstance(context);
+                if (rm.isRootAvailable()) return Channel.ROOT;
             }
-            if (mode == WorkingModePrefs.WorkingMode.SHIZUKU && ShizukuShell.isGranted()) {
+            if (PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.SHIZUKU)
+                    && ShizukuShell.isGranted()) {
                 return Channel.SHIZUKU;
             }
         }
@@ -187,7 +190,13 @@ public final class NativeRootManager {
         if (!rm.isRootAvailable()) return null;
         MpioServeClient client = getClient(context, ROOT_CLIENTS, Channel.ROOT, 0);
         if (client == null || client.isUnsupported()) return null;
-        return client.stat(path, rm.prefersGlobalNs());
+        String actual = RootManager.emulatedAlias(path);
+        RootManager.RootEntry entry = client.stat(actual, rm.prefersGlobalNs());
+        if (entry != null && actual != null && !actual.equals(path)) {
+            return new RootManager.RootEntry(path, entry.exists(), entry.isDirectory(),
+                    entry.isFile(), entry.length(), entry.lastModified(), entry.mode());
+        }
+        return entry;
     }
 
     /** Tears down persistent {@code mpio serve} processes so the next call starts fresh. */
@@ -482,15 +491,16 @@ public final class NativeRootManager {
         if (context == null || path == null || path.isEmpty()) return -1L;
         Channel ch = resolveChannel(context);
         if (ch == Channel.ROOT) {
+            String actual = RootManager.emulatedAlias(path);
             MpioServeClient client = getClient(context, ROOT_CLIENTS, Channel.ROOT, 1);
             if (client != null && !client.isUnsupported()) {
-                MpioServeClient.ServeDirStats fast = client.dirStats(path, useGlobalNs(context, ch), timeoutMs);
+                MpioServeClient.ServeDirStats fast = client.dirStats(actual, useGlobalNs(context, ch), timeoutMs);
                 if (fast != null) {
                     if (fast.timedOut()) return DIR_SIZE_TIMED_OUT;
                     return fast.isCompleteMeasure() ? fast.bytes() : -1L;
                 }
             }
-            DirectoryStats fallback = stats(context, path, null, timeoutMs);
+            DirectoryStats fallback = stats(context, actual, null, timeoutMs);
             if (fallback != null && (fallback.complete() || fallback.files() > 0 || fallback.folders() > 0)) {
                 return fallback.bytes();
             }
@@ -522,33 +532,50 @@ public final class NativeRootManager {
             return new BatchSizeResult(sizes, timedOut, failed);
         }
         Channel ch = resolveChannel(context);
+        List<String> queryPaths = paths;
+        Map<String, String> aliasToOrig = null;
+        if (ch == Channel.ROOT) {
+            queryPaths = new ArrayList<>(paths.size());
+            aliasToOrig = new HashMap<>(paths.size());
+            for (String p : paths) {
+                String q = RootManager.emulatedAlias(p);
+                queryPaths.add(q);
+                if (q != null && !aliasToOrig.containsKey(q)) {
+                    aliasToOrig.put(q, p);
+                }
+            }
+        }
+        final Map<String, String> reverseMap = aliasToOrig;
         MpioServeClient client = getClient(context, groupFor(ch), ch, 1);
         if (client != null && !client.isUnsupported()) {
             Map<String, MpioServeClient.ServeDirStats> fast =
-                    client.dirSizesBatch(paths, useGlobalNs(context, ch), perItemMs, totalTimeoutMs,
+                    client.dirSizesBatch(queryPaths, useGlobalNs(context, ch), perItemMs, totalTimeoutMs,
                             onItemReady == null ? null : (path, item) -> {
                                 if (item != null && !item.timedOut() && item.isCompleteMeasure()) {
-                                    onItemReady.accept(path, item.bytes());
+                                    String origPath = reverseMap != null ? reverseMap.getOrDefault(path, path) : path;
+                                    onItemReady.accept(origPath, item.bytes());
                                 }
                             });
             if (fast != null) {
-                for (String p : paths) {
-                    MpioServeClient.ServeDirStats item = fast.get(p);
+                for (int i = 0; i < paths.size(); i++) {
+                    String origPath = paths.get(i);
+                    String queryPath = queryPaths.get(i);
+                    MpioServeClient.ServeDirStats item = fast.get(queryPath);
                     if (item == null) {
-                        failed.add(p);
+                        failed.add(origPath);
                     } else if (item.timedOut()) {
-                        timedOut.add(p);
+                        timedOut.add(origPath);
                     } else if (item.isCompleteMeasure()) {
-                        sizes.put(p, item.bytes());
+                        sizes.put(origPath, item.bytes());
                     } else {
-                        failed.add(p);
+                        failed.add(origPath);
                     }
                 }
                 return new BatchSizeResult(sizes, timedOut, failed);
             }
         }
         if (ch == Channel.ROOT) {
-            NativeScanResult result = scanStats(context, paths, null, totalTimeoutMs);
+            NativeScanResult result = scanStats(context, queryPaths, null, totalTimeoutMs);
             if (result != null) {
                 for (int i = 0; i < paths.size() && i < result.items.size(); i++) {
                     DirectoryStats item = result.items.get(i);

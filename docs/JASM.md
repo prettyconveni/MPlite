@@ -2,7 +2,8 @@
 
 Opening a JVM `.class` file from the file lists, an archive entry or Open With
 shows the existing class summary. Its toolbar also offers **Bytecode** and
-**Edit method body**. The summary keeps its MaterialToolbar layout and code font.
+**Edit method body**; the overflow menu adds **Edit annotations**. The summary
+keeps its MaterialToolbar layout and code font.
 
 ## Summary and bytecode listing
 
@@ -42,13 +43,46 @@ The method picker opens a bounded monospace editor:
 
 Changing `iconst_1` to `bipush 42` is supported. So are integer, long, float,
 double and quoted String constant substitutions of the **same verifier type**.
-The parser preserves `#` inside quoted strings, escaped quotes/backslashes,
-control escapes and UTF-16 code units. `#` outside a string begins a comment.
+Switch methods get their own lines and keep them exactly:
+
+```text
+    tableswitch L3 0 2 L0 L1 L2
+    lookupswitch L3 10:L0 100:L1 1000:L2
+```
+
+Case bodies are ordinary instructions, so a constant inside a case is edited
+like any other constant. The parser preserves `#` inside quoted strings,
+escaped quotes/backslashes, control escapes and UTF-16 code units. `#` outside
+a string begins a comment.
+
+`invokedynamic` has an editable text form. One line carries the call-site
+name, descriptor, bootstrap handle and bootstrap arguments:
+
+```text
+invokedynamic run ()Ljava/lang/Runnable; handle(invokestatic,java/lang/invoke/LambdaMetafactory.metafactory(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;) type(()V) handle(invokestatic,com/example/F.body()V) type(()V)
+```
+
+Method handles render as `handle(kind,owner.name desc)`, field handles as
+`handle(getfield,owner.name:desc)`, and types as `type(desc)`. Kinds are
+`getfield`, `getstatic`, `putfield`, `putstatic`, `invokevirtual`,
+`invokestatic`, `invokespecial`, `newinvokespecial` and `invokeinterface`,
+with an optional `|itf` suffix. Class-literal `ldc` values use the same
+`type(desc)` token. Bootstrap arguments are limited to 64; `ConstantDynamic`
+stays read-only.
+
+Editing a call site may change constant content only: the name, descriptor,
+handle kind and each argument's verifier class must stay the same. Changing
+the call-site name or a handle kind is rejected before the file is written.
 
 Structural edits are rejected before writing: instruction insertion/removal,
 branch target changes, calls, types, handlers, `.locals` and `.stack` must stay
-unchanged. Abstract/native methods and methods without a supported text form
-(including switches, invokedynamic and nonliteral ldc constants) stay read-only.
+unchanged. `tableswitch` and `lookupswitch` are part of the text form, one
+line each with their exact case shape; their cases may not be added, removed,
+reordered or retargeted, and a switch above 4,096 cases stays read-only.
+`invokedynamic` is editable within the name/descriptor/handle/argument-class
+invariants above; `ConstantDynamic` and nonliteral `ldc` constants stay
+read-only. Abstract and native methods, and methods without a supported text
+form, stay read-only.
 Method text above 256 Ki characters is also read-only.
 
 `ClassAssembler` retains the edited method's original labels, stack-map frames,
@@ -60,8 +94,79 @@ it is not claimed as JVM verification. Full structural editing needs a target
 hierarchy and a verifier and is outside this implementation.
 
 First save keeps `name.class.bak`; bytes go to a unique sibling temporary file
-and replace the source atomically when supported. Archive entries are staged
-files: this editor does not implement an archive write-back protocol.
+and replace the source atomically when supported. When the class came from an
+archive entry, finishing the class viewer returns the staged copy so the
+opener can offer to replace the entry; see **Archive entries and write-back**.
+
+## Access flags
+
+The class viewer also offers **Edit access flags**. It lists the class header,
+every field and every method in declaration order. Tapping a row opens a
+checkbox dialog for that one target; OK rewrites the class file.
+
+Only flags that leave existing code and register use untouched are editable:
+
+| Target | Editable |
+| --- | --- |
+| Class | `public`, `final`, `synthetic` |
+| Field | `public`/`private`/`protected`, `volatile`, `transient`, `synthetic` |
+| Method | `public`/`private`/`protected`, `final`, `synchronized`, `bridge`, `varargs`, `strictfp`, `synthetic` |
+
+`static`, `abstract` and `native` are preserved unchanged: clearing or setting
+them changes register layout or whether a `Code` attribute exists, and this
+editor does not run a verifier. Abstract and native methods are listed but
+read-only. At most one visibility flag is accepted; the dialog clears the other
+two when one is chosen and the engine rejects a conflicting set.
+
+`ClassAccessEditor` merges the requested bits through the target's editable
+mask, so unknown and protected bits pass through untouched. It uses the
+reader-backed `ClassWriter` and copies unrelated members and code attributes
+byte-for-byte. Before writing it re-reads the emitted bytes and checks the
+target's flags; a mismatch aborts without touching the file. The save keeps the
+same one-time `.bak` and atomic replacement as method edits.
+
+Device check (realme C63, Android 16): a `javac`-built class with a `private
+int answer()` was edited to `protected`. Pulling the file back showed
+`protected int answer()` in `javap`, the class header changed from `public` to
+`public final` after a second edit, and the `.bak` still held the original
+`private answer()` and non-final header. Both files stayed 364 bytes.
+## Annotation editing
+
+The class summary's overflow menu offers **Edit annotations**. The activity
+lists class, field and method annotations from ASM tree nodes in declaration
+order. A header row names the owner and annotation descriptor; element rows
+show `name = value`. Header rows are labels and never editable.
+
+Scalar elements are editable: byte, short, int, long, float, double, boolean,
+char, String and class literals. The dialog accepts the same text form the
+listing shows: quotes for String, `type(descriptor)` for class literals and
+`'x'` or `'\uxxxx'` for char. Arrays, enum constants and nested annotations
+stay read-only, as does every element of an annotation descriptor that appears
+more than once on the same member; those rows carry a reason in their content
+description and do not open the dialog.
+
+Saving re-reads the class with ASM, matches the call site (class, field
+name+descriptor or method name+descriptor) and the annotation descriptor plus
+visibility, and replaces only the named element. The writer keeps unrelated
+attributes intact, and a re-read before commit checks the assembled class
+reports the new value with the expected element count. A rejected value leaves
+the file untouched. First save keeps `name.class.bak` at the original bytes;
+later saves do not overwrite it. When the class came from an archive entry,
+finishing the class viewer returns the staged copy for the archive update
+prompt described below.
+
+## Archive entries and write-back
+
+Tapping a `.class` entry in the built-in archive browser stages it to a cache
+file and opens the viewer with the container path and entry name. The method
+and annotation editors save that staged copy; when the viewer finishes after a
+save it returns the staged file to the opener, which shows the usual file
+modified prompt and replaces the entry when the container is zip-family. APKs
+keep the archive flow's signing options. Containers the browser can only read
+(7z, rar, tar) report that they are not writable in place, and a plain
+`.class` file opened from the file list is saved in place with no write-back
+request. The one-time `.bak` stays beside the staged copy, not inside the
+archive.
 
 ## Drafts and lifecycle
 
@@ -82,11 +187,26 @@ that draft. The editor body never enters the view-hierarchy saved-state parcel.
   argument expansion and a many-method global-cap fixture.
 - `ClassAssemblerTest`: original/rewrite JVM loads, constants, quoted hashes and
   escapes, constructor/branch/handler/interface/negation round trips, unsafe edit
-  rejection, and unrelated absent hierarchy plus interface/array frames.
+  rejection, unrelated absent hierarchy plus interface/array frames, and switch
+  text round trips, a constant edit inside a switch case, swapped switch targets
+  rejected before writing, and an above-limit switch staying read-only.
 - `ClassMethodDraftTest`: save/discard baselines, exact UTF-16 file restoration,
   failed-save state and newer edits surviving an older save completion.
+- `ClassAccessEditorTest`: row listing, native rejection, class `final` with
+  identical method text, method visibility change loading and running, field
+  `transient`, visibility conflicts, preserved `static`, and one-time backup.
+- `ClassAnnotationEditorTest`: listing order and headers, scalar edits seen by
+  reflection, field/method element saves, array/duplicate/header read-only
+  rejection, bad values leaving bytes untouched and one-time backup at the
+  original content.
+- `ClassArchiveEditSessionTest`: write-back gating — plain files never request
+  it, empty or partial archive extras count as plain files, a complete context
+  still waits for a save, and repeated saves keep the request.
 - `ClassMethodEditInstrumentedTest`: actual editor/picker/confirmation paths,
   recreation during editing/saving, persisted saves and rejected-save drafts.
+- `ClassArchiveWriteBackInstrumentedTest`: archive-backed viewer reports a
+  pending write-back only after an editor save, while a plain file saves in
+  place and returns no request.
 - `ClassTextActionsInstrumentedTest`: clipboard parcel budget, surrogate edge
   and URI-only share parcel/FileProvider content round trip.
 

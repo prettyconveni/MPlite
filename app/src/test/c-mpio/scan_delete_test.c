@@ -140,6 +140,53 @@ int main(int argc, char *argv[]) {
     clearerr(stdin);
     assert(access(root, F_OK) != 0);
 
-    puts("mpio scan/delete regression passed: 6000+ files, empty directories, >4GiB sparse bytes, symlinks, cancellation, failure propagation, delete-contents, parallel pthreads, NUL path lists, stdin list");
+    // Deep nested directories (>128 levels) + multi-branch siblings at the handoff depth (64) delete cleanly without ELOOP/ENOTEMPTY.
+    assert(mkdir(root, 0700) == 0);
+    assert(mkdir(external, 0700) == 0);
+    assert(snprintf(path, sizeof(path), "%s/keep-deep.txt", external) < (int)sizeof(path));
+    ext_fd = open(path, O_CREAT | O_WRONLY | O_EXCL, 0600);
+    assert(ext_fd >= 0 && close(ext_fd) == 0);
+    int cur_fd = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    assert(cur_fd >= 0);
+    const int deep_levels = 200;
+    for (int i = 0; i < deep_levels; i++) {
+        if (i == 64) {
+            for (int s = 0; s < 3; s++) {
+                char sfname[16];
+                snprintf(sfname, sizeof(sfname), "sib_%d.txt", s);
+                int sf = openat(cur_fd, sfname, O_CREAT | O_WRONLY | O_EXCL, 0600);
+                assert(sf >= 0 && close(sf) == 0);
+            }
+            for (int d = 0; d < 2; d++) {
+                char sdname[16];
+                snprintf(sdname, sizeof(sdname), "sib_dir_%d", d);
+                assert(mkdirat(cur_fd, sdname, 0700) == 0);
+                int sfd = openat(cur_fd, sdname, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+                assert(sfd >= 0);
+                int inner = openat(sfd, "inner.txt", O_CREAT | O_WRONLY | O_EXCL, 0600);
+                assert(inner >= 0 && close(inner) == 0);
+                close(sfd);
+            }
+        }
+        assert(mkdirat(cur_fd, "nest", 0700) == 0);
+        int next_fd = openat(cur_fd, "nest", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        assert(next_fd >= 0);
+        close(cur_fd);
+        cur_fd = next_fd;
+        if (i == deep_levels - 1) {
+            int lf = openat(cur_fd, "leaf.txt", O_CREAT | O_WRONLY | O_EXCL, 0600);
+            assert(lf >= 0 && close(lf) == 0);
+            assert(symlinkat(external, cur_fd, "ext-deep-link") == 0);
+        }
+    }
+    close(cur_fd);
+    DeleteContext deep_ctx = {0};
+    assert(delete_recursive(root, &deep_ctx) == 0);
+    assert(deep_ctx.done_items == (uint64_t)(deep_levels + 1 + 1 + 1 + 3 + 4));
+    assert(access(root, F_OK) != 0);
+    assert(access(path, F_OK) == 0);
+    assert(unlink(path) == 0 && rmdir(external) == 0);
+
+    puts("mpio scan/delete regression passed: 6000+ files, empty directories, >4GiB sparse bytes, symlinks, cancellation, failure propagation, delete-contents, parallel pthreads, NUL path lists, stdin list, 200-level deep delete");
     return 0;
 }

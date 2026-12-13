@@ -87,7 +87,7 @@ public class ApkBatchTools {
         ProgressManager pm = new ProgressManager(context, true).show();
         APKLogger logger = pm.getLogger();
         boolean deepOpt = settings.getBoolean("deep_optimize", false);
-        Set<String> filesToDelete = delFiles ? settings.getStringSet("filesToDelete", null) : null;
+        Set<String> filesToDelete = delFiles ? ApkOptimizer.resolveFilesToDelete(settings) : null;
         AppExecutors.io().execute(() -> {
             int failed = 0;
             StringBuilder failures = new StringBuilder();

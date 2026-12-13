@@ -180,6 +180,7 @@ import io.github.abdurazaaqmohammed.plugins.ipc.PluginEvents;
 import io.github.abdurazaaqmohammed.plugins.ipc.PluginThemeRequests;
 import io.github.abdurazaaqmohammed.plugins.ipc.PluginTrust;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
 import io.github.abdurazaaqmohammed.ui.main.FtpFilesArrayAdapter;
 import io.github.abdurazaaqmohammed.ui.main.HistoryAdapter;
 import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
@@ -887,7 +888,11 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             if (topAppBar != null) {
                 topAppBar.setOnMenuItemClickListener(item -> {
                     if (item.getItemId() == R.id.menu_github) {
-                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/codehasan/ScreenColorPicker")));
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/codehasan/ScreenColorPicker")));
+                        } catch (Exception e) {
+                            new ErrorUtil(this).showError(e);
+                        }
                         return true;
                     }
                     return false;
@@ -1213,21 +1218,6 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         });
 
         requestPermissionLauncher = registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> { });
-
-        // Frameworks are only needed by the APK tools, and the first copy is tens of
-        // megabytes of raw-resource I/O. It starts after the first frame is up, on a
-        // background-priority thread, so it never competes with the startup listing.
-        runWhenIdle(() -> AppExecutors.io().execute(() -> {
-            int prevPrio = Process.getThreadPriority(Process.myTid());
-            try {
-                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
-                io.github.abdurazaaqmohammed.feature.apk.FrameworkExtractor.extractAllMissing(this);
-            } finally {
-                Process.setThreadPriority(prevPrio);
-            }
-            // NOTE: setupPullToRefresh() must run on the main thread; it is
-            // called from onCreate below (moved: was a WrongThread call here).
-        }));
 
         handler = new Handler(Looper.getMainLooper());
         drawerLayout = findViewById(R.id.drawer_layout);
@@ -2299,7 +2289,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             loadSafFolderInPane(SafFs.wrap(folder), pane1, addToHistory);
             return;
         }
-        if (folder.isFile() && ArchiveUtil.isSupportedArchive(folder.getName())) {
+        if (ArchiveUtil.isSupportedArchive(folder.getName()) && !folder.isDirectory()) {
             loadZipFolderInPane(folder, "", pane1, addToHistory);
             return;
         }
@@ -2530,8 +2520,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
      *         (the user has already been notified in that case).
      */
     private File[] filterNotHidden(File[] raw) {
-        if (raw == null) return null;
-        return Arrays.stream(raw).filter(this::isNotHidden).toArray(File[]::new);
+        return sortFilter.filterNotHidden(raw);
     }
 
     private File[] listPlainFolder(File folder, boolean pane1, long generation) {
@@ -2543,9 +2532,9 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 || PathGuards.isRootOnlyPath(folderPath)
                 || restrictedAppData
                 || nonLocalPath;
-        PrivilegeManager.Backend activeBackend = PrivilegeManager.Files.active(this);
+        PrivilegeManager.Backend fileEngine = PrivilegeManager.Files.fileBackend(this);
         boolean rootAvailable = false;
-        if (activeBackend == PrivilegeManager.Backend.ROOT && (rootListingPath || !folder.canRead())) {
+        if (fileEngine == PrivilegeManager.Backend.ROOT && (rootListingPath || !folder.canRead())) {
             try {
                 rootAvailable = PrivilegeManager.Root.isRootAvailable(this);
             } catch (Exception ignored) {
@@ -2559,9 +2548,9 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             if (files != null) return files;
         }
 
-        // 2. Use Shizuku only when active backend is SHIZUKU.
+        // 2. Use Shizuku only when its file engine is selected.
         boolean shizukuTried = false;
-        boolean shizukuEligible = activeBackend == PrivilegeManager.Backend.SHIZUKU
+        boolean shizukuEligible = fileEngine == PrivilegeManager.Backend.SHIZUKU
                 && (restrictedAppData || nonLocalPath || !folder.canRead());
         if (shizukuEligible) {
             shizukuTried = true;
@@ -2576,9 +2565,9 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             files = folder.listFiles(this::isNotHidden);
         }
 
-        // 4. Fallback to Shizuku if app-uid listing returned empty/null on an unreadable path and active backend is SHIZUKU.
+        // 4. Fallback to Shizuku if app-uid listing returned empty/null on an unreadable path and its file engine is selected.
         boolean appListingIncomplete = files == null || (files.length == 0 && !canWriteNormally(folder));
-        if (activeBackend == PrivilegeManager.Backend.SHIZUKU && !shizukuTried && appListingIncomplete) {
+        if (fileEngine == PrivilegeManager.Backend.SHIZUKU && !shizukuTried && appListingIncomplete) {
             File[] viaShizuku = (folder instanceof io.github.abdurazaaqmohammed.privilege.internal.ShizukuFile)
                     ? folder.listFiles()
                     : PrivilegeManager.Shizuku.tryList(this, folder);
@@ -2594,7 +2583,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         }
 
         if (files == null || (files.length == 0 && !canWriteNormally(folder))) {
-            if (activeBackend == PrivilegeManager.Backend.SHIZUKU && restrictedAppData && !PrivilegeManager.Shizuku.ready()) {
+            if (fileEngine == PrivilegeManager.Backend.SHIZUKU && restrictedAppData && !PrivilegeManager.Shizuku.ready()) {
                 AppExecutors.runOnUiIfAlive(MainActivity.this, () -> {
                     try {
                         if (isNetworkPaneLoadCurrent(pane1, generation)) showShizukuGuideOnce(folder, pane1);
@@ -2621,7 +2610,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     }
                 }
                 final boolean shizukuOnlyRootPath = rootListingPath
-                        && PrivilegeManager.Files.active(this) == PrivilegeManager.Backend.SHIZUKU;
+                        && PrivilegeManager.Files.fileBackend(this) == PrivilegeManager.Backend.SHIZUKU;
                 AppExecutors.runOnUiIfAlive(MainActivity.this, () -> {
                     try {
                         if (isNetworkPaneLoadCurrent(pane1, generation)) {
@@ -3197,18 +3186,19 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         List<ZipEntryInfo> entries = read.entries;
         ZipEntryInfo parent = read.parent;
         if (pane1) {
-                currentPane1ZipEntries = entries;
-                pane1Folder = zipFile;
-                if (addToHistory) {
-                    pushNavigationHistory(true, new NavigationHistoryEntry(zipFile, true, path));
-                }
-            } else {
-                currentPane2ZipEntries = entries;
-                pane2Folder = zipFile;
-                if (addToHistory) {
-                    pushNavigationHistory(false, new NavigationHistoryEntry(zipFile, true, path));
-                }
+            currentPane1ZipEntries = entries;
+            pane1Folder = zipFile;
+        } else {
+            currentPane2ZipEntries = entries;
+            pane2Folder = zipFile;
+        }
+        if (addToHistory) {
+            ArchiveParent ap = zipFile == null ? null : archiveParentOf(zipFile.getAbsolutePath());
+            if (ap != null && ap.outerZip() != null) {
+                navigation.updateCurrentZipPath(pane1, ap.outerZip(), ap.parentDir());
             }
+            pushNavigationHistory(pane1, new NavigationHistoryEntry(zipFile, true, path));
+        }
         if (pane1 == (lastPaneSelected == 1)) setCurrentFolder(zipFile.getPath() + "!" + path, entries);
         RecyclerView pane = findViewById(pane1 ? R.id.listViewPane1 : R.id.listViewPane2);
         if (pane != null) {
@@ -3304,6 +3294,13 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         else paneLoadGen2++;
     }
 
+    private void cancelPaneIconLoader(boolean pane1) {
+        RecyclerView rv = findViewById(pane1 ? R.id.listViewPane1 : R.id.listViewPane2);
+        if (rv != null && rv.getAdapter() instanceof MainFilesArrayAdapter adapter) {
+            adapter.cancelIconLoader();
+        }
+    }
+
     /**
      * Cold-start / non-interactive plain-folder load: listing, filtering and
      * sorting run on {@link #listingExecutor}; only the adapter bind runs on
@@ -3325,7 +3322,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
      */
     public void loadFolderInPaneAsync(File folder, boolean pane1, boolean addToHistory, Runnable afterBind) {
         if (folder instanceof RemoteFile || folder instanceof FTPFileWrapper || SafFs.isSaf(folder)
-                || (folder.isFile() && ArchiveUtil.isSupportedArchive(folder.getName()))) {
+                || (ArchiveUtil.isSupportedArchive(folder.getName()) && !folder.isDirectory())) {
             loadFolderInPane(folder, pane1, addToHistory);
             if (afterBind != null) {
                 try {
@@ -3336,6 +3333,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             return;
         }
         invalidatePaneLoad(pane1);
+        cancelPaneIconLoader(pane1);
         final long gen = pane1 ? paneLoadGen1 : paneLoadGen2;
         final String folderPath = folder.getAbsolutePath();
         saveCurrentPaneScroll(pane1);
@@ -3356,11 +3354,12 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 });
                 return;
             }
-            if (files == null) return;
+            if (files == null || gen != (pane1 ? paneLoadGen1 : paneLoadGen2)) return;
             try {
                 sortFiles(files, folderPath);
             } catch (Exception ignored) {
             }
+            if (gen != (pane1 ? paneLoadGen1 : paneLoadGen2)) return;
             handler.post(() -> {
                 try {
                     if (isFinishing() || isDestroyed()) return;
@@ -3482,26 +3481,27 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
 
     /** Nudge to install/start/grant Shizuku when the user hits an Android/data folder without it. */
     private void showShizukuGuideOnce(File folder, boolean pane1) {
-        boolean installed = PrivilegeManager.shizuku().isInstalled(this);
+        ShellSession session = PrivilegeManager.shizukuExplicit();
+        boolean installed = session.isInstalled(this);
         String message;
         int positiveLabel;
         Runnable onPositive;
         if (!installed) {
             message = rss.getString(R.string.shizuku_needed);
             positiveLabel = R.string.shizuku_install;
-            onPositive = () -> PrivilegeManager.shizuku().openShizukuApp(this);
-        } else if (!PrivilegeManager.shizuku().isAvailable()) {
+            onPositive = () -> session.openShizukuApp(this);
+        } else if (!session.isAvailable()) {
             message = rss.getString(R.string.shizuku_not_running_hint);
             positiveLabel = R.string.shizuku_open;
-            onPositive = () -> PrivilegeManager.shizuku().openShizukuApp(this);
+            onPositive = () -> session.openShizukuApp(this);
         } else {
             message = rss.getString(R.string.shizuku_needed);
             positiveLabel = R.string.shizuku_grant;
-            onPositive = () -> PrivilegeManager.shizuku().requestPermission();
+            onPositive = () -> session.requestPermission();
         }
         // Once the binder arrives (user started Shizuku / granted), reload this folder automatically.
-        PrivilegeManager.shizuku().onBinderReceived(() -> AppExecutors.runOnUiIfAlive(MainActivity.this, () -> {
-            if (PrivilegeManager.shizuku().isGranted()) loadFolderInPane(folder, pane1, false);
+        session.onBinderReceived(() -> AppExecutors.runOnUiIfAlive(MainActivity.this, () -> {
+            if (session.isGranted()) loadFolderInPane(folder, pane1, false);
         }));
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Shizuku")
@@ -3714,6 +3714,9 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 DirSizeCache.invalidatePrefix(currentFolder);
             }
             PrivilegeManager.Root.invalidateListCache(this);
+            if (currentFolder != null) {
+                PrivilegeManager.Shizuku.invalidateListingTree(currentFolder.getAbsolutePath());
+            }
         } catch (Exception ignored) { }
         reloadOnePane(pane1, false);
         reloadOnePane(!pane1, false);
@@ -4077,6 +4080,13 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
     }
 
     public record ArchiveParent(File outerZip, String entryPath) {
+        public String parentDir() {
+            return ArchiveBrowseUtil.parentDirOf(entryPath);
+        }
+
+        public String entryName() {
+            return ArchiveBrowseUtil.entryNameOf(entryPath);
+        }
     }
 
     private final Map<String, ArchiveParent> archiveParents = new HashMap<>();
@@ -4110,17 +4120,36 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         return false;
     }
 
-    /**
-     * Steps out of an archive that is currently open at its root. A staged
-     * archive is a temp copy of an entry that lives somewhere else (a nested
-     * zip, an entry opened from another archive), so history is the only
-     * sensible destination; a plain archive goes to the folder holding it.
-     */
     public void leaveArchive(File zipFile, boolean pane1) {
+        leaveArchive(zipFile, pane1, null);
+    }
+
+    /**
+     * Steps out of an archive that is currently open at its root. Nested archives
+     * return directly to the parent archive's exact subfolder recorded in
+     * {@link ArchiveParent}; other staged archives fall back to pane history,
+     * and plain archives return to their containing directory.
+     */
+    public void leaveArchive(File zipFile, boolean pane1, @Nullable String blinkName) {
         if (zipFile == null) return;
+        ArchiveParent parent = archiveParentOf(zipFile.getAbsolutePath());
+        if (parent != null && parent.outerZip() != null && parent.outerZip().exists()) {
+            String parentDir = parent.parentDir();
+            String entryName = parent.entryName();
+            String highlight = (blinkName != null && !blinkName.isEmpty())
+                    ? (!entryName.isEmpty() ? entryName : blinkName)
+                    : null;
+            boolean synced = navigation.syncBackToArchive(pane1, zipFile, parent.outerZip(), parentDir);
+            loadZipFolderInPane(parent.outerZip(), parentDir, pane1, !synced,
+                    highlight != null ? () -> focusAndBlinkItem(pane1, highlight) : null);
+            return;
+        }
         if (isStagedArchive(zipFile) && navigateBack(pane1)) return;
         File outer = zipFile.getParentFile();
-        if (outer != null) loadFolderInPane(outer, pane1);
+        if (outer != null) {
+            loadFolderInPane(outer, pane1);
+            if (blinkName != null && !blinkName.isEmpty()) focusAndBlinkItem(pane1, blinkName);
+        }
     }
 
     public MainFilesArrayAdapter getCurrentFilesAdapter() {

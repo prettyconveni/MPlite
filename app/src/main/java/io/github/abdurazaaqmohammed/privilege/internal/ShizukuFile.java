@@ -120,11 +120,18 @@ public class ShizukuFile extends File {
         if (!ShizukuShell.isGranted()) return null;
         String path = folder.getAbsolutePath();
         return ShizukuListingCache.getOrFetchDirectory(path, true, () -> {
+            Context safeCtx = context != null ? context : ShizukuManager.appContextForNative();
+            boolean traversableOnly = !isAndroidDataPath(path)
+                    && !"/".equals(PathGuards.normalizePath(path))
+                    && !ShizukuTraversablePaths.candidateTargetsByDirectChild(path).isEmpty();
+            if (safeCtx != null) {
+                File[] viaNative = NativeRootManager.shizukuListDir(safeCtx, path);
+                if (viaNative != null) {
+                    return new ShizukuListingCache.FetchResult(viaNative, traversableOnly);
+                }
+            }
             File[] viaBinder = ShizukuManager.listBinderAsShizukuFiles(context, path);
             if (viaBinder != null) {
-                boolean traversableOnly = !isAndroidDataPath(path)
-                        && !"/".equals(PathGuards.normalizePath(path))
-                        && !ShizukuTraversablePaths.candidateTargetsByDirectChild(path).isEmpty();
                 return new ShizukuListingCache.FetchResult(viaBinder, traversableOnly);
             }
             // Guard against listing a file as a folder or running two separate shell spawns

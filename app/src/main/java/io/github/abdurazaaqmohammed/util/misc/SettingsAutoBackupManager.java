@@ -1,8 +1,11 @@
 package io.github.abdurazaaqmohammed.util.misc;
 
+import android.app.Activity;
+import android.app.Application;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.FileObserver;
 import android.os.Handler;
 import android.os.Looper;
@@ -33,10 +36,12 @@ public final class SettingsAutoBackupManager {
     private static final String KEY_SEEN_INIT = "auto_backup_init_seen";
     private static final String KEY_FIRST_RUN_HANDLED = "first_run_handled";
     private static final String KEY_PRESERVE_PREV_NEXT_WRITE = "preserve_prev_next_write";
-    private static final long DEBOUNCE_MS = 1500L;
+    private static final long DEBOUNCE_MS = 600L;
 
     private static volatile Context appContext;
     private static volatile boolean firstRunPending;
+    private static volatile boolean pendingWrite;
+    private static volatile boolean lifecycleRegistered;
     private static final AtomicInteger suppressDepth = new AtomicInteger(0);
     private static final Object LOCK = new Object();
     private static final Object WRITE_LOCK = new Object();
@@ -82,6 +87,21 @@ public final class SettingsAutoBackupManager {
 
         attachAllKnownListeners();
         startSharedPrefsObserver();
+        registerLifecycleFlush();
+    }
+
+    private static void registerLifecycleFlush() {
+        if (lifecycleRegistered || !(appContext instanceof Application app)) return;
+        lifecycleRegistered = true;
+        app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+            @Override public void onActivityCreated(Activity activity, Bundle savedInstanceState) {}
+            @Override public void onActivityStarted(Activity activity) {}
+            @Override public void onActivityResumed(Activity activity) {}
+            @Override public void onActivityPaused(Activity activity) { flushIfPending(); }
+            @Override public void onActivityStopped(Activity activity) { flushIfPending(); }
+            @Override public void onActivitySaveInstanceState(Activity activity, Bundle outState) {}
+            @Override public void onActivityDestroyed(Activity activity) {}
+        });
     }
 
     private static boolean hasExistingUserPrefs(Context context) {
@@ -205,8 +225,18 @@ public final class SettingsAutoBackupManager {
     public static void scheduleAutoBackup() {
         Context ctx = appContext;
         if (ctx == null || isSuppressed() || firstRunPending || !isAutoBackupEnabled(ctx)) return;
+        pendingWrite = true;
         mainHandler.removeCallbacks(debouncedWrite);
         mainHandler.postDelayed(debouncedWrite, DEBOUNCE_MS);
+    }
+
+    public static void flushIfPending() {
+        Context ctx = appContext;
+        if (!pendingWrite || ctx == null || isSuppressed() || firstRunPending || !isAutoBackupEnabled(ctx)) {
+            return;
+        }
+        mainHandler.removeCallbacks(debouncedWrite);
+        AppExecutors.io().execute(() -> performWriteInternal(false));
     }
 
     public static void backupNowAsync(boolean forceWrite) {
@@ -225,6 +255,7 @@ public final class SettingsAutoBackupManager {
             Context ctx = appContext;
             if (ctx == null || isSuppressed() || firstRunPending || !isAutoBackupEnabled(ctx)) return;
             if (FileUtils.doesNotHaveStoragePerm(ctx)) return;
+            pendingWrite = false;
 
             try {
                 File target = getAutoBackupFile(ctx);
@@ -247,6 +278,7 @@ public final class SettingsAutoBackupManager {
                 lastWrittenTargetPath = target.getAbsolutePath();
                 lastWrittenPayload = payload;
             } catch (Exception e) {
+                pendingWrite = true;
                 Log.w(TAG, "Auto settings backup failed", e);
             }
         }

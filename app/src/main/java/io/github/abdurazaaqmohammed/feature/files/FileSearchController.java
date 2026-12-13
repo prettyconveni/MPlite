@@ -41,11 +41,13 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.widget.NestedScrollView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.checkbox.MaterialCheckBox;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import com.google.android.material.textfield.TextInputLayout;
@@ -56,6 +58,7 @@ import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
 import io.github.abdurazaaqmohammed.domain.files.ContentHit;
 import io.github.abdurazaaqmohammed.domain.files.FileSearch;
+import io.github.abdurazaaqmohammed.domain.files.SizeFilter;
 import io.github.abdurazaaqmohammed.domain.files.XmlSearchOptions;
 import io.github.abdurazaaqmohammed.domain.files.XmlSearchOptions.XmlSearchType;
 import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
@@ -76,9 +79,11 @@ import java.io.InputStream;
 import io.github.abdurazaaqmohammed.util.archive.ZipCompat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
@@ -494,6 +499,11 @@ public class FileSearchController {
 
         List<File> allResults = new ArrayList<>(results);
         List<File> filteredResults = new ArrayList<>(results);
+        // Secondary search state. refinedBase stays empty until a refinement is
+        // applied, so the plain name/path filter keeps working against the full
+        // result set until the user explicitly scopes a search.
+        List<File> refinedBase = new ArrayList<>();
+        Map<File, String> contentSnippets = new HashMap<>();
 
         MaterialAlertDialogBuilder builder = activity.dialogUtil.getDialogBuilder();
         Context dialogContext = builder.getContext();
@@ -511,12 +521,18 @@ public class FileSearchController {
         titleText.setText("search results (" + filteredResults.size() + ")");
         titleText.setTextSize(18);
         titleText.setTypeface(null, Typeface.BOLD);
+        AppFont.applyTo(titleText);
         titleText.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
         header.addView(titleText);
 
         MaterialButton filterBtn = UiButtons.createIcon(
                 dialogContext, R.drawable.baseline_search_24, dialogContext.getString(R.string.filter));
         header.addView(filterBtn);
+
+        MaterialButton refineBtn = UiButtons.createIcon(
+                dialogContext, R.drawable.baseline_manage_search_24,
+                dialogContext.getString(R.string.search_within_results));
+        header.addView(refineBtn);
         root.addView(header);
 
         TextInputLayout filterField = MpFields.outlinedText(
@@ -578,7 +594,9 @@ public class FileSearchController {
         expandBtn.setOnClickListener(v -> {
             shouldRestoreSearchDialogOnResume = false;
             dialog.dismiss();
-            openSearchResultsInPane(startDir, results, isPane1);
+            // Opening the visible (possibly refined) set in the pane keeps the
+            // pane consistent with what the results dialog is showing.
+            openSearchResultsInPane(startDir, new ArrayList<>(filteredResults), isPane1);
         });
 
         clearBtn.setOnClickListener(v -> {
@@ -621,13 +639,16 @@ public class FileSearchController {
                 TextView title = new TextView(dialogContext);
                 title.setTextSize(14);
                 title.setTypeface(null, Typeface.BOLD);
+                AppFont.applyTo(title);
                 title.setSingleLine(true);
                 title.setEllipsize(TextUtils.TruncateAt.END);
                 textCol.addView(title);
 
                 TextView sub = new TextView(dialogContext);
                 sub.setTextSize(12);
-                sub.setTextColor(Color.GRAY);
+                sub.setTextColor(MaterialColors.getColor(sub,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant));
+                AppFont.applyTo(sub);
                 sub.setSingleLine(true);
                 sub.setEllipsize(TextUtils.TruncateAt.START);
                 textCol.addView(sub);
@@ -646,7 +667,8 @@ public class FileSearchController {
                 TextView sub = (TextView) textCol.getChildAt(1);
 
                 title.setText(f.getName());
-                sub.setText(f.getParent() != null ? f.getParent() : "");
+                String snippet = contentSnippets.get(f);
+                sub.setText(snippet != null ? snippet : (f.getParent() != null ? f.getParent() : ""));
                 icon.setColorFilter(null);
                 icon.setImageDrawable(
                         FileIconSpec.forPath(f.getPath(), f.isDirectory(), activity.theme).drawable(activity));
@@ -683,7 +705,10 @@ public class FileSearchController {
                 @Override public void afterTextChanged(Editable s) {
                     String q = s != null ? s.toString().trim().toLowerCase(Locale.ROOT) : "";
                     filteredResults.clear();
-                    for (File f : allResults) {
+                    // After a refinement the filter box narrows the refined set;
+                    // before it, it keeps narrowing the full result list.
+                    List<File> base = refinedBase.isEmpty() ? allResults : refinedBase;
+                    for (File f : base) {
                         if (q.isEmpty() || f.getName().toLowerCase(Locale.ROOT).contains(q)
                                 || (f.getParent() != null && f.getParent().toLowerCase(Locale.ROOT).contains(q))) {
                             filteredResults.add(f);
@@ -695,6 +720,10 @@ public class FileSearchController {
             });
         }
 
+        refineBtn.setOnClickListener(v -> showRefineResultsDialog(
+                allResults, filteredResults, refinedBase, contentSnippets,
+                titleText, adapter));
+
         if (searchResultsScrollState != null) {
             list.post(() -> {
                 if (list.getLayoutManager() != null && searchResultsScrollState != null) {
@@ -705,6 +734,266 @@ public class FileSearchController {
 
         activity.dialogUtil.styleAlertDialog(dialog);
         dialog.show();
+    }
+
+    /**
+     * Secondary search scoped to the current result list: file content, name or
+     * path with the usual regex/wildcard rules, or a size expression. The
+     * refined set replaces the visible rows and becomes the base for further
+     * refinements until Reset restores the full list.
+     */
+    private void showRefineResultsDialog(List<File> allResults,
+            List<File> filteredResults, List<File> refinedBase,
+            Map<File, String> contentSnippets, TextView titleText,
+            RecyclerView.Adapter<?> adapter) {
+        List<File> scope = new ArrayList<>(filteredResults);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        Context dialogContext = builder.getContext();
+        int pad = Extensions.dp2px(dialogContext, 16);
+
+        LinearLayout root = new LinearLayout(dialogContext);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(pad, Extensions.dp2px(dialogContext, 4), pad, 0);
+
+        final String[] modeLabels = {
+                dialogContext.getString(R.string.refine_mode_content),
+                dialogContext.getString(R.string.refine_mode_name),
+                dialogContext.getString(R.string.refine_mode_size)
+        };
+
+        TextInputLayout queryBox = MpFields.outlinedText(dialogContext,
+                dialogContext.getString(R.string.refine_query_content), null, false);
+        EditText queryInput = queryBox.getEditText();
+        queryInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        LinearLayout.LayoutParams queryLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        queryLp.topMargin = Extensions.dp2px(dialogContext, 8);
+
+        TextView sizeHelp = smallLabel(dialogContext);
+        sizeHelp.setText(R.string.refine_size_help);
+        sizeHelp.setPadding(0, Extensions.dp2px(dialogContext, 4), 0, 0);
+        sizeHelp.setVisibility(View.GONE);
+
+        MaterialCheckBox regexCheck = MpFields.checkBox(dialogContext,
+                dialogContext.getString(R.string.regex), false, null);
+
+        MaterialCheckBox caseCheck = MpFields.checkBox(dialogContext,
+                dialogContext.getString(R.string.match_case), false, null);
+
+        final int[] mode = {0};
+        TextInputLayout modeLayout = MpFields.exposedSelect(dialogContext,
+                dialogContext.getString(R.string.search_type), modeLabels, 0, position -> {
+            mode[0] = position;
+            boolean size = position == 2;
+            queryBox.setHint(dialogContext.getString(size ? R.string.refine_query_size
+                    : position == 0 ? R.string.refine_query_content : R.string.refine_query_name));
+            sizeHelp.setVisibility(size ? View.VISIBLE : View.GONE);
+            regexCheck.setVisibility(size ? View.GONE : View.VISIBLE);
+            caseCheck.setVisibility(size ? View.GONE : View.VISIBLE);
+        });
+        root.addView(modeLayout, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(queryBox, queryLp);
+        root.addView(sizeHelp);
+        root.addView(regexCheck);
+        root.addView(caseCheck);
+
+        // Bound measurement because AppCompat replaces custom-view LayoutParams.
+        NestedScrollView scroll = new NestedScrollView(dialogContext) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int cap55 = Math.round(getResources().getDisplayMetrics().heightPixels * 0.55f);
+                int maxHeight = cap55;
+                if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+                    int available = MeasureSpec.getSize(heightMeasureSpec);
+                    View buttons = getRootView().findViewById(androidx.appcompat.R.id.buttonPanel);
+                    if (buttons != null && buttons.getVisibility() != View.GONE) {
+                        // AlertDialogLayout initially reserves only the footer minimum.
+                        available -= Math.max(0, buttons.getMeasuredHeight() - minimumHeight(buttons));
+                    }
+                    maxHeight = Math.min(maxHeight, Math.max(0, available));
+                }
+                int minViewport = Math.min(Extensions.dp2px(getContext(), 48),
+                        Math.max(1, cap55));
+                maxHeight = Math.max(maxHeight, minViewport);
+                super.onMeasure(widthMeasureSpec,
+                        MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST));
+            }
+        };
+        scroll.setFillViewport(false);
+        scroll.addView(root, new NestedScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        int backgroundInset = Extensions.dp2px(dialogContext, 24);
+        builder.setBackgroundInsetTop(backgroundInset)
+                .setBackgroundInsetBottom(backgroundInset);
+        AlertDialog dialog = builder
+                .setTitle(dialogContext.getString(R.string.refine_scope_count, scope.size()))
+                .setView(scroll)
+                .setPositiveButton(R.string.refine_search, null)
+                .setNeutralButton(R.string.refine_reset, null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        DialogUtil.keepButtonsHorizontal(dialog);
+        dialog.show();
+        applyChrome(dialog);
+
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            refinedBase.clear();
+            contentSnippets.clear();
+            filteredResults.clear();
+            filteredResults.addAll(allResults);
+            titleText.setText("search results (" + filteredResults.size() + ")");
+            adapter.notifyDataSetChanged();
+            dialog.dismiss();
+        });
+
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            queryBox.setError(null);
+            String q = queryInput.getText() != null ? queryInput.getText().toString().trim() : "";
+            boolean matchCase = caseCheck.isChecked();
+            boolean regex = regexCheck.isChecked();
+
+            if (mode[0] == 2) {
+                SizeFilter.Range range;
+                try {
+                    range = SizeFilter.parse(q);
+                } catch (IllegalArgumentException e) {
+                    queryBox.setError(dialogContext.getString(R.string.refine_invalid_size));
+                    return;
+                }
+                List<File> matched = new ArrayList<>();
+                for (File f : scope) {
+                    if (f == null || !f.isFile()) continue;
+                    long len = f.length();
+                    if (!range.matches(len)) continue;
+                    matched.add(f);
+                }
+                if (matched.isEmpty()) {
+                    Extensions.showMessage(activity, R.string.refine_no_matches);
+                    return;
+                }
+                applyRefinement(matched, null, filteredResults, refinedBase,
+                        contentSnippets, titleText, adapter);
+                dialog.dismiss();
+                return;
+            }
+
+            if (q.isEmpty()) {
+                queryBox.setError(dialogContext.getString(R.string.refine_empty_query));
+                return;
+            }
+            if (regex) {
+                try {
+                    Pattern.compile(q, matchCase ? 0 : Pattern.CASE_INSENSITIVE);
+                } catch (Exception e) {
+                    queryBox.setError(dialogContext.getString(R.string.invalid_regex));
+                    return;
+                }
+            }
+
+            if (mode[0] == 1) {
+                List<File> matched = new ArrayList<>();
+                for (File f : scope) {
+                    if (FileSearch.nameOrPathMatches(f, q, matchCase, regex)) matched.add(f);
+                }
+                if (matched.isEmpty()) {
+                    Extensions.showMessage(activity, R.string.refine_no_matches);
+                    return;
+                }
+                applyRefinement(matched, null, filteredResults, refinedBase,
+                        contentSnippets, titleText, adapter);
+                dialog.dismiss();
+                return;
+            }
+
+            ProgressManager pm = new ProgressManager(activity, true)
+                    .setOperation(R.string.searching)
+                    .setControllable(true)
+                    .setConfirmCancel(false)
+                    .show();
+            pm.setText(dialogContext.getString(R.string.refine_searching_content, scope.size()));
+            TransferControl control = pm.control();
+            final String needle = q;
+            final boolean fCase = matchCase;
+            final boolean fRegex = regex;
+            AppExecutors.io().execute(() -> {
+                Map<File, String> matched;
+                try {
+                    matched = FileSearch.refineByContent(scope, needle, fCase, fRegex,
+                            new FileSearch.Progress() {
+                                @Override
+                                public void onProgress(int scanned) {
+                                    pm.setItems(scanned, scope.size());
+                                }
+
+                                @Override
+                                public boolean isCancelled() {
+                                    return control.isCancelled();
+                                }
+
+                                @Override
+                                public void checkpoint() {
+                                    control.checkpoint();
+                                }
+                            });
+                } finally {
+                    pm.onFinished();
+                    pm.dismiss();
+                }
+                activity.handler.post(() -> {
+                    if (control.isCancelled()) return;
+                    if (matched.isEmpty()) {
+                        Extensions.showMessage(activity, R.string.refine_no_matches);
+                        return;
+                    }
+                    applyRefinement(new ArrayList<>(matched.keySet()), matched,
+                            filteredResults, refinedBase, contentSnippets, titleText, adapter);
+                    dialog.dismiss();
+                });
+            });
+        });
+    }
+
+    // Match AlertDialogLayout's minimum-height lookup through a one-child panel.
+    private static int minimumHeight(View view) {
+        if (view.getMinimumHeight() > 0) return view.getMinimumHeight();
+        if (view instanceof ViewGroup group && group.getChildCount() == 1) {
+            return minimumHeight(group.getChildAt(0));
+        }
+        return 0;
+    }
+
+    private static TextView smallLabel(Context context) {
+        TextView label = new TextView(context);
+        label.setTextAppearance(
+                com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
+        label.setTextColor(MaterialColors.getColor(label,
+                com.google.android.material.R.attr.colorOnSurfaceVariant));
+        AppFont.applyTo(label);
+        return label;
+    }
+
+    private static void applyChrome(AlertDialog dialog) {
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
+    private void applyRefinement(List<File> matched, Map<File, String> newSnippets,
+            List<File> filteredResults, List<File> refinedBase,
+            Map<File, String> contentSnippets, TextView titleText,
+            RecyclerView.Adapter<?> adapter) {
+        contentSnippets.keySet().retainAll(matched);
+        if (newSnippets != null) contentSnippets.putAll(newSnippets);
+        refinedBase.clear();
+        refinedBase.addAll(matched);
+        filteredResults.clear();
+        filteredResults.addAll(matched);
+        titleText.setText("search results (" + filteredResults.size() + ")");
+        adapter.notifyDataSetChanged();
     }
 
     public void openSearchResultsInPane(File startDir, List<File> results, boolean isPane1) {

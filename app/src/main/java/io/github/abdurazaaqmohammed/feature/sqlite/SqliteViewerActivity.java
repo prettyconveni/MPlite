@@ -101,6 +101,9 @@ public class SqliteViewerActivity extends BaseActivity {
     private static final String STATE_FILTER = "sqlite:filter";
     private static final String STATE_SORT_COLUMN = "sqlite:sort_column";
     private static final String STATE_SORT_ASC = "sqlite:sort_asc";
+    private static final String STATE_TAB = "sqlite:tab";
+    private static final String STATE_HSCROLL = "sqlite:hscroll";
+    private static final String STATE_VSCROLL = "sqlite:vscroll";
     private static final String STATE_FINGERPRINT = "sqlite:fingerprint";
     private static final String WORK_DIR = "sqlite_editor";
     private static final long STALE_COPY_MS = 2L * 24L * 60L * 60L * 1000L;
@@ -139,6 +142,10 @@ public class SqliteViewerActivity extends BaseActivity {
     private long loadToken;
 
     private String restoreTableName;
+    private int restoreTab = -1;
+    private boolean pendingScrollRestore;
+    private int pendingScrollX;
+    private int pendingScrollY;
     private int restorePage;
     private String restoreFilter = "";
     private String restoreSortColumn;
@@ -221,6 +228,10 @@ public class SqliteViewerActivity extends BaseActivity {
         restoreFilter = state.getString(STATE_FILTER, "");
         restoreSortColumn = state.getString(STATE_SORT_COLUMN);
         restoreSortAsc = state.getBoolean(STATE_SORT_ASC, true);
+        restoreTab = state.getInt(STATE_TAB, 0);
+        pendingScrollX = state.getInt(STATE_HSCROLL, 0);
+        pendingScrollY = state.getInt(STATE_VSCROLL, 0);
+        pendingScrollRestore = pendingScrollX != 0 || pendingScrollY != 0;
         originalFingerprint = state.getString(STATE_FINGERPRINT);
     }
 
@@ -234,6 +245,9 @@ public class SqliteViewerActivity extends BaseActivity {
         outState.putString(STATE_FILTER, filter);
         if (sortColumn != null) outState.putString(STATE_SORT_COLUMN, sortColumn);
         outState.putBoolean(STATE_SORT_ASC, sortAsc);
+        outState.putInt(STATE_TAB, activeTab);
+        outState.putInt(STATE_HSCROLL, dataScroll == null ? 0 : dataScroll.getScrollX());
+        outState.putInt(STATE_VSCROLL, dataVertical == null ? 0 : dataVertical.getScrollY());
         if (originalFingerprint != null) {
             outState.putString(STATE_FINGERPRINT, originalFingerprint);
         }
@@ -252,6 +266,9 @@ public class SqliteViewerActivity extends BaseActivity {
         toolbar = new MaterialToolbar(this);
         toolbar.setTitle(safeName());
         toolbar.setSubtitle(parentPath());
+        for (int i = 0; i < toolbar.getChildCount(); i++) {
+            if (toolbar.getChildAt(i) instanceof TextView text) AppFont.applyTo(text);
+        }
         toolbar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material);
         toolbar.setNavigationOnClickListener(v -> attemptFinish());
         root.addView(toolbar, matchWrap());
@@ -262,6 +279,7 @@ public class SqliteViewerActivity extends BaseActivity {
         tabLayout.addTab(tabLayout.newTab().setText(R.string.sqlite_tab_data));
         tabLayout.addTab(tabLayout.newTab().setText(R.string.sqlite_tab_structure));
         tabLayout.addTab(tabLayout.newTab().setText(R.string.sqlite_tab_info));
+        applyFontToTabTexts(tabLayout);
         tabLayout.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override
             public void onTabSelected(TabLayout.Tab tab) {
@@ -312,7 +330,7 @@ public class SqliteViewerActivity extends BaseActivity {
 
         tableButton = UiButtons.create(this, getString(R.string.sqlite_choose_table),
                 R.drawable.ic_database_24px, UiButtons.Variant.TONAL);
-        UiButtons.configureCompactPill(tableButton);
+        AppFont.applyTo(tableButton);
         tableButton.setMinHeight(dp(48));
         tableButton.setMinimumHeight(dp(48));
         tableButton.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -494,7 +512,7 @@ public class SqliteViewerActivity extends BaseActivity {
 
         saveButton = UiButtons.create(this, getString(R.string.save),
                 R.drawable.save_24px, UiButtons.Variant.PRIMARY);
-        UiButtons.configureCompactPill(saveButton);
+        AppFont.applyTo(saveButton);
         saveButton.setMinHeight(dp(48));
         saveButton.setMinimumHeight(dp(48));
         if (narrow) {
@@ -511,6 +529,29 @@ public class SqliteViewerActivity extends BaseActivity {
 
         updateSaveState();
         return root;
+    }
+
+    private static void applyFontToTabTexts(ViewGroup parent) {
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View child = parent.getChildAt(i);
+            if (child instanceof TextView text) AppFont.applyTo(text);
+            if (child instanceof ViewGroup group) applyFontToTabTexts(group);
+        }
+    }
+
+    private AlertDialog showDialog(MaterialAlertDialogBuilder builder) {
+        AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        applyDialogChrome(dialog);
+        return dialog;
+    }
+
+    private void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
     }
 
     /** Data / Structure / Info switch; only one page is attached at a time. */
@@ -600,6 +641,7 @@ public class SqliteViewerActivity extends BaseActivity {
         definitionHead.addView(label, new LinearLayout.LayoutParams(0, wrap(), 1f));
         MaterialButton copy = UiButtons.create(this, getString(R.string.sqlite_copy_sql),
                 R.drawable.baseline_content_copy_24, UiButtons.Variant.TONAL);
+        AppFont.applyTo(copy);
         UiButtons.configureCompactPill(copy);
         copy.setMinHeight(dp(48));
         copy.setMinimumHeight(dp(48));
@@ -820,7 +862,7 @@ public class SqliteViewerActivity extends BaseActivity {
                     } else if (passphrase != null) {
                         showOpenFailure(message);
                     } else {
-                        DialogUtil.showHorizontal(BaseDialog.builder(this)
+                        showDialog(BaseDialog.builder(this)
                                 .setTitle(R.string.sqlite_viewer)
                                 .setMessage(message)
                                 .setPositiveButton(android.R.string.ok, (d, w) -> finish()));
@@ -849,7 +891,7 @@ public class SqliteViewerActivity extends BaseActivity {
                 .setNegativeButton(android.R.string.cancel, (d, w) -> finish());
         if (error != null) builder.setMessage(error);
         else if (hintedEncrypted) builder.setMessage(R.string.sqlite_passphrase_message);
-        AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        AlertDialog dialog = showDialog(builder);
         // Keep-open on an empty passphrase so the draft entry is not lost (§8.157).
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String entered = input.getText().toString();
@@ -865,7 +907,7 @@ public class SqliteViewerActivity extends BaseActivity {
     }
 
     private void showOpenFailure(String message) {
-        DialogUtil.showHorizontal(BaseDialog.builder(this)
+        showDialog(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_viewer)
                 .setMessage(message)
                 .setPositiveButton(R.string.sqlite_retry_password, (d, w) -> {
@@ -885,7 +927,7 @@ public class SqliteViewerActivity extends BaseActivity {
         } else {
             builder.setPositiveButton(android.R.string.ok, (d, w) -> finish());
         }
-        DialogUtil.showHorizontal(builder);
+        showDialog(builder);
     }
 
     private static Throwable causeOf(Throwable throwable) {
@@ -951,6 +993,7 @@ public class SqliteViewerActivity extends BaseActivity {
                     .create();
             dependencyDialog.show();
             DialogUtil.keepButtonsHorizontal(dependencyDialog);
+            applyDialogChrome(dependencyDialog);
         }
         if (dependencyLabel != null && status != null) dependencyLabel.setText(status);
         if (dependencyBar != null) {
@@ -1113,6 +1156,10 @@ public class SqliteViewerActivity extends BaseActivity {
         updateTableButton();
         updateSaveState();
         loadPage();
+        if (restored && restoreTab > 0 && tabLayout != null && restoreTab < tabLayout.getTabCount()) {
+            TabLayout.Tab tab = tabLayout.getTabAt(restoreTab);
+            if (tab != null) tab.select();
+        }
     }
 
     private void loadPage() {
@@ -1170,6 +1217,7 @@ public class SqliteViewerActivity extends BaseActivity {
 
         renderHeader(loaded.columnNames);
         if (loaded.rows.isEmpty()) {
+            pendingScrollRestore = false;
             dataTable.removeAllViews();
             dataScroll.setVisibility(View.GONE);
             emptyView.setText(filter.isEmpty() ? R.string.sqlite_empty_table : R.string.sqlite_no_matches);
@@ -1181,6 +1229,28 @@ public class SqliteViewerActivity extends BaseActivity {
         dataScroll.setVisibility(View.VISIBLE);
         renderRows(loaded);
         updateSaveState();
+        if (pendingScrollRestore) {
+            pendingScrollRestore = false;
+            // renderHeader reset both scroll axes above; reapply the restored
+            // position deferred until the rebuilt table has been measured.
+            int restoreX = pendingScrollX;
+            int restoreY = pendingScrollY;
+            Runnable restoreScroll = new Runnable() {
+                int attempts;
+                @Override public void run() {
+                    boolean measured = dataVertical.getWidth() > 0
+                            && dataScroll.getChildCount() > 0
+                            && dataScroll.getChildAt(0).getWidth() > dataScroll.getWidth();
+                    if (!measured && ++attempts < 60) {
+                        dataVertical.post(this);
+                        return;
+                    }
+                    dataScroll.scrollTo(restoreX, 0);
+                    dataVertical.scrollTo(0, restoreY);
+                }
+            };
+            dataVertical.post(restoreScroll);
+        }
     }
 
     private int[] columnWidths(List<String> names, List<Cell[]> rows) {
@@ -1411,7 +1481,7 @@ public class SqliteViewerActivity extends BaseActivity {
                     R.plurals.sqlite_structure_summary, info.columns.size(), info.columns.size());
             if (table != null && info.name.equals(table.name)) checked = i;
         }
-        DialogUtil.showHorizontal(BaseDialog.builder(this)
+        showDialog(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_choose_table)
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     dialog.dismiss();
@@ -1502,6 +1572,7 @@ public class SqliteViewerActivity extends BaseActivity {
                 }));
         dialog.show();
         DialogUtil.keepButtonsHorizontal(dialog);
+        applyDialogChrome(dialog);
     }
 
     private void applyCell(RowKeyRef reference, SqliteEditor.Column column, @Nullable Object value) {
@@ -1565,7 +1636,7 @@ public class SqliteViewerActivity extends BaseActivity {
         MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
         Context dialogContext = builder.getContext();
         if (length > MAX_BLOB_EDIT) {
-            DialogUtil.showHorizontal(builder
+            showDialog(builder
                     .setTitle(getString(R.string.sqlite_edit_cell, column.name))
                     .setMessage(getString(R.string.sqlite_blob_too_large,
                             SqliteSqlUtils.formatBytes(length),
@@ -1612,6 +1683,7 @@ public class SqliteViewerActivity extends BaseActivity {
                 }));
         dialog.show();
         DialogUtil.keepButtonsHorizontal(dialog);
+        applyDialogChrome(dialog);
     }
 
     // ------------------------------------------------------------------ tools
@@ -1624,7 +1696,7 @@ public class SqliteViewerActivity extends BaseActivity {
                 getString(R.string.sqlite_export_sql),
                 getString(R.string.sqlite_import_csv),
                 getString(R.string.sqlite_restore_backup)};
-        DialogUtil.showHorizontal(BaseDialog.builder(this)
+        showDialog(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_tools)
                 .setItems(actions, (d, which) -> {
                     if (which == 0) runIntegrityCheck();
@@ -1647,7 +1719,7 @@ public class SqliteViewerActivity extends BaseActivity {
                 AppExecutors.runOnUiIfAlive(this, () -> {
                     setBusy(false);
                     boolean ok = problems.isEmpty();
-                    DialogUtil.showHorizontal(BaseDialog.builder(this)
+                    showDialog(BaseDialog.builder(this)
                             .setTitle(R.string.sqlite_integrity_check)
                             .setMessage(ok
                                     ? getString(R.string.sqlite_integrity_ok)
@@ -1690,7 +1762,7 @@ public class SqliteViewerActivity extends BaseActivity {
         for (int i = 0; i < sizes.length; i++) {
             labels[i] = getString(R.string.sqlite_page_size_format, sizes[i]);
         }
-        DialogUtil.showHorizontal(BaseDialog.builder(this)
+        showDialog(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_page_size_title)
                 .setItems(labels, (d, which) -> {
                     if (sizes[which] == pageSize) return;
@@ -1704,7 +1776,7 @@ public class SqliteViewerActivity extends BaseActivity {
         String[] options = {getString(R.string.sqlite_delimiter_comma),
                 getString(R.string.sqlite_delimiter_semicolon),
                 getString(R.string.sqlite_delimiter_tab)};
-        DialogUtil.showHorizontal(BaseDialog.builder(this)
+        showDialog(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_delimiter_title)
                 .setItems(options, (d, which) -> {
                     delimiter = which == 0 ? ',' : which == 1 ? ';' : '\t';
@@ -1821,13 +1893,13 @@ public class SqliteViewerActivity extends BaseActivity {
                     + format.format(new java.util.Date(backup.lastModified()))
                     + "  ·  " + SqliteSqlUtils.formatBytes(backup.length());
         }
-        DialogUtil.showHorizontal(BaseDialog.builder(this)
+        showDialog(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_restore_title)
                 .setItems(labels, (d, which) -> confirmRestore(backups.get(which))));
     }
 
     private void confirmRestore(File backup) {
-        DialogUtil.showHorizontal(BaseDialog.builder(this)
+        showDialog(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_restore_title)
                 .setMessage(getString(R.string.sqlite_restore_message, backup.getName()))
                 .setPositiveButton(R.string.sqlite_restore_backup, (d, w) -> {
@@ -1983,7 +2055,7 @@ public class SqliteViewerActivity extends BaseActivity {
         String title = reference.key == null || !reference.key.usesRowId()
                 ? getString(R.string.sqlite_row_title_generic)
                 : getString(R.string.sqlite_row_title, String.valueOf(reference.key.rowId));
-        DialogUtil.showHorizontal(BaseDialog.builder(this)
+        showDialog(BaseDialog.builder(this)
                 .setTitle(title)
                 .setItems(options.toArray(new String[0]), (dialog, which) -> {
                     String choice = options.get(which);
@@ -2031,7 +2103,7 @@ public class SqliteViewerActivity extends BaseActivity {
 
     private void confirmDeleteRow(RowKeyRef reference) {
         if (reference.key == null) return;
-        DialogUtil.showHorizontal(BaseDialog.builder(this)
+        showDialog(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_delete_row)
                 .setMessage(R.string.sqlite_delete_row_confirm)
                 .setPositiveButton(R.string.delete, (d, w) -> deleteRow(reference))
@@ -2159,6 +2231,7 @@ public class SqliteViewerActivity extends BaseActivity {
                 }));
         dialog.show();
         DialogUtil.keepButtonsHorizontal(dialog);
+        applyDialogChrome(dialog);
     }
 
     private void insertRow(Map<String, Object> values) {
@@ -2385,6 +2458,7 @@ public class SqliteViewerActivity extends BaseActivity {
                 .create();
         saving.show();
         DialogUtil.keepButtonsHorizontal(saving);
+        applyDialogChrome(saving);
 
         final boolean backup = UiPrefs.genBackup(this);
         dbExecutor.execute(() -> {
@@ -2442,7 +2516,7 @@ public class SqliteViewerActivity extends BaseActivity {
                     }
                 } else {
                     updateSaveState();
-                    DialogUtil.showHorizontal(BaseDialog.builder(this)
+                    showDialog(BaseDialog.builder(this)
                             .setTitle(R.string.sqlite_save_failed)
                             .setMessage(error == null ? "" : error)
                             .setPositiveButton(android.R.string.ok, null));
@@ -2457,7 +2531,7 @@ public class SqliteViewerActivity extends BaseActivity {
             finish();
             return;
         }
-        DialogUtil.showHorizontal(BaseDialog.builder(this)
+        showDialog(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_leave_title)
                 .setMessage(R.string.sqlite_leave_message)
                 .setPositiveButton(R.string.save, (d, w) -> saveDatabase(true))

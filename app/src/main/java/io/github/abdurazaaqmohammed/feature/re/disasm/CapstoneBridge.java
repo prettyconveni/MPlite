@@ -1,99 +1,134 @@
 package io.github.abdurazaaqmohammed.feature.re.disasm;
 
+import android.content.Context;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import io.github.abdurazaaqmohammed.feature.re.NativeReLibraries;
+
 /**
- * Thin Java facade over the Capstone JNI bridge. The native library ships per
- * ABI with the app; when it cannot be loaded (unit tests, unusual device) all
- * calls report unavailable and the pure-Java decoders take over.
+ * Thin Java facade over the Capstone JNI bridge. The native library is no
+ * longer packaged in the APK: it is downloaded on first use in the native RE
+ * hub and loaded by {@link NativeReLibraries} (see the
+ * {@code libmp_capstone_jni.so} exclusion in {@code app/build.gradle}).
+ * Until {@link #ensureLoaded(Context)} has run, every entry point here simply
+ * reports unavailable and the pure-Java decoders take over, exactly as when
+ * the bundled library could not be loaded (unit tests, unusual device).
  *
  * <p>Static analysis only: bytes are decoded, never executed.
  */
 public final class CapstoneBridge {
 
-    private static final boolean AVAILABLE;
-    private static final String VERSION;
-    private static final int ARCH_ARM;
-    private static final int ARCH_AARCH64;
-    private static final int ARCH_X86;
-    private static final int MODE_ARM;
-    private static final int MODE_THUMB;
-    private static final int MODE_32;
-    private static final int MODE_64;
-
-    static {
-        boolean ok = false;
-        String version = null;
-        int archArm = 0;
-        int archAarch64 = 1;
-        int archX86 = 3;
-        int modeArm = 0;
-        int modeThumb = 16;
-        int mode32 = 4;
-        int mode64 = 8;
-        try {
-            System.loadLibrary("mp_capstone_jni");
-            version = nativeVersion();
-            archArm = nativeArchArm();
-            archAarch64 = nativeArchAarch64();
-            archX86 = nativeArchX86();
-            modeArm = nativeModeArm();
-            modeThumb = nativeModeThumb();
-            mode32 = nativeMode32();
-            mode64 = nativeMode64();
-            ok = true;
-        } catch (Throwable ignored) {
-            // Native bridge absent: Java decoders remain the supported path.
-        }
-        AVAILABLE = ok;
-        VERSION = version;
-        ARCH_ARM = archArm;
-        ARCH_AARCH64 = archAarch64;
-        ARCH_X86 = archX86;
-        MODE_ARM = modeArm;
-        MODE_THUMB = modeThumb;
-        MODE_32 = mode32;
-        MODE_64 = mode64;
-    }
+    private static volatile boolean available;
+    private static volatile String version;
+    private static volatile int archArm = 0;
+    private static volatile int archAarch64 = 1;
+    private static volatile int archX86 = 3;
+    private static volatile int modeArm = 0;
+    private static volatile int modeThumb = 16;
+    private static volatile int mode32 = 4;
+    private static volatile int mode64 = 8;
 
     private CapstoneBridge() {
     }
 
+    /** Loaded-flag check only: never loads, never downloads. */
     public static boolean isAvailable() {
-        return AVAILABLE;
+        return available;
     }
 
     public static String version() {
-        return VERSION == null ? "" : VERSION;
+        String current = version;
+        return current == null ? "" : current;
+    }
+
+    /**
+     * Loads the bridge from an already-downloaded (or bundled) copy; never
+     * downloads. Delegates to {@link NativeReLibraries}.
+     *
+     * @return true when the native bridge is loaded afterwards
+     */
+    public static boolean ensureLoaded(Context context) {
+        return ensureLoaded(context, false);
+    }
+
+    /**
+     * Ensures the bridge is loaded, optionally downloading it first (entry
+     * flows that already obtained download consent). Download/load failures
+     * are swallowed into {@code false}: callers keep the Java-decoder fallback.
+     */
+    public static boolean ensureLoaded(Context context, boolean allowDownload) {
+        if (available || context == null) return available;
+        try {
+            NativeReLibraries.ensureLoaded(context, allowDownload, null);
+        } catch (Exception | LinkageError ignored) {
+            // Native bridge absent: Java decoders remain the supported path.
+        }
+        return available;
+    }
+
+    /**
+     * Called by {@link NativeReLibraries} right after it loads
+     * {@code libmp_capstone_jni.so} (by name or by absolute path) to snapshot
+     * the native version/arch/mode constants. Publishes {@link #isAvailable()}
+     * last so readers that observe availability also observe the constants.
+     */
+    public static synchronized boolean initAfterLoad() {
+        if (available) return true;
+        try {
+            String nativeVersion = nativeVersion();
+            int nativeArchArm = nativeArchArm();
+            int nativeArchAarch64 = nativeArchAarch64();
+            int nativeArchX86 = nativeArchX86();
+            int nativeModeArm = nativeModeArm();
+            int nativeModeThumb = nativeModeThumb();
+            int nativeMode32 = nativeMode32();
+            int nativeMode64 = nativeMode64();
+            version = nativeVersion;
+            archArm = nativeArchArm;
+            archAarch64 = nativeArchAarch64;
+            archX86 = nativeArchX86;
+            modeArm = nativeModeArm;
+            modeThumb = nativeModeThumb;
+            mode32 = nativeMode32;
+            mode64 = nativeMode64;
+            available = true;
+            return true;
+        } catch (Throwable ignored) {
+            // Library loaded but does not export the expected methods.
+            available = false;
+            return false;
+        }
     }
 
     /**
      * Decodes a buffer for the given ELF machine. Returns null when Capstone is
      * unavailable or cannot handle the machine, so callers can fall back.
+     * Never triggers a load or download: context-less callers must not download.
      */
     public static List<DisasmInsn> decode(int machine, byte[] bytes, long address,
                                           boolean thumb, int limit) {
-        if (!AVAILABLE || bytes == null || bytes.length == 0 || limit <= 0) return null;
+        if (!available || bytes == null || bytes.length == 0 || limit <= 0) return null;
         int arch;
         int mode;
         switch (machine) {
             case 0x28: // EM_ARM
-                arch = ARCH_ARM;
-                mode = thumb ? MODE_THUMB : MODE_ARM;
+                arch = archArm;
+                mode = thumb ? modeThumb : modeArm;
                 break;
             case 0xB7: // EM_AARCH64
-                arch = ARCH_AARCH64;
+                arch = archAarch64;
                 mode = 0;
                 break;
             case 0x3E: // EM_X86_64
-                arch = ARCH_X86;
-                mode = MODE_64;
+                arch = archX86;
+                mode = mode64;
                 break;
             case 0x03: // EM_386
-                arch = ARCH_X86;
-                mode = MODE_32;
+                arch = archX86;
+                mode = mode32;
                 break;
             default:
                 return null;

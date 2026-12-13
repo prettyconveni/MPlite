@@ -63,7 +63,7 @@ public final class SftpServerActivity extends BaseActivity {
             else Toast.makeText(this, R.string.network_permission_denied, Toast.LENGTH_LONG).show();
         });
         notificationPermission = registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
-            if (!granted) Toast.makeText(this, R.string.sftp_server_notification_permission, Toast.LENGTH_LONG).show();
+            if (!granted) Toast.makeText(this, R.string.http_server_notification_permission, Toast.LENGTH_LONG).show();
             // Notification access is useful for the stop action, but must not prevent the
             // explicitly requested file server from starting.
             startServerFromForm();

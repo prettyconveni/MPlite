@@ -1,7 +1,9 @@
 package io.github.abdurazaaqmohammed.privilege.internal;
 
+import io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs;
 import io.github.abdurazaaqmohammed.data.prefs.WorkingModePrefs;
 import io.github.abdurazaaqmohammed.privilege.api.FileOpsSession.CopyOp;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.privilege.api.ShellSession.ShellResult;
 import io.github.abdurazaaqmohammed.privilege.internal.PrivilegedInstaller;
 
@@ -95,6 +97,7 @@ public class RootManager {
             NativeRootManager.resetServe();
             rootAvailable = null;
         }
+        PrivilegeManager.invalidateRouting();
         notifyDocumentRootsChanged();
     }
 
@@ -134,7 +137,9 @@ public class RootManager {
     }
 
     public boolean isRootMode() {
-        return getWorkingMode() == WorkingModePrefs.WorkingMode.ROOT;
+        // Channel switches are authoritative; the derived working mode is
+        // only a legacy mirror.
+        return PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.ROOT);
     }
 
     /** True when configured for root and root access has been verified on this device. */
@@ -143,7 +148,7 @@ public class RootManager {
     }
 
     public boolean isShizukuMode() {
-        return getWorkingMode() == WorkingModePrefs.WorkingMode.SHIZUKU;
+        return PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.SHIZUKU);
     }
 
     public String suBinary() {
@@ -159,21 +164,43 @@ public class RootManager {
         return "su";
     }
 
+    /**
+     * Blocking boolean probe kept for existing callers: {@code false} on a
+     * transient failure (throw / timeout / interrupt) for this call only.
+     * A transient failure never poisons the cache — see
+     * {@link #probeRootAvailable()}.
+     */
     public boolean isRootAvailable() {
+        return Boolean.TRUE.equals(probeRootAvailable());
+    }
+
+    /**
+     * Blocking tri-state probe for IO-thread callers (Settings probes):
+     * {@code TRUE}/{@code FALSE} only for a definitive result from a
+     * completed probe, {@code null} when the probe failed transiently
+     * (exception, 5s timeout, interrupt). Only definitive results are
+     * cached; a transient failure leaves the cache unknown so the next
+     * probe retries instead of replaying a poisoned {@code false}.
+     */
+    public Boolean probeRootAvailable() {
         Boolean cached = rootAvailable;
         if (cached != null) return cached;
-        boolean available;
+        Boolean probed;
         synchronized (rootProbeLock) {
             cached = rootAvailable;
             if (cached != null) return cached;
-            available = checkRoot();
-            rootAvailable = available;
+            probed = checkRoot();
+            if (probed == null) return null;
+            rootAvailable = probed;
         }
         notifyDocumentRootsChanged();
-        return available;
+        return probed;
     }
 
-    /** Last verified root status, or null if not yet probed. Never executes su. */
+    /**
+     * Last definitive root status, or null if no probe has completed
+     * definitively yet. Never executes su.
+     */
     public Boolean peekRootAvailable() {
         return rootAvailable;
     }
@@ -193,6 +220,7 @@ public class RootManager {
         rootAvailable = null;
         queryShell.reset();
         NativeRootManager.resetServe();
+        PrivilegeManager.invalidateRouting();
         notifyDocumentRootsChanged();
     }
 
@@ -215,7 +243,13 @@ public class RootManager {
                 .getBoolean("root_extractor", false) && isRootMode();
     }
 
-    private boolean checkRoot() {
+    /**
+     * One su probe. Definitive {@code TRUE}/{@code FALSE} only when the
+     * probe completed (process exited and its output was read); {@code null}
+     * on throw, 5s timeout or interrupt so callers never cache a transient
+     * failure as "no root".
+     */
+    private Boolean checkRoot() {
         Process process = null;
         try {
             process = Runtime.getRuntime().exec(new String[]{suBinary(), "-c", "id"});
@@ -225,22 +259,22 @@ public class RootManager {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             while (true) {
                 try {
-                    if (process.exitValue() != 0) return false;
+                    if (process.exitValue() != 0) return Boolean.FALSE;
                     break;
                 } catch (IllegalThreadStateException running) {
-                    if (System.nanoTime() >= deadline) return false;
+                    if (System.nanoTime() >= deadline) return null;
                     Thread.sleep(25);
                 }
             }
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                 String line = reader.readLine();
-                return line != null && line.contains("uid=0");
+                return line != null && line.contains("uid=0") ? Boolean.TRUE : Boolean.FALSE;
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return false;
+            return null;
         } catch (Exception e) {
-            return false;
+            return null;
         } finally {
             if (process != null) process.destroy();
         }
@@ -1899,7 +1933,10 @@ public class RootManager {
 
     private final LruCache<String, ListCacheEntry> listCache = new LruCache<>(160);
     private static final long LIST_CACHE_TTL = 30000L;
+    private static final long PACKAGE_ROOT_CACHE_TTL = 2L * 60 * 1000L; // 2 minutes for Android/data and Android/obb
     private static final long STATIC_DIR_CACHE_TTL = 15L * 60 * 1000L; // 15 minutes for static system dirs
+    private static final Pattern PACKAGE_ROOT_DIR = Pattern.compile(
+            "^/(?:storage/emulated/\\d+|sdcard|data/media/\\d+)/Android/(?:data|obb)/?$");
 
     private static boolean isStaticSystemDir(String dir) {
         if (dir == null) return false;
@@ -1908,11 +1945,17 @@ public class RootManager {
                 || dir.startsWith("/odm") || dir.startsWith("/system_ext");
     }
 
+    private static boolean isPackageRootDir(String dir) {
+        return dir != null && PACKAGE_ROOT_DIR.matcher(dir).matches();
+    }
+
     private synchronized File[] cachedList(String dirPath) {
         if (dirPath == null) return null;
         try {
             ListCacheEntry e = listCache.get(dirPath);
-            long ttl = isStaticSystemDir(dirPath) ? STATIC_DIR_CACHE_TTL : LIST_CACHE_TTL;
+            long ttl = isStaticSystemDir(dirPath)
+                    ? STATIC_DIR_CACHE_TTL
+                    : (isPackageRootDir(dirPath) ? PACKAGE_ROOT_CACHE_TTL : LIST_CACHE_TTL);
             if (e != null && e.files != null && System.currentTimeMillis() - e.at < ttl) {
                 return e.files.clone();
             }
@@ -1952,9 +1995,12 @@ public class RootManager {
     private File[] listRootFilesFresh(String dirPath) {
         if (dirPath == null || dirPath.isEmpty() || !isRootUsable()) return null;
         String actual = emulatedAlias(dirPath);
-        File[] nativeFiles = NativeRootManager.listDir(context, dirPath);
+        boolean remappedAlias = !actual.equals(dirPath);
+        File[] nativeFiles = NativeRootManager.listDir(context, actual);
         if (!isAppDataDir(actual)) {
-            if (nativeFiles != null) return nativeFiles;
+            if (nativeFiles != null) {
+                return remappedAlias ? remapParent(nativeFiles, dirPath) : nativeFiles;
+            }
             File[] primary = listRootFilesLsLong(actual);
             if (primary != null) return remapParent(primary, dirPath);
             // Only fall back when listing actually failed (null), never for valid empty folders.
@@ -1966,7 +2012,7 @@ public class RootManager {
         // The real directory listing is authoritative no matter how small it is.
         File[] primary = nativeFiles != null ? nativeFiles : listRootFilesLsLong(actual);
         if (primary != null && primary.length > 0) {
-            return nativeFiles != null ? primary : remapParent(primary, dirPath);
+            return (nativeFiles != null && !remappedAlias) ? primary : remapParent(primary, dirPath);
         }
         File[] explicit = listAppDataDirsExplicit(actual);
         File[] merged = unionRootFiles(primary, explicit);

@@ -6,12 +6,18 @@ import io.github.abdurazaaqmohammed.feature.apk.Il2CppDumperUtil;
 import io.github.abdurazaaqmohammed.feature.apk.SignWrapper;
 
 
+import android.content.Context;
 import android.content.SharedPreferences;
-import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 
 import androidx.preference.PreferenceManager;
 
@@ -73,7 +79,10 @@ public final class FridaGadgetDialog {
 
     private static void displayDialog(MainActivity context, File apkFile,
                                       List<String> abis, List<Il2CppDumperUtil.Target> targets) {
-        View ll = LayoutInflater.from(context).inflate(R.layout.dialog_frida_gadget, null);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+        Context dialogContext = builder.getContext();
+        View ll = BaseDialog.inflate(dialogContext, R.layout.dialog_frida_gadget);
+        applyFontToDialogText(ll);
         MaterialAutoCompleteTextView targetView = ll.findViewById(R.id.frida_target);
         TextInputLayout targetLayout = ll.findViewById(R.id.frida_target_layout);
         LinearLayout abiBox = ll.findViewById(R.id.frida_abis);
@@ -98,6 +107,7 @@ public final class FridaGadgetDialog {
                 R.string.frida_modules_summary, config.enabledModuleCount(),
                 FridaConfig.MODULES.length));
         updateSummary.run();
+        modulesRow.setFocusable(true);
         modulesRow.setOnClickListener(v -> FridaModuleDialog.show(context, config, updateSummary));
 
         debugLog.setChecked(config.getBoolean(FridaConfig.DEBUG_LOG_KEY, true));
@@ -116,7 +126,7 @@ public final class FridaGadgetDialog {
             for (Il2CppDumperUtil.Target t : finalTargets) {
                 labels.add(targetLabel(context, t));
             }
-            targetView.setAdapter(new ArrayAdapter<>(context,
+            targetView.setAdapter(new ArrayAdapter<>(dialogContext,
                     android.R.layout.simple_dropdown_item_1line, labels));
             String remembered = settings.getString("frida_target", null);
             int index = 0;
@@ -142,7 +152,9 @@ public final class FridaGadgetDialog {
         boolean noLibs = !FridaGadgetPatcher.hasNativeLibDir(apkFile);
         String deviceAbi = PrivilegeManager.Native.deviceAbi();
         for (String abi : abis) {
-            MaterialCheckBox cb = new MaterialCheckBox(context);
+            MaterialCheckBox cb = new MaterialCheckBox(dialogContext);
+            AppFont.applyTo(cb);
+            cb.setMinimumHeight(UiButtons.dp(dialogContext, 48));
             cb.setText(abi);
             cb.setChecked(settings.getBoolean("frida_abi_" + abi, noLibs && abi.equals(deviceAbi)));
             cb.setOnCheckedChangeListener((bv, c) ->
@@ -151,7 +163,7 @@ public final class FridaGadgetDialog {
             abiBox.addView(cb);
         }
 
-        new MaterialAlertDialogBuilder(context)
+        showDialog(builder
                 .setTitle(R.string.frida_gadget_title)
                 .setView(ll)
                 .setPositiveButton(R.string.patch_apk, (d, w) -> {
@@ -170,8 +182,24 @@ public final class FridaGadgetDialog {
                     config.save(context);
                     patch(context, apkFile, chosen, target[0], config, sign[0]);
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
+    }
+
+    private static void applyFontToDialogText(View view) {
+        if (view instanceof TextView text) AppFont.applyTo(text);
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) applyFontToDialogText(group.getChildAt(i));
+        }
+    }
+
+    private static androidx.appcompat.app.AlertDialog showDialog(MaterialAlertDialogBuilder builder) {
+        androidx.appcompat.app.AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL));
+        return dialog;
     }
 
     private static String targetLabel(MainActivity context, Il2CppDumperUtil.Target t) {

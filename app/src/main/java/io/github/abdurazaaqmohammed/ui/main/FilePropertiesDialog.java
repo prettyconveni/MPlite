@@ -763,26 +763,37 @@ public class FilePropertiesDialog {
     private void applyMtime(List<File> files, TextView modifiedView, long newTime) {
         AppExecutors.io().execute(() -> {
             int successCount = 0;
+            int failedCount = 0;
             for (File file : files) {
                 if (FileUtils.matchExt('.' + FilenameUtils.getExtension(file.getName()).toLowerCase(), FileUtils.IMAGE_EXTS)) {
                     try {
                         ExifInterface exif = new ExifInterface(file.getAbsolutePath());
                         exif.setAttribute(ExifInterface.TAG_DATETIME, formatExifDate(newTime));
                         exif.saveAttributes();
-                    } catch (Exception ignored) {}
+                    } catch (Exception ignored) {
+                        failedCount++;
+                    }
                 }
                 try {
                     if (PrivilegeManager.Files.touchMtime(context, file.getAbsolutePath(), newTime)) {
                         successCount++;
+                    } else {
+                        failedCount++;
                     }
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) {
+                    failedCount++;
+                }
                 scanMediaFile(context, file.getAbsolutePath());
             }
             int finalSuccess = successCount;
+            int finalFailed = failedCount;
             context.handler.post(() -> {
                 if (finalSuccess > 0) {
                     modifiedView.setText(UiPrefs.formatDate(context, newTime));
-                    Extensions.showMessage(context, context.getString(R.string.mtime_updated));
+                    String msg = finalFailed > 0
+                            ? context.getString(R.string.mtime_updated) + " (" + finalSuccess + "/" + (finalSuccess + finalFailed) + ")"
+                            : context.getString(R.string.mtime_updated);
+                    Extensions.showMessage(context, msg);
                 } else {
                     Extensions.showMessage(context, context.getString(R.string.mtime_failed));
                 }
@@ -870,6 +881,7 @@ public class FilePropertiesDialog {
     private void applyExifDateTaken(List<File> files, TextView dateTakenView, long millis) {
         AppExecutors.io().execute(() -> {
             int imageCount = 0;
+            int failedCount = 0;
             for (File file : files) {
                 if (!file.isFile() || !FileUtils.matchExt('.' + FilenameUtils.getExtension(file.getName()).toLowerCase(), FileUtils.IMAGE_EXTS)) {
                     continue;
@@ -893,18 +905,27 @@ public class FilePropertiesDialog {
                     }
                     exif.saveAttributes();
                     if (originalMtime > 0) {
+                        boolean restoreFailed = false;
                         try {
-                            PrivilegeManager.Files.touchMtime(context, file.getAbsolutePath(), originalMtime);
+                            boolean restored = PrivilegeManager.Files.touchMtime(context, file.getAbsolutePath(), originalMtime);
+                            if (!restored) restoreFailed = true;
                             if (!accessiblePath.equals(file.getAbsolutePath())) {
-                                PrivilegeManager.Files.touchMtime(context, accessiblePath, originalMtime);
+                                boolean restoredAlt = PrivilegeManager.Files.touchMtime(context, accessiblePath, originalMtime);
+                                if (!restoredAlt) restoreFailed = true;
                             }
-                        } catch (Exception ignored) {}
+                        } catch (Exception ignored) {
+                            restoreFailed = true;
+                        }
+                        if (restoreFailed) failedCount++;
                     }
                     scanMediaFile(context, file.getAbsolutePath());
                     imageCount++;
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) {
+                    failedCount++;
+                }
             }
             int finalCount = imageCount;
+            int finalFailed = failedCount;
             context.handler.post(() -> {
                 if (finalCount > 0) {
                     if (dateTakenView != null) {
@@ -912,7 +933,10 @@ public class FilePropertiesDialog {
                         if (millis > 0) dateTakenView.setTag(formatFullTimestamp(millis));
                         else dateTakenView.setTag(null);
                     }
-                    Extensions.showMessage(context, context.getString(R.string.mtime_updated));
+                    String msg = finalFailed > 0
+                            ? context.getString(R.string.mtime_updated) + " (" + finalCount + "/" + (finalCount + finalFailed) + ")"
+                            : context.getString(R.string.mtime_updated);
+                    Extensions.showMessage(context, msg);
                 } else {
                     Extensions.showMessage(context, context.getString(R.string.mtime_failed));
                 }

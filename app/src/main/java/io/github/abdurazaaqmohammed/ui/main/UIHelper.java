@@ -121,7 +121,8 @@ public class UIHelper {
                 new AboutLibrary("Viz.js", "Mike Daines", "https://github.com/mdaines/viz.js", "MIT", "MIT.txt"),
                 new AboutLibrary("svg-pan-zoom", "Andrea Leofreddi", "https://github.com/ariutta/svg-pan-zoom", "BSD-2-Clause", ""),
                 new AboutLibrary("AndroidSVG", "Paul LeBeau", "https://github.com/BigBadaboom/androidsvg", "Apache-2.0", "Apache-2.0.txt"),
-                new AboutLibrary("LibVLC", "VideoLAN and VLC authors", "https://code.videolan.org/videolan/libvlcjni", "LGPL-2.1", "LGPL-2.1.txt")
+                new AboutLibrary("LibVLC", "VideoLAN and VLC authors", "https://code.videolan.org/videolan/libvlcjni", "LGPL-2.1", "LGPL-2.1.txt"),
+                new AboutLibrary("Rive Android runtime", "Rive", "https://github.com/rive-app/rive-android", "MIT", "rive-MIT.txt")
         );
 
         LinearLayout libsContainer = aboutView.findViewById(R.id.aboutLibs);

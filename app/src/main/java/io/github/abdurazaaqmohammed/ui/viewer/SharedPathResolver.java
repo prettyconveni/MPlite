@@ -2,6 +2,8 @@ package io.github.abdurazaaqmohammed.ui.viewer;
 
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
+import io.github.abdurazaaqmohammed.privilege.internal.AccessManager;
+import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
 import io.github.abdurazaaqmohammed.util.text.PackageGuards;
 import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 
@@ -103,7 +105,7 @@ public final class SharedPathResolver {
     }
 
     /** A name-search hit plus whether the size confirmed it. */
-    private static final class Hit {
+    static final class Hit {
         final String path;
         final boolean sizeMatched;
 
@@ -782,6 +784,13 @@ public final class SharedPathResolver {
         }
 
         int[] visited = {0};
+        // One root find round-trip beats a per-directory shell walk by orders
+        // of magnitude on large data trees, so try it first when root is the
+        // active backend. Shizuku has no equivalent single-shot command here.
+        if (elevated && AccessManager.active(ctx) == AccessManager.Backend.ROOT) {
+            Hit fast = findWithRoot(ctx, bases, name, size, deadline);
+            if (fast != null) return fast;
+        }
         boolean userZeroReachable = false;
         for (String base : bases) {
             if (isCancelled(cancel) || System.currentTimeMillis() > deadline) return null;
@@ -860,6 +869,61 @@ public final class SharedPathResolver {
             sb.append(c);
         }
         return sb.toString();
+    }
+
+    /**
+     * Single-shot {@code find} through the root shell over the given base
+     * dirs. Returns a hit as soon as a size-matched path shows up; without a
+     * usable size the first same-name path wins. Null when the shell finds
+     * nothing or fails, which sends the caller to the ordinary walk.
+     */
+    private static Hit findWithRoot(Context ctx, List<String> bases, String name, long size,
+                                    long deadline) {
+        long remainingMs = deadline - System.currentTimeMillis();
+        if (remainingMs <= 0) return null;
+        // Cap the shell wait at the shared walk budget so one item cannot
+        // stall resolveAll() for 15 s past its deadline.
+        int timeoutSec = (int) Math.min(15, Math.max(1, (remainingMs + 999) / 1000));
+        StringBuilder cmd = new StringBuilder("find");
+        for (String base : bases) cmd.append(' ').append(shellQuote(base));
+        cmd.append(" -type f -name ").append(shellQuote(name));
+        cmd.append(" -exec stat -c %s::%n {} +");
+        try {
+            long started = System.currentTimeMillis();
+            ShellSession.ShellResult r = RootManager.getInstance(ctx).execute(cmd.toString(), timeoutSec);
+            // A kill at the timeout can truncate output before a better
+            // (size-matched) hit; treat elapsed-at-cap as failure and let
+            // the ordinary walk decide with the full tree.
+            if (System.currentTimeMillis() - started >= timeoutSec * 1000L) return null;
+            return hitFromStatOutput(r.output(), size);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Parses {@code stat -c %s::%n} lines into the best hit: size match first, else first name match. */
+    static Hit hitFromStatOutput(String output, long size) {
+        if (output == null) return null;
+        Hit nameMatch = null;
+        for (String line : output.split("\n")) {
+            int sep = line.indexOf("::");
+            if (sep <= 0) continue;
+            String path = line.substring(sep + 2).trim();
+            if (path.isEmpty()) continue;
+            long len;
+            try {
+                len = Long.parseLong(line.substring(0, sep).trim());
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            if (size > 0 && len == size) return new Hit(path, true);
+            if (nameMatch == null) nameMatch = new Hit(path, false);
+        }
+        return nameMatch;
+    }
+
+    private static String shellQuote(String s) {
+        return ShellQuote.quoteForSh(s);
     }
 
     /**

@@ -9,6 +9,8 @@ import io.github.abdurazaaqmohammed.feature.sqlite.SqliteViewerActivity;
 import io.github.abdurazaaqmohammed.feature.system.SystemImageEngine;
 import io.github.abdurazaaqmohammed.feature.system.SystemImageMountManager;
 import io.github.abdurazaaqmohammed.feature.system.shell.CommandShellActivity;
+import io.github.abdurazaaqmohammed.feature.rive.RiveSupport;
+import io.github.abdurazaaqmohammed.ui.viewer.RiveViewerActivity;
 import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
 import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
 
@@ -251,7 +253,27 @@ public class FileOpener {
             return;
         }
         if (isClassFileName(fileName)) {
-            openClassViewer(file, fileName);
+            openClassViewer(file, fileName, zipFile, zipEntryPath);
+            return;
+        }
+        String ext = fileName == null ? "" : "." + FilenameUtils.getExtension(fileName).toLowerCase(Locale.ROOT);
+        ArchiveBrowseUtil.ArchiveType archiveType = file != null ? ArchiveBrowseUtil.detectArchiveType(file) : ArchiveBrowseUtil.ArchiveType.NONE;
+        boolean isTrueArchiveContainer = archiveType == ArchiveBrowseUtil.ArchiveType.ZIP
+                || archiveType == ArchiveBrowseUtil.ArchiveType.SEVEN_Z
+                || archiveType == ArchiveBrowseUtil.ArchiveType.RAR
+                || archiveType == ArchiveBrowseUtil.ArchiveType.TAR
+                || archiveType == ArchiveBrowseUtil.ArchiveType.CPIO
+                || archiveType == ArchiveBrowseUtil.ArchiveType.AR;
+        if (zipFile != null && file != null && file.isFile()
+                && isTrueArchiveContainer
+                && !".epub".equals(ext)
+                && !".tgs".equals(ext)
+                && !isOfficeDocumentExt(ext)) {
+            if (zipEntryPath != null) {
+                context.noteArchiveParent(file, zipFile, zipEntryPath);
+            }
+            context.loadZipFolderInPane(file, "", pane1, true);
+            notifyFileOpened(file);
             return;
         }
         showOpenWithDialog(file, fileName, zipFile, zipEntryPath);
@@ -880,7 +902,7 @@ public class FileOpener {
                 break;
             case BUILTIN_CLASS:
                 if (file == null) return;
-                openClassViewer(file, fileName);
+                openClassViewer(file, fileName, zipFile, zipEntryPath);
                 return;
             case BUILTIN_DEX_COMPARE:
                 if (file == null) return;
@@ -1463,6 +1485,18 @@ public class FileOpener {
         return text.toString();
     }
 
+    private void showRiveViewer(File file, String fileName) {
+        withReadableCopy(file, readable -> {
+            if (!RiveSupport.isRiveFile(readable)) {
+                Extensions.showMessage(context, R.string.rive_not_rive);
+                return;
+            }
+            // Load the staged copy, but let the viewer key its captured
+            // thumbnail by the original (pre-staging) file.
+            context.startActivity(RiveViewerActivity.intent(context, readable, fileName, file));
+        });
+    }
+
     private void showPdfViewer(File file, String fileName) {
         withReadableCopy(file, readable -> {
             if (readable == null || readable.length() < 4) {
@@ -1661,12 +1695,13 @@ public class FileOpener {
                     uris = single;
                 }
                 final File cleanupCopy = fallbackCopy;
+                handedOff = true;
                 MainFilesArrayAdapter.runExternalFileAction(context, entry, files, uris,
                         cleanupCopy == null ? null : () -> {
                             try { cleanupCopy.delete(); } catch (Exception ignored) {}
                         });
-                handedOff = true;
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                new ErrorUtil(context).showError(e);
             } finally {
                 if (!handedOff && fallbackCopy != null) {
                     try { fallbackCopy.delete(); } catch (Exception ignored) {}
@@ -1740,13 +1775,28 @@ public class FileOpener {
      * so a mislabeled file shows a parse error instead of garbage.
      */
     private void openClassViewer(File file, String fileName) {
+        openClassViewer(file, fileName, null, null);
+    }
+
+    /**
+     * Class-viewer open that keeps the archive a staged entry came from. The
+     * viewer launches for result and, after a save, returns the staged file
+     * so MainActivity can offer to replace the entry; a plain file still opens
+     * with a direct start.
+     */
+    private void openClassViewer(File file, String fileName, File zipFile, String zipEntryPath) {
         if (file == null) {
             Extensions.showMessage(context, R.string.cannot_open_item);
             return;
         }
         withReadableCopy(file, readable -> {
-            context.startActivity(io.github.abdurazaaqmohammed.ui.viewer.ClassFileViewerActivity
-                    .intent(context, readable, fileName));
+            Intent intent = io.github.abdurazaaqmohammed.ui.viewer.ClassFileViewerActivity
+                    .intent(context, readable, fileName, zipFile, zipEntryPath);
+            if (zipFile != null && zipEntryPath != null && !zipEntryPath.isEmpty()) {
+                context.startActivityForResult(intent, 757);
+            } else {
+                context.startActivity(intent);
+            }
             notifyFileOpened(readable);
         });
     }
@@ -2264,7 +2314,9 @@ public class FileOpener {
                 notifyFileOpened(readable);
             });
         } else {
-            if (ext.equals(".epub")) {
+            if (ext.equals(".riv")) {
+                showRiveViewer(file, fileName);
+            } else if (ext.equals(".epub")) {
                 withReadableCopy(file, readable -> showEpubReader(readable, fileName));
             } else if (isOfficeDocumentExt(ext)) {
                 // OOXML and ODF files are zip containers, but a document is
@@ -2523,7 +2575,7 @@ public class FileOpener {
             if (!PrivilegeManager.Files.fileOpsOn(context)) return 0;
             String cmd = "du -sb " + ShellQuote.escapeShellArg(path);
             String out = null;
-            if (PrivilegeManager.Files.active(context) == PrivilegeManager.Backend.ROOT) {
+            if (PrivilegeManager.Files.fileBackend(context) == PrivilegeManager.Backend.ROOT) {
                 ShellSession.ShellResult r = PrivilegeManager.Root.execute(context, cmd, 5);
                 if (r != null && r.isSuccess()) out = r.output();
             } else if (PrivilegeManager.Shizuku.ready()) {

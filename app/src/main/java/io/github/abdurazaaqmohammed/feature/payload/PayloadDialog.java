@@ -29,10 +29,17 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import io.github.abdurazaaqmohammed.ui.main.FileIconSpec;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.boot.BootInspectManager;
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 import io.github.abdurazaaqmohammed.util.text.FileSize;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.codehasan.colorpicker.extensions.Extensions;
@@ -69,35 +76,57 @@ public final class PayloadDialog {
         });
     }
 
+    private static AlertDialog showDialog(MaterialAlertDialogBuilder builder) {
+        AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        applyDialogChrome(dialog);
+        return dialog;
+    }
+
+    private static void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
     private static void displayDialog(MainActivity context, File payloadFile,
                                       PayloadParser.PayloadInfo info, boolean pane1) {
-        LinearLayout root = new LinearLayout(context);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+        Context dialogContext = builder.getContext();
+        LinearLayout root = new LinearLayout(dialogContext);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = Extensions.dp2px(context, 14);
+        int pad = UiButtons.dp(dialogContext, 14);
         root.setPadding(pad, pad, pad, pad);
 
         // Header summary
-        TextView summary = new TextView(context);
-        summary.setText(context.getString(R.string.payload_partitions_count,
+        TextView summary = new TextView(dialogContext);
+        summary.setText(dialogContext.getString(R.string.payload_partitions_count,
                 info.partitions.size(), FileSize.getHumanReadableFileSize(info.getTotalUncompressedSize())));
         summary.setTextSize(13f);
-        summary.setPadding(0, 0, 0, Extensions.dp2px(context, 8));
+        summary.setTextColor(MaterialColors.getColor(dialogContext,
+                com.google.android.material.R.attr.colorOnSurface, android.graphics.Color.BLACK));
+        AppFont.applyTo(summary);
+        summary.setPadding(0, 0, 0, UiButtons.dp(dialogContext, 8));
         root.addView(summary);
 
         // Search filter
-        EditText searchInput = new EditText(context);
-        searchInput.setHint(R.string.payload_search_hint);
-        searchInput.setTextSize(14f);
-        root.addView(searchInput);
+        TextInputLayout searchLayout = MpFields.outlinedText(dialogContext, null,
+                dialogContext.getString(R.string.payload_search_hint), false);
+        TextInputEditText searchInput =
+                (TextInputEditText) searchLayout.getEditText();
+        searchInput.setSingleLine(true);
+        root.addView(searchLayout);
 
         // Partitions list with FastScroller
         List<PayloadEntry> allItems = new ArrayList<>(info.partitions);
         List<PayloadEntry> filtered = new ArrayList<>(allItems);
 
-        FastScrollerRecyclerView recyclerView = new FastScrollerRecyclerView(context);
-        recyclerView.setLayoutManager(new LinearLayoutManager(context));
+        FastScrollerRecyclerView recyclerView = new FastScrollerRecyclerView(dialogContext);
+        recyclerView.setLayoutManager(new LinearLayoutManager(dialogContext));
         recyclerView.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Extensions.dp2px(context, 380)));
+                ViewGroup.LayoutParams.MATCH_PARENT, UiButtons.dp(dialogContext, 380)));
 
         class PartitionViewHolder extends RecyclerView.ViewHolder {
             final ImageView icon;
@@ -116,38 +145,45 @@ public final class PayloadDialog {
             @NonNull
             @Override
             public PartitionViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-                LinearLayout itemLayout = new LinearLayout(context);
+                LinearLayout itemLayout = new LinearLayout(dialogContext);
                 itemLayout.setOrientation(LinearLayout.HORIZONTAL);
                 itemLayout.setGravity(Gravity.CENTER_VERTICAL);
-                int pVer = Extensions.dp2px(context, 8);
-                int pHor = Extensions.dp2px(context, 8);
+                int pVer = UiButtons.dp(dialogContext, 8);
+                int pHor = UiButtons.dp(dialogContext, 8);
                 itemLayout.setPadding(pHor, pVer, pHor, pVer);
                 itemLayout.setBackgroundResource(android.R.drawable.list_selector_background);
 
-                ImageView iconView = new ImageView(context);
+                ImageView iconView = new ImageView(dialogContext);
                 iconView.setId(android.R.id.icon);
-                int iconSize = Extensions.dp2px(context, 32);
+                iconView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                int iconSize = UiButtons.dp(dialogContext, 32);
                 LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSize, iconSize);
-                iconLp.rightMargin = Extensions.dp2px(context, 10);
+                iconLp.rightMargin = UiButtons.dp(dialogContext, 10);
                 iconView.setLayoutParams(iconLp);
                 iconView.setColorFilter(null);
-                iconView.setImageDrawable(FileIconSpec.DISK.drawable(context));
+                iconView.setImageDrawable(FileIconSpec.DISK.drawable(dialogContext));
                 itemLayout.addView(iconView);
 
-                LinearLayout textContainer = new LinearLayout(context);
+                LinearLayout textContainer = new LinearLayout(dialogContext);
                 textContainer.setOrientation(LinearLayout.VERTICAL);
                 textContainer.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-                TextView t1 = new TextView(context);
+                TextView t1 = new TextView(dialogContext);
                 t1.setId(android.R.id.text1);
                 t1.setTextSize(14f);
                 t1.setTypeface(null, Typeface.BOLD);
+                AppFont.applyTo(t1);
+                t1.setTextColor(MaterialColors.getColor(dialogContext,
+                        com.google.android.material.R.attr.colorOnSurface, android.graphics.Color.BLACK));
                 t1.setEllipsize(TextUtils.TruncateAt.END);
                 t1.setMaxLines(1);
 
-                TextView t2 = new TextView(context);
+                TextView t2 = new TextView(dialogContext);
                 t2.setId(android.R.id.text2);
                 t2.setTextSize(12f);
+                AppFont.applyTo(t2);
+                t2.setTextColor(MaterialColors.getColor(dialogContext,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant, android.graphics.Color.GRAY));
                 t2.setAlpha(0.68f);
 
                 textContainer.addView(t1);
@@ -167,6 +203,8 @@ public final class PayloadDialog {
                         + " • " + item.operations.size() + " ops";
                 holder.subtitle.setText(sub);
 
+                holder.itemView.setFocusable(true);
+                holder.itemView.setContentDescription(holder.title.getText() + ", " + sub);
                 holder.itemView.setOnClickListener(v -> showPartitionActionDialog(context, payloadFile, info, item, pane1));
             }
 
@@ -199,7 +237,7 @@ public final class PayloadDialog {
             }
         });
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(context)
+        showDialog(builder
                 .setTitle(payloadFile.getName())
                 .setIcon(R.drawable.ic_disk_drive_24px)
                 .setView(root)
@@ -209,10 +247,7 @@ public final class PayloadDialog {
                 })
                 .setNeutralButton("Info", (d, which) -> {
                     showPayloadInfo(context, payloadFile, info);
-                })
-                .create();
-
-        new DialogUtil(context).styleAlertDialog(dialog);
+                }));
     }
 
     private static void showPartitionActionDialog(MainActivity context, File payloadFile,
@@ -225,7 +260,7 @@ public final class PayloadDialog {
         }
         options.add(context.getString(R.string.payload_copy_hash));
 
-        new MaterialAlertDialogBuilder(context)
+        showDialog(BaseDialog.builder(context)
                 .setTitle(entry.getFileName() + " (" + entry.getDisplaySize() + ")")
                 .setIcon(R.drawable.ic_disk_drive_24px)
                 .setItems(options.toArray(new String[0]), (d, which) -> {
@@ -246,8 +281,7 @@ public final class PayloadDialog {
                         }
                     }
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     private static void extractSinglePartition(MainActivity context, File payloadFile,
@@ -328,10 +362,9 @@ public final class PayloadDialog {
         sb.append("• Partitions: ").append(info.partitions.size()).append("\n");
         sb.append("• Manifest Size: ").append(FileSize.getHumanReadableFileSize(info.manifestSize));
 
-        new MaterialAlertDialogBuilder(context)
+        showDialog(BaseDialog.builder(context)
                 .setTitle("Payload Manifest Info")
                 .setMessage(sb.toString())
-                .setPositiveButton(android.R.string.ok, null)
-                .show();
+                .setPositiveButton(android.R.string.ok, null));
     }
 }

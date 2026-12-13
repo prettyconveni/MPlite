@@ -72,11 +72,11 @@ import io.github.abdurazaaqmohammed.util.text.FileSize;
 /**
  * Exercises PartitionDumperDialog's safety warning and browse/action/slot/details
  * dialogs with synthetic partition metadata over a StorageManager host (any
- * AppCompatActivity works), plus the dump-confirmation folder picker flow and
- * the dump/flash failure flows against a nonexistent block path. The flash
- * image picker, successful root commands and actual partition reads/writes are
- * never invoked; the warning's positive action and the flash action are never
- * clicked.
+ * AppCompatActivity works), plus the dump-confirmation folder picker and
+ * flash image-picker flows and the dump/flash failure flows against a
+ * nonexistent block path. Successful root commands and actual partition
+ * reads/writes are never invoked; the warning's positive action and the flash
+ * action are never clicked.
  */
 @SdkSuppress(minSdkVersion = 29)
 public class PartitionDumperDialogsInstrumentedTest {
@@ -397,12 +397,20 @@ public class PartitionDumperDialogsInstrumentedTest {
             input.setText(outDir.getAbsolutePath());
         });
         clickButton(pathDialog, android.R.id.button1);
-        await("Picker did not navigate to the fixture directory", () -> {
-            View current = findDialog(context.getString(R.string.partition_dump_dest_label));
-            if (current == null) return false;
-            TextView pathView = current.findViewById(R.id.file_picker_path);
-            return pathView != null && outDir.getAbsolutePath().contentEquals(pathView.getText());
-        });
+        AtomicReference<String> navDiag = new AtomicReference<>("no picker");
+        try {
+            await("Picker did not navigate to the fixture directory", () -> {
+                View current = findDialog(context.getString(R.string.partition_dump_dest_label));
+                if (current == null) current = findDialog(context.getString(R.string.partition_flash_src_label));
+                if (current == null) return false;
+                TextView pathView = current.findViewById(R.id.file_picker_path);
+                navDiag.set(pathView == null ? "no path view" : "path='" + pathView.getText() + "'");
+                return pathView != null && outDir.getAbsolutePath().contentEquals(pathView.getText());
+            });
+        } catch (AssertionError timeout) {
+            throw new AssertionError("Picker did not navigate to " + outDir.getAbsolutePath()
+                    + "; current " + navDiag.get(), timeout);
+        }
     }
 
     private void assertDumpConfirmation(View dialog, PartitionItem item, File outDir, String theme,
@@ -476,6 +484,84 @@ public class PartitionDumperDialogsInstrumentedTest {
             assertEquals("Exact filename error",
                     context.getString(R.string.partition_invalid_filename), filename.getError().toString());
         });
+    }
+
+    /**
+     * Flash image-picker flow on two diagonal theme/font combinations: the
+     * picker's path dialog navigates to a fixture directory, clicking the
+     * image row runs the real inspect path to the flash-confirm dialog, which
+     * is then cancelled so nothing is flashed.
+     */
+    @Test public void flashImagePickerFlowCancelsAtConfirm() throws Exception {
+        Map<String, Integer> defaultStyles = new HashMap<>();
+        String[][] combos = {
+                {BuiltInThemes.LIGHT_ID, "true"},
+                {BuiltInThemes.BLACK_ID, "false"}};
+        for (String[] combo : combos) {
+            String theme = combo[0];
+            boolean customFont = Boolean.parseBoolean(combo[1]);
+            if (customFont && !defaultStyles.containsKey(theme + "/flash-confirm/title")) {
+                configureAppearance(theme, false);
+                launchHost();
+                runFlashPickerFlow(theme, false, defaultStyles);
+                finishHost();
+            }
+            configureAppearance(theme, customFont);
+            launchHost();
+            runFlashPickerFlow(theme, customFont, defaultStyles);
+            finishHost();
+        }
+    }
+
+    private void runFlashPickerFlow(String theme, boolean customFont,
+                                    Map<String, Integer> defaultStyles) throws Exception {
+        PartitionItem item = new PartitionItem("boot_a", "boot", "", "/dev/block/by-name/mp_nonexistent_test",
+                "sda1", 0L, PartitionItem.Slot.A, true, false, "boot_a.img", PartitionItem.Group.COMMON);
+        File imageDir = new File(fixtureDirectory, "flash-pick-" + UUID.randomUUID());
+        assertTrue("Flash picker directory created", imageDir.mkdir());
+        File image = new File(imageDir, "flash-fixture.img");
+        byte[] contents = new byte[4096];
+        for (int i = 0; i < contents.length; i++) contents[i] = (byte) (i % 251);
+        try (FileOutputStream output = new FileOutputStream(image)) {
+            output.write(contents);
+        }
+        try {
+            instrumentation.runOnMainSync(() -> PartitionDumperDialog.showFlashDialog(host, item));
+            View picker = requireDialog(context.getString(R.string.partition_flash_src_label));
+            navigatePickerTo(picker, imageDir);
+            clickPickerFileRow("flash-fixture.img");
+            View confirm = requireDialog(context.getString(R.string.partition_flash_confirm_title));
+            assertFlashConfirmDialog(confirm, item, image, theme, customFont, defaultStyles);
+            clickButton(confirm, android.R.id.button2);
+            assertTrue("Picked image bytes unchanged after cancelling the flash",
+                    java.util.Arrays.equals(contents, Files.readAllBytes(image.toPath())));
+        } finally {
+            deleteTree(imageDir);
+        }
+    }
+
+    private void clickPickerFileRow(String fileName) throws Exception {
+        AtomicReference<View> found = new AtomicReference<>();
+        await("Picker file row did not lay out: " + fileName, () -> {
+            View picker = findDialog(context.getString(R.string.partition_flash_src_label));
+            if (picker == null) return false;
+            RecyclerView list = picker.findViewById(R.id.file_picker_list);
+            if (list == null) return false;
+            for (int i = 0; i < list.getChildCount(); i++) {
+                View row = list.getChildAt(i);
+                for (TextView text : all(row, TextView.class)) {
+                    if (fileName.contentEquals(text.getText()) && row.isLaidOut()
+                            && !row.isLayoutRequested() && row.isShown()) {
+                        found.set(row);
+                        return true;
+                    }
+                }
+            }
+            return false;
+        });
+        instrumentation.runOnMainSync(() -> assertTrue("Picker file row click handled",
+                found.get().performClick()));
+        instrumentation.waitForIdleSync();
     }
 
     private File createImageFixture() throws Exception {

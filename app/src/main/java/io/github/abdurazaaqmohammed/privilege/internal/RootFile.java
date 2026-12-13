@@ -144,6 +144,12 @@ public class RootFile extends File {
     }
 
     @Override
+    public boolean isHidden() {
+        String name = getName();
+        return name != null && name.startsWith(".");
+    }
+
+    @Override
     public boolean canRead() {
         if (hasStat) return statExists && super.canRead();
         return super.canRead();

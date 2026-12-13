@@ -1,6 +1,9 @@
 package io.github.abdurazaaqmohammed.feature.httpserv;
 
 import android.Manifest;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -8,7 +11,8 @@ import android.content.pm.PackageManager;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
-import android.text.ClipboardManager;
+import android.os.Environment;
+import android.os.PersistableBundle;
 import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -31,6 +35,7 @@ import java.util.Locale;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
 
 /** Configuration panel for the HTTP file server, read-only until explicitly enabled. */
 public final class HttpFileServerActivity extends BaseActivity {
@@ -47,6 +52,9 @@ public final class HttpFileServerActivity extends BaseActivity {
     private EditText pinInput;
     private MaterialCheckBox writableInput;
     private TextView securityNote;
+    private MaterialButton chooseRoot;
+    private MaterialButton pinCopy;
+    private MaterialButton pinNew;
     private ActivityResultLauncher<String> localNetworkPermission;
     private ActivityResultLauncher<String> notificationPermission;
 
@@ -89,6 +97,9 @@ public final class HttpFileServerActivity extends BaseActivity {
         pinInput = findViewById(R.id.httpServerPin);
         writableInput = findViewById(R.id.httpServerWritable);
         securityNote = findViewById(R.id.httpServerSecurityNote);
+        chooseRoot = findViewById(R.id.httpServerChooseRoot);
+        pinCopy = findViewById(R.id.httpServerPinCopy);
+        pinNew = findViewById(R.id.httpServerPinNew);
         writableInput.setOnCheckedChangeListener((button, checked) -> updateSecurityNote());
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
@@ -101,6 +112,16 @@ public final class HttpFileServerActivity extends BaseActivity {
             writableInput.setChecked(HttpFileServerService.isWritable());
         }
         address.setOnClickListener(v -> copy(address.getText().toString()));
+        chooseRoot.setOnClickListener(v -> showRootPicker());
+        pinCopy.setOnClickListener(v -> {
+            String pin = pinInput.getText().toString().trim();
+            if (!pin.isEmpty()) copySensitive(pin);
+        });
+        pinNew.setOnClickListener(v -> {
+            pinInput.setText(randomPin());
+            pinInput.setError(null);
+            Toast.makeText(this, R.string.http_server_pin_regenerated, Toast.LENGTH_SHORT).show();
+        });
         toggle.setOnClickListener(v -> {
             if (HttpFileServerService.isActive()) {
                 stopService(new Intent(this, HttpFileServerService.class));
@@ -182,6 +203,28 @@ public final class HttpFileServerActivity extends BaseActivity {
         return root;
     }
 
+    /**
+     * Lets the user pick the exposed folder with the in-app picker, which returns
+     * a real filesystem path for the selected directory.
+     */
+    private void showRootPicker() {
+        FilePickerDialog.Properties properties = new FilePickerDialog.Properties();
+        properties.selection_mode = FilePickerDialog.SINGLE_MODE;
+        properties.selection_type = FilePickerDialog.DIR_SELECT;
+        properties.root = Environment.getExternalStorageDirectory();
+        File current = new File(rootInput.getText().toString().trim());
+        properties.offset = current.isDirectory() ? current : defaultRoot();
+        properties.preferenceKey = "http_server_root";
+        FilePickerDialog picker = new FilePickerDialog(this, properties);
+        picker.setTitle(getString(R.string.http_server_choose_root));
+        picker.setDialogSelectionListener(paths -> {
+            if (paths == null || paths.length == 0) return;
+            rootInput.setText(paths[0]);
+            rootInput.setError(null);
+        });
+        picker.show();
+    }
+
     private static String randomPin() {
         return String.format(Locale.ROOT, "%04d", new SecureRandom().nextInt(10000));
     }
@@ -205,6 +248,9 @@ public final class HttpFileServerActivity extends BaseActivity {
         rootInput.setEnabled(!active);
         pinInput.setEnabled(!active);
         writableInput.setEnabled(!active);
+        chooseRoot.setEnabled(!active);
+        pinNew.setEnabled(!active);
+        pinCopy.setEnabled(true);
         if (active) writableInput.setChecked(HttpFileServerService.isWritable());
         updateSecurityNote();
     }
@@ -249,6 +295,20 @@ public final class HttpFileServerActivity extends BaseActivity {
             clipboard.setText(text);
             Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    /** PIN copy marked sensitive so it stays out of clipboard history/preview. */
+    private void copySensitive(String text) {
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard == null) return;
+        ClipData clip = ClipData.newPlainText("HTTP server PIN", text);
+        if (Build.VERSION.SDK_INT >= 33) {
+            PersistableBundle sensitive = new PersistableBundle();
+            sensitive.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+            clip.getDescription().setExtras(sensitive);
+        }
+        clipboard.setPrimaryClip(clip);
+        Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show();
     }
 
     @Override protected void onResume() {

@@ -22,6 +22,7 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.lang.reflect.Type;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -102,13 +103,19 @@ public final class RecycleBin {
                 .putInt("recycle_bin_days", Math.max(0, days)).apply();
     }
 
-    /** Custom bin location, or {@code <app dir>/Recycle Bin} by default. */
-    public static File binDir(Context context) {
+    /** Side-effect-free bin directory path (custom location or {@code <app dir>/Recycle Bin}). */
+    public static File binDirPath(Context context) {
+        if (context == null) return null;
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         String custom = prefs.getString("recycle_bin_dir", "");
-        File dir;
-        if (custom != null && !custom.trim().isEmpty()) dir = new File(custom.trim());
-        else dir = new File(UiPrefs.appPathDir(context, UiPrefs.defaultAppDir()), "Recycle Bin");
+        if (custom != null && !custom.trim().isEmpty()) return new File(custom.trim());
+        return new File(UiPrefs.appPathDir(context, UiPrefs.defaultAppDir()), "Recycle Bin");
+    }
+
+    /** Custom bin location, or {@code <app dir>/Recycle Bin} by default (ensuring it exists). */
+    public static File binDir(Context context) {
+        File dir = binDirPath(context);
+        if (dir == null) return null;
         try {
             if (!dir.isDirectory()) //noinspection ResultOfMethodCallIgnored
                 dir.mkdirs();
@@ -139,26 +146,38 @@ public final class RecycleBin {
         return p;
     }
 
-    public static boolean isInsideBin(Context context, File file) {
-        if (file == null || context == null) return false;
-        File bin = binDir(context);
-        if (bin == null) return false;
-
-        String fileAbs = normalizePath(file.getAbsolutePath());
-        String binAbs = normalizePath(bin.getAbsolutePath());
-        if (!fileAbs.isEmpty() && !binAbs.isEmpty()) {
-            if (fileAbs.equals(binAbs) || fileAbs.startsWith(binAbs + "/")) return true;
+    private static boolean isSameOrDescendant(File ancestor, File candidate) {
+        if (ancestor == null || candidate == null) return false;
+        String ancAbs = normalizePath(ancestor.getAbsolutePath());
+        String candAbs = normalizePath(candidate.getAbsolutePath());
+        if (!ancAbs.isEmpty() && !candAbs.isEmpty()) {
+            if (candAbs.equals(ancAbs) || candAbs.startsWith(ancAbs + "/")) return true;
         }
-
         try {
-            String fileCanon = normalizePath(file.getCanonicalPath());
-            String binCanon = normalizePath(bin.getCanonicalPath());
-            if (!fileCanon.isEmpty() && !binCanon.isEmpty()) {
-                if (fileCanon.equals(binCanon) || fileCanon.startsWith(binCanon + "/")) return true;
+            String ancCanon = normalizePath(ancestor.getCanonicalPath());
+            String candCanon = normalizePath(candidate.getCanonicalPath());
+            if (!ancCanon.isEmpty() && !candCanon.isEmpty()) {
+                if (candCanon.equals(ancCanon) || candCanon.startsWith(ancCanon + "/")) return true;
             }
         } catch (Exception ignored) {
         }
         return false;
+    }
+
+    public static boolean isInsideBin(Context context, File file) {
+        if (file == null || context == null) return false;
+        return isSameOrDescendant(binDirPath(context), file);
+    }
+
+    /** True when {@code file} IS the recycle bin or an ancestor containing it. */
+    public static boolean containsBin(Context context, File file) {
+        if (file == null || context == null) return false;
+        return isSameOrDescendant(file, binDirPath(context));
+    }
+
+    /** True when moving {@code file} to the recycle bin would self-delete or self-nest. */
+    public static boolean cannotMoveToBin(Context context, File file) {
+        return isInsideBin(context, file) || containsBin(context, file);
     }
 
     public static final class RestoreResult {
@@ -257,7 +276,7 @@ public final class RecycleBin {
      * Returns true when the item ended up in the bin.
      */
     public static boolean moveToBin(Context context, File file, String reason) {
-        if (file == null || !fileExists(context, file) || isInsideBin(context, file)) return false;
+        if (file == null || !fileExists(context, file) || cannotMoveToBin(context, file)) return false;
         long origLastMod = file.lastModified();
         boolean elevatedOn = PrivilegeManager.Files.fileOpsOn(context);
         if (origLastMod <= 0 && elevatedOn) {
@@ -267,6 +286,7 @@ public final class RecycleBin {
             }
         }
         File target = freeName(binDir(context), file.getName());
+        if (isSameOrDescendant(file, target)) return false;
         boolean isDir = isDir(context, file);
         try {
             if (file.renameTo(target)) {
@@ -292,7 +312,7 @@ public final class RecycleBin {
                 }
                 deleteTree(target);
 
-                if (PrivilegeManager.Files.active(context) == PrivilegeManager.Backend.SHIZUKU) {
+                if (PrivilegeManager.Files.fileBackend(context) == PrivilegeManager.Backend.SHIZUKU) {
                     try {
                         if (isDir) {
                             PrivilegeManager.Files.stageTree(context, srcAbs, target);
@@ -436,7 +456,7 @@ public final class RecycleBin {
                 } catch (Exception ignored) {
                 }
 
-                if (PrivilegeManager.Files.active(context) == PrivilegeManager.Backend.SHIZUKU) {
+                if (PrivilegeManager.Files.fileBackend(context) == PrivilegeManager.Backend.SHIZUKU) {
                     try {
                         uploadTreeToElevated(context, entry.file, dstAbs, isDir);
                         if (fileExists(context, target)) {
@@ -674,13 +694,24 @@ public final class RecycleBin {
     }
 
     private static boolean copyTree(File src, File dst) {
+        return copyTree(src, dst, 0);
+    }
+
+    private static boolean copyTree(File src, File dst, int depth) {
         try {
+            if (depth > 128 || isSameOrDescendant(src, dst)) return false;
+            if (Files.isSymbolicLink(src.toPath())) {
+                File parent = dst.getParentFile();
+                if (parent != null && !parent.isDirectory() && !parent.mkdirs()) return false;
+                Files.createSymbolicLink(dst.toPath(), Files.readSymbolicLink(src.toPath()));
+                return true;
+            }
             if (src.isDirectory()) {
                 File[] kids = src.listFiles();
                 if (kids == null) return false;
                 if (!dst.isDirectory() && !dst.mkdirs()) return false;
                 for (File k : kids) {
-                    if (!copyTree(k, new File(dst, k.getName()))) return false;
+                    if (!copyTree(k, new File(dst, k.getName()), depth + 1)) return false;
                 }
                 return true;
             }

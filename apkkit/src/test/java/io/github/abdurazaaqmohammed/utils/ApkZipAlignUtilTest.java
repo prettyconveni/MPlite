@@ -1,7 +1,9 @@
 package io.github.abdurazaaqmohammed.utils;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -118,5 +120,16 @@ public class ApkZipAlignUtilTest {
         } finally {
             deleteTree(dir);
         }
+    }
+
+    @Test
+    public void mmapAlignmentCoversLibAndAssetsNativeLibsAndEmbeddedApks() {
+        assertTrue(ApkZipAlignUtil.requiresMmapAlignment("lib/arm64-v8a/libtest.so"));
+        assertTrue(ApkZipAlignUtil.requiresMmapAlignment("assets/libtest.so"));
+        assertTrue(ApkZipAlignUtil.requiresMmapAlignment(
+                "assets/xposed_modules/origin.apk"));
+        assertFalse(ApkZipAlignUtil.requiresMmapAlignment("assets/lib.so.txt"));
+        assertFalse(ApkZipAlignUtil.requiresMmapAlignment("res/lib.so"));
+        assertFalse(ApkZipAlignUtil.requiresMmapAlignment(null));
     }
 }

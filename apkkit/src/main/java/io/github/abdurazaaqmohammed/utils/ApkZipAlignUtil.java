@@ -51,14 +51,24 @@ public final class ApkZipAlignUtil {
                 || name.equals("resources.arsc");
     }
 
+    /**
+     * Entries that mmap consumers read straight out of the APK and therefore
+     * must stay STORED with 16KB-aligned data (see alignFor). Used by both the
+     * aligner and the optimizers so the two sides cannot drift apart.
+     */
+    public static boolean requiresMmapAlignment(String name) {
+        if (name == null) return false;
+        return (name.startsWith("lib/") || name.startsWith("assets/"))
+                && name.endsWith(".so")
+                || name.startsWith("assets/") && name.endsWith("/origin.apk");
+    }
+
     private static int alignFor(String name, int method) {
         if (name.equals("resources.arsc")) return ALIGN_RES_ARSC;
         // Xposed-patcher engines embed their native libs under assets/ and mmap
         // them straight out of the APK (base.apk!/...), which needs 16384-aligned
         // stored entries on Android 15+ 16KB-page devices (also satisfies 4KB devices).
-        if (method == 0 && name.startsWith("lib/") && name.endsWith(".so")) return 16384;
-        if (method == 0 && name.startsWith("assets/") && name.endsWith(".so")) return 16384;
-        if (method == 0 && name.startsWith("assets/") && name.endsWith("/origin.apk")) return 16384;
+        if (method == 0 && requiresMmapAlignment(name)) return 16384;
         return 0;
     }
 

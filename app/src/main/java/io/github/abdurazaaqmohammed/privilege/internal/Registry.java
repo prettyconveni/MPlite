@@ -31,6 +31,11 @@ public final class Registry {
         if (!BACKENDS.contains(backend)) BACKENDS.add(backend);
     }
 
+    /** Test-only reset so JVM peek-resolution tests start from an empty registry. */
+    static synchronized void clearForTest() {
+        BACKENDS.clear();
+    }
+
     public static synchronized List<PrivilegeBackend> all() {
         return Collections.unmodifiableList(new ArrayList<>(BACKENDS));
     }
@@ -44,6 +49,28 @@ public final class Registry {
         PrivilegeBackend best = null;
         for (PrivilegeBackend backend : BACKENDS) {
             if (!backend.isAvailable(context) || !backend.isAuthorized(context)) continue;
+            if (!capability.isInstance(backend)) continue;
+            if (best == null
+                    || backend.priorityFor(capability) > best.priorityFor(capability)) {
+                best = backend;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Peek counterpart of {@link #forCapability}: selects only backends
+     * whose cached tri-state peeks are definitively {@code TRUE}. Never
+     * blocks on a probe — an unknown ({@code null}) backend is skipped,
+     * exactly like a definitively unavailable one, so callers on any
+     * thread can resolve without exec'ing su or initializing a binder.
+     */
+    public static synchronized <T extends Capability> PrivilegeBackend forCapabilityPeeked(
+            Context context, Class<T> capability) {
+        PrivilegeBackend best = null;
+        for (PrivilegeBackend backend : BACKENDS) {
+            if (!Boolean.TRUE.equals(backend.peekAvailable(context))
+                    || !Boolean.TRUE.equals(backend.peekAuthorized(context))) continue;
             if (!capability.isInstance(backend)) continue;
             if (best == null
                     || backend.priorityFor(capability) > best.priorityFor(capability)) {

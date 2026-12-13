@@ -258,6 +258,20 @@
         </activity>
         <activity
             android:theme="@style/Theme.Material3.DayNight.NoActionBar"
+            android:name="io.github.abdurazaaqmohammed.ui.viewer.ClassAccessEditActivity"
+            android:exported="false"
+            android:label="@string/jasm_access_title"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+        </activity>
+        <activity
+            android:theme="@style/Theme.Material3.DayNight.NoActionBar"
+            android:name="io.github.abdurazaaqmohammed.ui.viewer.ClassAnnotationEditActivity"
+            android:exported="false"
+            android:label="@string/jasm_annotations_title"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+        </activity>
+        <activity
+            android:theme="@style/Theme.Material3.DayNight.NoActionBar"
             android:name="io.github.abdurazaaqmohammed.feature.re.ui.NativeReActivity"
             android:exported="false"
             android:label="Native Reverse Engineering"
@@ -738,6 +752,11 @@
                 android:theme="@style/Theme.Material3.DayNight.NoActionBar" />
             <activity
                 android:name="io.github.abdurazaaqmohammed.ui.viewer.EpubReaderActivity"
+                android:configChanges="orientation|screenSize|keyboardHidden"
+                android:theme="@style/Theme.Material3.DayNight.NoActionBar" />
+            <activity
+                android:name="io.github.abdurazaaqmohammed.ui.viewer.RiveViewerActivity"
+                android:exported="false"
                 android:configChanges="orientation|screenSize|keyboardHidden"
                 android:theme="@style/Theme.Material3.DayNight.NoActionBar" />
             <activity

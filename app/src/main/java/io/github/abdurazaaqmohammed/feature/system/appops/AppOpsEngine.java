@@ -33,7 +33,8 @@ import java.util.regex.Pattern;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.util.text.PackageGuards;
 import io.github.abdurazaaqmohammed.util.text.ShellQuote;
-import io.github.abdurazaaqmohammed.data.prefs.WorkingModePrefs;
+import io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs;
+import io.github.abdurazaaqmohammed.privilege.spi.PrivilegeBackend;
 
 public class AppOpsEngine {
 
@@ -66,23 +67,95 @@ public class AppOpsEngine {
         return execElevated(context, cmd, READ_TIMEOUT_SECONDS);
     }
 
+    /** Elevated channel chosen by {@link #resolveElevatedChannel} (routing priority ROOT &gt; DHIZUKU &gt; SHIZUKU). */
+    enum ElevatedChannel { NONE, ROOT, DHIZUKU, SHIZUKU }
+
+    /**
+     * Pure routing decision: the highest-priority channel that is both
+     * enabled (user intent) and currently available. An enabled-but-
+     * unavailable channel falls through to the next priority; {@code NONE}
+     * only when no enabled channel is available — matching the OR
+     * semantics of {@link #hasElevatedBackend}.
+     */
+    static ElevatedChannel resolveElevatedChannel(
+            boolean rootEnabled, boolean rootAvailable,
+            boolean dhizukuEnabled, boolean dhizukuGranted,
+            boolean shizukuEnabled, boolean shizukuReady) {
+        if (rootEnabled && rootAvailable) return ElevatedChannel.ROOT;
+        if (dhizukuEnabled && dhizukuGranted) return ElevatedChannel.DHIZUKU;
+        if (shizukuEnabled && shizukuReady) return ElevatedChannel.SHIZUKU;
+        return ElevatedChannel.NONE;
+    }
+
     public static ShellSession.ShellResult execElevated(Context context, String cmd, int timeoutSeconds) {
         lastError = "";
         ShellSession.ShellResult result;
         try {
-            WorkingModePrefs.WorkingMode mode = WorkingModePrefs.get(context);
-            if (mode == WorkingModePrefs.WorkingMode.ROOT) {
-                if (!PrivilegeManager.Root.isRootAvailable(context)) {
-                    result = new ShellSession.ShellResult(-1, "", "Root is not available");
-                } else {
+            // Channel-aware routing (Root > Dhizuku > Shizuku): the app
+            // permissions surface works through whichever channel the user
+            // enabled and authorized, including Dhizuku's device-owner
+            // shell (pm grant/revoke, cmd appops, pm suspend/... — commands
+            // the device-owner UID may run; failures surface verbatim
+            // through lastError as with every other backend). Channels are
+            // probed in priority order only until one is usable, and an
+            // enabled-but-unavailable channel falls through to the next:
+            // the command errors only when no enabled channel is available.
+            boolean rootEnabled = PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.ROOT);
+            boolean dhizukuEnabled = PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.DHIZUKU);
+            boolean shizukuEnabled = PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.SHIZUKU);
+            boolean rootAvailable = rootEnabled && PrivilegeManager.Root.isRootAvailable(context);
+            boolean dhizukuGranted = !rootAvailable && dhizukuEnabled
+                    && PrivilegeManager.Dhizuku.isPermissionGranted(context);
+            boolean dhizukuSessionUnavailable = false;
+            ShellSession dhizuku = null;
+            if (!rootAvailable && dhizukuGranted) {
+                // Registry could not hand out the Dhizuku session (e.g. the
+                // server app vanished between the grant check and the
+                // lookup): fall through like an unavailable channel
+                // instead of crashing or hard-erroring here.
+                dhizuku = shellViaDhizuku();
+                dhizukuSessionUnavailable = dhizuku == null;
+            }
+            boolean shizukuReady = !rootAvailable && dhizuku == null && shizukuEnabled
+                    && PrivilegeManager.Shizuku.ready();
+            ElevatedChannel channel = resolveElevatedChannel(rootEnabled, rootAvailable,
+                    dhizukuEnabled, dhizukuGranted && dhizuku != null,
+                    shizukuEnabled, shizukuReady);
+            switch (channel) {
+                case ROOT:
                     result = PrivilegeManager.Root.execute(context, cmd, timeoutSeconds);
+                    break;
+                case DHIZUKU: {
+                    ShellSession.Result r = dhizuku.exec(cmd, timeoutSeconds);
+                    result = new ShellSession.ShellResult(r.exitCode, r.stdout, r.stderr);
+                    break;
                 }
-            } else if (mode == WorkingModePrefs.WorkingMode.SHIZUKU) {
-                PrivilegeManager.shizuku().warmUp(context);
-                ShellSession.Result r = PrivilegeManager.shizuku().exec(cmd, timeoutSeconds);
-                result = new ShellSession.ShellResult(r.exitCode, r.stdout, r.stderr);
-            } else {
-                result = new ShellSession.ShellResult(-1, "", "Requires root or Shizuku");
+                case SHIZUKU: {
+                    ShellSession session = PrivilegeManager.shizukuExplicit();
+                    session.warmUp(context);
+                    ShellSession.Result r = session.exec(cmd, timeoutSeconds);
+                    result = new ShellSession.ShellResult(r.exitCode, r.stdout, r.stderr);
+                    break;
+                }
+                default: {
+                    // No enabled channel is available. Keep the specific
+                    // legacy messages for the conditions that produced
+                    // them before fallthrough existed.
+                    String message;
+                    if (!rootEnabled && !dhizukuEnabled && !shizukuEnabled) {
+                        message = "Requires root, Dhizuku or Shizuku";
+                    } else if (rootEnabled && !rootAvailable) {
+                        message = "Root is not available";
+                    } else if (dhizukuSessionUnavailable) {
+                        message = "Dhizuku session unavailable";
+                    } else if (shizukuEnabled && !shizukuReady) {
+                        message = "Shizuku not granted";
+                    } else {
+                        message = "Requires root, Dhizuku or Shizuku";
+                    }
+                    result = new ShellSession.ShellResult(-1, "", message);
+                    break;
+                }
             }
         } catch (Exception e) {
             result = new ShellSession.ShellResult(-1, "", e.getMessage() == null ? "Command failed" : e.getMessage());
@@ -93,12 +166,30 @@ public class AppOpsEngine {
         return result;
     }
 
-    /** True when the current working mode has an elevated backend ready to run commands. */
+    /** The Dhizuku-backed shell session when the Dhizuku channel serves it; null otherwise. */
+    private static ShellSession shellViaDhizuku() {
+        try {
+            PrivilegeBackend backend = io.github.abdurazaaqmohammed.privilege.internal.Registry
+                    .forCapability(io.github.ratul.topactivity.App.getInstance(),
+                            io.github.abdurazaaqmohammed.privilege.spi.ShellCap.class);
+            if (backend instanceof io.github.abdurazaaqmohammed.privilege.spi.ShellCap
+                    && "dhizuku".equals(backend.id())) {
+                return ((io.github.abdurazaaqmohammed.privilege.spi.ShellCap) backend).openShell();
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    /** True when any enabled channel has an elevated backend ready to run commands. */
     public static boolean hasElevatedBackend(Context context) {
         try {
-            WorkingModePrefs.WorkingMode mode = WorkingModePrefs.get(context);
-            if (mode == WorkingModePrefs.WorkingMode.ROOT) return PrivilegeManager.Root.isRootAvailable(context);
-            if (mode == WorkingModePrefs.WorkingMode.SHIZUKU) return PrivilegeManager.Shizuku.ready();
+            if (PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.ROOT)
+                    && PrivilegeManager.Root.isRootAvailable(context)) return true;
+            if (PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.DHIZUKU)
+                    && PrivilegeManager.Dhizuku.isPermissionGranted(context)) return true;
+            if (PrivilegeChannelPrefs.enabled(context, PrivilegeChannelPrefs.Channel.SHIZUKU)
+                    && PrivilegeManager.Shizuku.ready()) return true;
         } catch (Exception ignored) {
         }
         return false;

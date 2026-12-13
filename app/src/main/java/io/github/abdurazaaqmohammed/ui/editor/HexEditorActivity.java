@@ -1207,9 +1207,16 @@ public class HexEditorActivity extends BaseActivity {
                 .show();
     }
 
-    private void copyToClipboard(String text) {
-        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("hex", text));
+    private boolean copyToClipboard(String text) {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm == null) return false;
+            cm.setPrimaryClip(ClipData.newPlainText("hex", text));
+            return true;
+        } catch (RuntimeException e) {
+            new ErrorUtil(this).showError(e);
+            return false;
+        }
     }
 
     /**
@@ -1467,13 +1474,24 @@ public class HexEditorActivity extends BaseActivity {
         pm.setText(getString(R.string.search) + "…");
         pm.show();
         AppExecutors.io().execute(() -> {
-            long found = BytePatternSearch.find(this::readRange, size, pattern, startPos,
-                    forward, () -> pm.isCancelling() || isDestroyed());
+            long found = -1L;
+            Throwable error = null;
+            try {
+                found = BytePatternSearch.find(this::readRange, size, pattern, startPos,
+                        forward, () -> pm.isCancelling() || isDestroyed());
+            } catch (Throwable t) {
+                error = t;
+            }
             final long f = found;
+            final Throwable finalError = error;
             AppExecutors.runOnUiIfAlive(HexEditorActivity.this, () -> {
                 pm.dismiss();
                 busy = false;
                 if (pm.isCancelling() || isFinishing() || isDestroyed()) return;
+                if (finalError != null) {
+                    new ErrorUtil(this).showError(finalError instanceof Exception ex ? ex : new RuntimeException(finalError));
+                    return;
+                }
                 if (f >= 0) {
                     lastMatchPos = f;
                     setCursor(f, true);
@@ -2041,19 +2059,33 @@ public class HexEditorActivity extends BaseActivity {
 
     private void copyFormatted(byte[] data, int format) {
         if (data.length < 64 * 1024) {
-            copyToClipboard(formatBytesAs(data, format));
-            Extensions.showMessage(this, getString(R.string.hex_copied_n, data.length));
+            if (copyToClipboard(formatBytesAs(data, format))) {
+                Extensions.showMessage(this, getString(R.string.hex_copied_n, data.length));
+            }
             return;
         }
         ProgressManager pm = new ProgressManager(this, false).show();
         pm.setText(getString(R.string.hex_copy));
         AppExecutors.io().execute(() -> {
-            String value = formatBytesAs(data, format);
+            String value = null;
+            Throwable error = null;
+            try {
+                value = formatBytesAs(data, format);
+            } catch (Throwable t) {
+                error = t;
+            }
+            final String finalValue = value;
+            final Throwable finalError = error;
             AppExecutors.runOnUiIfAlive(HexEditorActivity.this, () -> {
                 pm.dismiss();
                 if (isFinishing() || isDestroyed()) return;
-                copyToClipboard(value);
-                Extensions.showMessage(this, getString(R.string.hex_copied_n, data.length));
+                if (finalError != null) {
+                    new ErrorUtil(this).showError(finalError instanceof Exception ex ? ex : new RuntimeException(finalError));
+                    return;
+                }
+                if (copyToClipboard(finalValue)) {
+                    Extensions.showMessage(this, getString(R.string.hex_copied_n, data.length));
+                }
             });
         });
     }

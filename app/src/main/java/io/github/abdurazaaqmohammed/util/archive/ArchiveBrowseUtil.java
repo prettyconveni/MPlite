@@ -152,6 +152,30 @@ public final class ArchiveBrowseUtil {
         return detectArchiveType(archive) == ArchiveType.ZIP;
     }
 
+    /**
+     * Returns the parent directory prefix (with trailing '/') for an archive entry
+     * path, or "" when the entry sits at archive root.
+     */
+    public static String parentDirOf(String entryPath) {
+        if (entryPath == null || entryPath.isEmpty()) return "";
+        String norm = entryPath.replace('\\', '/');
+        while (norm.startsWith("/")) norm = norm.substring(1);
+        while (norm.endsWith("/")) norm = norm.substring(0, norm.length() - 1);
+        int slash = norm.lastIndexOf('/');
+        return slash >= 0 ? norm.substring(0, slash + 1) : "";
+    }
+
+    /**
+     * Returns the leaf entry name for an archive entry path, or "" when null/empty.
+     */
+    public static String entryNameOf(String entryPath) {
+        if (entryPath == null || entryPath.isEmpty()) return "";
+        String norm = entryPath.replace('\\', '/');
+        while (norm.endsWith("/")) norm = norm.substring(0, norm.length() - 1);
+        int slash = norm.lastIndexOf('/');
+        return slash >= 0 ? norm.substring(slash + 1) : norm;
+    }
+
     /** True when the leading bytes look like a tar archive block. */
     private static boolean looksLikeTar(byte[] head, int len) {
         if (len < TAR_BLOCK) return false;

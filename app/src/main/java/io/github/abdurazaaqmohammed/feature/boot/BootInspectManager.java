@@ -9,6 +9,11 @@ import android.os.Looper;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import androidx.appcompat.app.AlertDialog;
+
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.codehasan.colorpicker.extensions.Extensions;
@@ -176,17 +181,20 @@ public class BootInspectManager {
         }
 
         // Changes were made — ask the user before overwriting the boot image
-        new MaterialAlertDialogBuilder(context)
+        AlertDialog dialog = DialogUtil.showHorizontal(BaseDialog.builder(context)
                 .setTitle("Save Changes to Boot Image?")
                 .setMessage("Modifications were detected in the ramdisk. Do you want to repack and update '" + session.originalImg.getName() + "'?")
-                .setPositiveButton(R.string.yes, (dialog, which) -> {
+                .setPositiveButton(R.string.yes, (d, which) -> {
                     executeRepack(context, session);
                 })
-                .setNegativeButton(R.string.cancel, (dialog, which) -> {
+                .setNegativeButton(R.string.cancel, (d, which) -> {
                     // Discard changes snapshot so subsequent navigation doesn't prompt again unless modified
                     session.takeSnapshot();
-                })
-                .show();
+                }));
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
     }
 
     private static void executeRepack(MainActivity context, Session session) {

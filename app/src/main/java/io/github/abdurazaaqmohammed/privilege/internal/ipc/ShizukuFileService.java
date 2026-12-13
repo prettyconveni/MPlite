@@ -567,34 +567,42 @@ public class ShizukuFileService extends IFileService.Stub {
     private static String statLineForFile(File k) {
         String name = k.getName();
         if (name.equals(".") || name.equals("..")) return null;
-        boolean isDir = k.isDirectory();
-        boolean isLink = false;
-        String modeStr = "-";
-        long mtime = k.lastModified();
         try {
             android.system.StructStat lst = android.system.Os.lstat(k.getPath());
-            isLink = android.system.OsConstants.S_ISLNK(lst.st_mode);
-            if (!isLink
-                    && !android.system.OsConstants.S_ISDIR(lst.st_mode)
-                    && !android.system.OsConstants.S_ISREG(lst.st_mode)) {
+            boolean isLink = android.system.OsConstants.S_ISLNK(lst.st_mode);
+            boolean isDir = android.system.OsConstants.S_ISDIR(lst.st_mode);
+            boolean isReg = android.system.OsConstants.S_ISREG(lst.st_mode);
+            if (!isLink && !isDir && !isReg) {
                 return null;
             }
-            int modeBits = lst.st_mode & 07777;
+            android.system.StructStat effective = lst;
+            boolean brokenLink = false;
             if (isLink) {
                 try {
-                    modeBits = android.system.Os.stat(k.getPath()).st_mode & 07777;
-                } catch (Throwable broken) {
-                    if (mtime <= 0 && lst.st_mtime > 0) mtime = lst.st_mtime * 1000L;
+                    effective = android.system.Os.stat(k.getPath());
+                    isDir = android.system.OsConstants.S_ISDIR(effective.st_mode);
+                } catch (Throwable ignored) {
+                    // Broken symlink: non-directory with lstat metadata, but
+                    // length 0 (lstat st_size is the target-path length).
+                    isDir = false;
+                    brokenLink = true;
                 }
             }
-            modeStr = Integer.toOctalString(modeBits);
+            long mtime = Math.max(0L, effective.st_mtime * 1000L);
+            long length = isDir || brokenLink ? 0L : Math.max(0L, effective.st_size);
+            String modeStr = Integer.toOctalString(effective.st_mode & 07777);
+            return name + "\037" + (isDir ? "1" : "0") + "\037"
+                    + length + "\037"
+                    + mtime + "\037"
+                    + (isLink ? "1" : "0") + "\037"
+                    + modeStr;
         } catch (Throwable ignored) {
+            boolean isDir = k.isDirectory();
+            return name + "\037" + (isDir ? "1" : "0") + "\037"
+                    + (isDir ? 0 : Math.max(0, k.length())) + "\037"
+                    + Math.max(0L, k.lastModified()) + "\037"
+                    + "0\037-";
         }
-        return name + "\037" + (isDir ? "1" : "0") + "\037"
-                + (isDir ? 0 : Math.max(0, k.length())) + "\037"
-                + Math.max(0L, mtime) + "\037"
-                + (isLink ? "1" : "0") + "\037"
-                + modeStr;
     }
 
     @Override

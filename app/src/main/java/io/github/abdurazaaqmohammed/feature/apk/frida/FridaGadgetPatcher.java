@@ -1,5 +1,9 @@
 package io.github.abdurazaaqmohammed.feature.apk.frida;
 
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 
 import android.app.Activity;
@@ -317,11 +321,10 @@ public final class FridaGadgetPatcher {
                     || failure instanceof java.net.SocketException) {
                 String reason = failure.getLocalizedMessage() != null
                         ? failure.getLocalizedMessage() : failure.toString();
-                new MaterialAlertDialogBuilder(activity)
+                showDialog(BaseDialog.builder(activity)
                         .setTitle(R.string.frida_download_required)
                         .setMessage(activity.getString(R.string.frida_download_failed, reason, "github.com"))
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show();
+                        .setNegativeButton(android.R.string.cancel, null));
             } else {
                 new ErrorUtil(activity).showError(failure);
             }
@@ -374,7 +377,7 @@ public final class FridaGadgetPatcher {
             onReady.run();
             return;
         }
-        new MaterialAlertDialogBuilder(activity)
+        showDialog(BaseDialog.builder(activity)
                 .setTitle(R.string.frida_download_required)
                 .setMessage(activity.getString(R.string.frida_download_message, "~25"))
                 .setNegativeButton(android.R.string.cancel, null)
@@ -396,8 +399,22 @@ public final class FridaGadgetPatcher {
                                 .exceptionally(e -> {
                                     showDownloadError(activity, e);
                                     return null;
-                                }))
-                .show();
+                                })));
+    }
+
+    private static AlertDialog showDialog(MaterialAlertDialogBuilder builder) {
+        AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        applyDialogChrome(dialog);
+        return dialog;
+    }
+
+    private static void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
     }
 
     /**
@@ -441,25 +458,28 @@ public final class FridaGadgetPatcher {
             Activity activity, String title, String url, File tmp,
             ThrowingConsumer<File> onDownloaded) {
         CompletableFuture<Boolean> future = new CompletableFuture<>();
-        LinearLayout root = new LinearLayout(activity);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        Context dialogContext = builder.getContext();
+        LinearLayout root = new LinearLayout(dialogContext);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (16 * activity.getResources().getDisplayMetrics().density + 0.5f);
+        int pad = UiButtons.dp(dialogContext, 16);
         root.setPadding(pad, pad, pad, pad);
-        TextView status = new TextView(activity);
+        TextView status = new TextView(dialogContext);
         status.setTextSize(14);
+        AppFont.applyTo(status);
+        status.setTextColor(com.google.android.material.color.MaterialColors.getColor(
+                dialogContext, com.google.android.material.R.attr.colorOnSurface, android.graphics.Color.BLACK));
         root.addView(status);
-        ProgressBar bar = new ProgressBar(activity, null,
+        ProgressBar bar = new ProgressBar(dialogContext, null,
                 android.R.attr.progressBarStyleHorizontal);
         bar.setMax(1000);
         root.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
+        AlertDialog dialog = showDialog(builder
                 .setTitle(title)
                 .setView(root)
-                .setNegativeButton(android.R.string.cancel, null)
-                .create();
-        dialog.show();
+                .setNegativeButton(android.R.string.cancel, null));
         final boolean[] cancelled = {false};
         dialog.setOnDismissListener(d -> cancelled[0] = true);
         AppExecutors.io().execute(() -> {

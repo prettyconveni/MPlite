@@ -1131,10 +1131,199 @@ static int run_delete_pool(int dfd, DeleteContext *ctx, int depth, pthread_mutex
     return 0;
 }
 
+static int open_chain_fd(int root_dfd, char *const *chain, size_t len) {
+    int fd = dup(root_dfd);
+    if (fd < 0) return -1;
+    for (size_t i = 0; i < len; i++) {
+        int next = openat(fd, chain[i], O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        int err = errno;
+        close(fd);
+        if (next < 0) {
+            errno = err;
+            return -1;
+        }
+        fd = next;
+    }
+    return fd;
+}
+
+static int delete_deep_tree_iterative(int root_dfd, DeleteContext *ctx,
+                                      pthread_mutex_t *progress_lock) {
+    char **chain = NULL;
+    size_t depth = 0;
+    size_t cap = 0;
+    int result = 0;
+    int saved_errno = 0;
+
+    while (result == 0) {
+        if (g_cancelled) {
+            saved_errno = ECANCELED;
+            result = -1;
+            break;
+        }
+        int cur_fd = open_chain_fd(root_dfd, chain, depth);
+        if (cur_fd < 0) {
+            if (errno == ENOENT && depth > 0) {
+                free(chain[--depth]);
+                continue;
+            }
+            saved_errno = errno;
+            result = -1;
+            break;
+        }
+        DIR *dir = fdopendir(cur_fd);
+        if (!dir) {
+            saved_errno = errno;
+            close(cur_fd);
+            result = -1;
+            break;
+        }
+        // dup(root_dfd) shares the open file description's directory cursor across climbs/re-entries.
+        rewinddir(dir);
+
+        uint64_t local_done = 0;
+        char last_name[256];
+        last_name[0] = '\0';
+        char *first_subdir = NULL;
+
+        for (;;) {
+            if (g_cancelled) {
+                saved_errno = ECANCELED;
+                result = -1;
+                break;
+            }
+            errno = 0;
+            struct dirent *entry = readdir(dir);
+            if (!entry) {
+                if (errno != 0) {
+                    saved_errno = errno;
+                    result = -1;
+                }
+                break;
+            }
+            if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+
+            bool is_dir = false;
+            if (entry->d_type == DT_DIR) {
+                is_dir = true;
+            } else if (entry->d_type == DT_UNKNOWN) {
+                struct stat st;
+                if (fstatat(cur_fd, entry->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+                    if (errno == ENOENT) continue;
+                    saved_errno = errno;
+                    result = -1;
+                    break;
+                }
+                is_dir = S_ISDIR(st.st_mode);
+            }
+
+            if (!is_dir) {
+                if (unlinkat(cur_fd, entry->d_name, 0) != 0) {
+                    if (errno == ENOENT) continue;
+                    if (errno == EISDIR) {
+                        is_dir = true;
+                    } else {
+                        saved_errno = errno;
+                        result = -1;
+                        break;
+                    }
+                } else {
+                    local_done++;
+                    snprintf(last_name, sizeof(last_name), "%s", entry->d_name);
+                    if (local_done >= 16) {
+                        record_delete_progress(ctx, progress_lock, local_done, last_name, false);
+                        local_done = 0;
+                    }
+                    continue;
+                }
+            }
+
+            if (is_dir) {
+                first_subdir = strdup(entry->d_name);
+                if (!first_subdir) {
+                    saved_errno = ENOMEM;
+                    result = -1;
+                }
+                break;
+            }
+        }
+
+        if (local_done > 0) {
+            record_delete_progress(ctx, progress_lock, local_done, last_name, false);
+        }
+        if (closedir(dir) != 0 && result == 0) {
+            saved_errno = errno;
+            result = -1;
+        }
+
+        if (result != 0) {
+            free(first_subdir);
+            break;
+        }
+
+        if (first_subdir != NULL) {
+            if (depth >= 4096) {
+                free(first_subdir);
+                saved_errno = ELOOP;
+                result = -1;
+                break;
+            }
+            if (depth == cap) {
+                size_t new_cap = cap == 0 ? 64 : cap * 2;
+                char **new_chain = (char **)realloc(chain, new_cap * sizeof(char *));
+                if (!new_chain) {
+                    free(first_subdir);
+                    saved_errno = ENOMEM;
+                    result = -1;
+                    break;
+                }
+                chain = new_chain;
+                cap = new_cap;
+            }
+            chain[depth++] = first_subdir;
+            continue;
+        }
+
+        if (depth == 0) {
+            break;
+        }
+
+        char *leaf = chain[--depth];
+        int parent_fd = open_chain_fd(root_dfd, chain, depth);
+        if (parent_fd < 0) {
+            free(leaf);
+            if (errno == ENOENT) continue;
+            saved_errno = errno;
+            result = -1;
+            break;
+        }
+        int unlink_rc = unlinkat(parent_fd, leaf, AT_REMOVEDIR);
+        int unlink_err = errno;
+        close(parent_fd);
+        if (unlink_rc != 0 && unlink_err != ENOENT) {
+            free(leaf);
+            saved_errno = unlink_err;
+            result = -1;
+            break;
+        }
+        record_delete_progress(ctx, progress_lock, 1, leaf, false);
+        free(leaf);
+    }
+
+    for (size_t i = 0; i < depth; i++) free(chain[i]);
+    free(chain);
+    close(root_dfd);
+    if (result != 0) {
+        errno = saved_errno ? saved_errno : EIO;
+        return -1;
+    }
+    return 0;
+}
+
 static int delete_dir_contents_fd(int dfd, DeleteContext *ctx, int depth,
                                   bool allow_parallel, pthread_mutex_t *progress_lock) {
     if (g_cancelled) { close(dfd); errno = ECANCELED; return -1; }
-    if (depth > 128) { close(dfd); errno = ELOOP; return -1; }
+    if (depth >= 64) { return delete_deep_tree_iterative(dfd, ctx, progress_lock); }
     DIR *dir = fdopendir(dfd);
     if (!dir) {
         int err = errno;

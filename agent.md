@@ -59,6 +59,13 @@ scope by operator decision or architecture.
     means uninstalling, which drops app data. Report the version read back from
     the built APK (`aapt2 dump badging`), not the value in `build.gradle`.
 
+12. **Reuse in-repo foundations before writing new code.** Search for an existing
+    helper, shared control or utility first (`ui/common`, `util/`, `data/prefs`,
+    feature-level shared components) and extend it instead of duplicating logic;
+    a second implementation of the same behavior is a defect even when it works.
+    When nothing fits, build the new piece as a reusable shared component rather
+    than a one-off, so the next feature reuses it.
+
 ---
 
 ## 1. Complete feature inventory

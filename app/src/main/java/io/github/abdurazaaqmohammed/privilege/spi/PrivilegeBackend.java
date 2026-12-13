@@ -33,4 +33,25 @@ public interface PrivilegeBackend {
 
     /** User has granted this backend (or it needs no grant). */
     boolean isAuthorized(Context context);
+
+    /**
+     * Non-blocking tri-state peek of {@link #isAvailable}: {@code TRUE} /
+     * {@code FALSE} from the last definitive probe, {@code null} when no
+     * definitive result is cached yet (unknown). Implementations must not
+     * exec processes or initialize binders here — only read cached state.
+     * The default ({@code null}) makes peek-based resolution skip this
+     * backend until a blocking probe or warm-up produces a result.
+     */
+    default Boolean peekAvailable(Context context) {
+        return null;
+    }
+
+    /**
+     * Non-blocking tri-state peek of {@link #isAuthorized}, same contract
+     * as {@link #peekAvailable}: cached definitive state only, {@code null}
+     * when unknown.
+     */
+    default Boolean peekAuthorized(Context context) {
+        return null;
+    }
 }

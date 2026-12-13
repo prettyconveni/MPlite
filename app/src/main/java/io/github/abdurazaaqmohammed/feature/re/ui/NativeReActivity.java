@@ -38,6 +38,7 @@ import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.apk.nativelib.ElfParser;
 import io.github.abdurazaaqmohammed.feature.arm64.Arm64DisassemblerActivity;
 import io.github.abdurazaaqmohammed.feature.arm64.util.CppDemangler;
+import io.github.abdurazaaqmohammed.feature.re.NativeReLibraries;
 import io.github.abdurazaaqmohammed.feature.re.disasm.NativeAnalyzer;
 import io.github.abdurazaaqmohammed.feature.re.disasm.NativeDisassembler;
 import io.github.abdurazaaqmohammed.feature.re.elf.ElfAnalysis;
@@ -161,6 +162,11 @@ public class NativeReActivity extends BaseActivity {
 
     private volatile NativeAnalyzer.CancelToken cancelToken;
     private volatile boolean loading;
+    /**
+     * Set once the download-on-demand gate has run for this activity instance,
+     * so declining the Capstone/Ghidra download never re-prompts mid-session.
+     */
+    private boolean reLibrariesChecked;
 
     private ElfAnalysis analysis;
     private ElfParser elf;
@@ -549,7 +555,30 @@ public class NativeReActivity extends BaseActivity {
         });
     }
 
+    /**
+     * Entry gate for the download-on-demand Capstone/Ghidra libraries: this hub
+     * is the single prompt point (other RE surfaces reuse the loaded libraries
+     * or their pure-Java/structural fallbacks). The gate proceeds immediately
+     * once decided for this instance — download, decline, cancel and failure
+     * all continue into {@link #openPathNow(File)} with whatever decoder is
+     * available, so analysis never blocks on the network result.
+     */
     private void openPath(File file) {
+        if (loading) {
+            toast(getString(R.string.native_re_analysis_running));
+            return;
+        }
+        if (reLibrariesChecked) {
+            openPathNow(file);
+            return;
+        }
+        NativeReLibraries.ensureAtEntry(this, () -> {
+            reLibrariesChecked = true;
+            openPathNow(file);
+        });
+    }
+
+    private void openPathNow(File file) {
         if (loading) {
             toast(getString(R.string.native_re_analysis_running));
             return;

@@ -367,25 +367,32 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 final java.io.File resultFile = staged;
                 AppExecutors.io().execute(() -> {
                     String updated = null;
+                    Exception readError = null;
                     try {
                         updated = readUtf8File(resultFile);
                     } catch (Exception e) {
+                        readError = e;
                         Log.e("UnifiedEditor", "Failed reading translated JSON", e);
                     } finally {
                         resultFile.delete();
                     }
                     final String finalText = updated;
+                    final Exception finalReadError = readError;
                     Activity act = getActivity();
-                    if (finalText != null && act != null && !act.isFinishing() && !act.isDestroyed()) {
-                        AppExecutors.runOnUiIfAlive(act, () -> {
-                            if (editor != null && !finalText.equals(editor.getText().toString())) {
-                                editor.setText(finalText);
-                                if (callback != null) callback.onContentModified(className);
-                                else if (act instanceof DexEditorActivity dexActivity) {
-                                    dexActivity.onContentModified(className);
+                    if (act != null && !act.isFinishing() && !act.isDestroyed()) {
+                        if (finalText != null) {
+                            AppExecutors.runOnUiIfAlive(act, () -> {
+                                if (editor != null && !finalText.equals(editor.getText().toString())) {
+                                    editor.setText(finalText);
+                                    if (callback != null) callback.onContentModified(className);
+                                    else if (act instanceof DexEditorActivity dexActivity) {
+                                        dexActivity.onContentModified(className);
+                                    }
                                 }
-                            }
-                        });
+                            });
+                        } else if (finalReadError != null) {
+                            AppExecutors.runOnUiIfAlive(act, () -> new ErrorUtil(act).showError(finalReadError));
+                        }
                     }
                 });
             });

@@ -21,10 +21,12 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.TextInputLayout;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -41,6 +43,11 @@ import io.github.abdurazaaqmohammed.feature.webpreview.detector.HtmlEntryPointRe
 import io.github.abdurazaaqmohammed.feature.webpreview.engine.WebViewEngine;
 import io.github.abdurazaaqmohammed.feature.webpreview.model.WebProject;
 import io.github.abdurazaaqmohammed.feature.webpreview.model.WebProjectType;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 
 /**
  * Project-scoped hierarchical file explorer panel inside Live Reload.
@@ -162,22 +169,33 @@ public final class ProjectFileExplorer {
         return new ArrayList<>(projectFiles);
     }
 
+    private static void showDialog(MaterialAlertDialogBuilder builder) {
+        AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
     public void promptNewFileDialog() {
         if (stateManager.isReadOnlyProject()) {
             Toast.makeText(activity, R.string.wp_lc_readonly_notice, Toast.LENGTH_SHORT).show();
             return;
         }
-        float density = activity.getResources().getDisplayMetrics().density;
-        int pad = (int) (20 * density);
-        LinearLayout box = new LinearLayout(activity);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        Context dialogContext = builder.getContext();
+        int pad = UiButtons.dp(dialogContext, 20);
+        LinearLayout box = new LinearLayout(dialogContext);
         box.setPadding(pad, pad / 2, pad, 0);
-        EditText input = new EditText(activity);
+        TextInputLayout field = MpFields.outlinedText(dialogContext,
+                activity.getString(R.string.wp_lc_new_file_hint), null, false);
+        EditText input = field.getEditText();
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        input.setHint(R.string.wp_lc_new_file_hint);
-        box.addView(input, new LinearLayout.LayoutParams(
+        box.addView(field, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        new MaterialAlertDialogBuilder(activity)
+        showDialog(builder
                 .setTitle(R.string.wp_lc_new_file)
                 .setView(box)
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
@@ -191,8 +209,7 @@ public final class ProjectFileExplorer {
                         listener.onCreateFileRequested(clean);
                     }
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     public void notifyBufferDirtyChanged() {
@@ -309,7 +326,7 @@ public final class ProjectFileExplorer {
         }
         String mime = WebViewEngine.guessMimeType(relPath);
         String msg = activity.getString(R.string.wp_lc_binary_asset_info, relPath, mime, sizeStr);
-        new MaterialAlertDialogBuilder(activity)
+        showDialog(BaseDialog.builder(activity)
                 .setTitle(R.string.wp_lc_binary_asset_title)
                 .setMessage(msg)
                 .setPositiveButton(R.string.wp_lc_copy_rel_path, (d, w) -> {
@@ -319,8 +336,7 @@ public final class ProjectFileExplorer {
                         Toast.makeText(activity, relPath, Toast.LENGTH_SHORT).show();
                     }
                 })
-                .setNegativeButton(android.R.string.ok, null)
-                .show();
+                .setNegativeButton(android.R.string.ok, null));
     }
 
     private static int badgeColorForFile(String path) {

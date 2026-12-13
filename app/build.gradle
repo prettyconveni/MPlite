@@ -4,6 +4,13 @@ plugins {
 
 apply from: rootProject.file('gradle/optional-codecs.gradle')
 
+// R8 code optimizations are opt-in: they shrink the release by ~1.16 MiB in
+// local 1.1.4 measurements but have not been validated against every
+// runtime-loaded tool pack. See proguard-no-optimize.pro.
+def mpR8Optimize = providers.gradleProperty('mp.r8Optimize')
+        .map { it.toBoolean() }
+        .getOrElse(false)
+
 android {
     compileSdk 37
     lint {
@@ -17,9 +24,17 @@ android {
         minSdk 23
         targetSdk 37
         multiDexEnabled true
-        versionCode 39
+        versionCode 40
         versionName "1.2.4"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // Locale pruning, opt-in via -PresLocales=en,zh-rCN passed explicitly
+        // on the Gradle command line. Unset (IDE/debug builds) keeps every
+        // language so development and instrumented tests are untouched.
+        def resLocales = project.findProperty('resLocales')
+        if (resLocales != null) {
+            resourceConfigurations += resLocales.split(',')
+                    .collect { it.trim() }.findAll { !it.isEmpty() }
+        }
         // Sentinel CMake arguments: part of AGP's native configuration hash,
         // so adding/removing the arm64 prebuilts forces a CMake reconfigure
         // instead of silently reusing a stale .cxx cache built the other way.
@@ -34,7 +49,11 @@ android {
 
     signingConfigs {
         release {
-            def keystoreFile = file("release.keystore")
+            // Default stays app/release.keystore; CI/local signing can point at
+            // another keystore without editing the project (RELEASE_STORE_FILE).
+            def keystorePath = System.getenv("RELEASE_STORE_FILE")
+                    ?: (project.findProperty("RELEASE_STORE_FILE") ?: "release.keystore")
+            def keystoreFile = file(keystorePath)
             if (keystoreFile.exists()) {
                 storeFile keystoreFile
                 storePassword System.getenv("RELEASE_STORE_PASSWORD") ?: (project.findProperty("RELEASE_STORE_PASSWORD") ?: System.getenv("KEYSTORE_PASSWORD") ?: "000000")
@@ -59,7 +78,14 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (!mpR8Optimize) {
+                proguardFiles 'proguard-no-optimize.pro'
+            }
         }
+        // NOTE: no extra build type for release measurement: a benchmark type
+        // would leak into aggregate tasks (test/check/connectedAndroidTest) and
+        // inflate CI. assemble*Release + the test keystore (RELEASE_STORE_FILE)
+        // covers measurement instead.
     }
 
     // "full" carries the vendored LSPatch patcher engine and its loader
@@ -127,7 +153,29 @@ android {
         jniLibs.excludes.add("**/librealm-jni.so")
         jniLibs.excludes.add("**/librocksdb.so")
         jniLibs.excludes.add("**/librocksdbjni.so")
-        jniLibs.excludes.add("**/libc++_shared.so")
+        // Rive's native library is likewise provisioned at runtime by
+        // RiveRuntimeLibs: only its Java/Kotlin classes stay in the APK and
+        // the pinned librive-android.so is downloaded on first .riv viewer
+        // open (after consent) and verified against embedded SHA-256 digests.
+        // The vendored libc++_shared.so below stays bundled: the downloaded
+        // librive-android.so needs it preloaded before it can load.
+        jniLibs.excludes.add("**/librive-android.so")
+        // The Capstone bridge and the Ghidra decompiler core are likewise
+        // runtime-downloaded (see NativeReLibraries): only their Java facades
+        // stay in the APK, and the pinned per-ABI native-re-<abi>.zip archives
+        // are downloaded on first use in the native RE hub (after consent) and
+        // verified against embedded SHA-256 digests. The CMake build below
+        // stays: it produces the downloadable artifacts.
+        jniLibs.excludes.add("**/libmp_capstone_jni.so")
+        jniLibs.excludes.add("**/libmp_ghidra.so")
+        // The Rive runtime is a C++ library that needs its C++ runtime next
+        // to it. A deterministic copy (the one from the pinned RocksDB
+        // 11.14.0 AAR, recorded in DatabaseRuntimeLibs' runtime pins) is
+        // vendored under src/main/jniLibs/<abi>/ and verified after the
+        // native libs merge (see verifyPinnedLibCppShared* below). Several
+        // other dependencies also bundle a copy, so pickFirsts stays only
+        // as the duplicate arbiter instead of failing on duplicates.
+        jniLibs.pickFirsts.add("**/libc++_shared.so")
         jniLibs.excludes.add("**/libbz2.so")
         jniLibs.excludes.add("**/liblz4.so")
         jniLibs.excludes.add("**/libsnappy.so")
@@ -165,6 +213,19 @@ abstract class BuildMpioNativeTask extends DefaultTask {
     }
 }
 
+// Pinned SHA-256 of the vendored libc++_shared.so per ABI. These are the
+// copies from the RocksDB 11.14.0 AAR (see the runtime pins in
+// DatabaseRuntimeLibs.java, which records the same digests for its
+// on-demand download); the files under src/main/jniLibs/<abi>/ must match
+// them exactly, and verifyPinnedLibCppShared* fails the build if the
+// merged native libs pick anything else.
+def libCppSharedSha256 = [
+        'arm64-v8a'  : 'b5d97c38a728afe28d341cda3369f512d35eaf9c680c1b0563cd6a63e395230f',
+        'armeabi-v7a': '38331a1efcb446eb1a0db440a8db8f41fa4fb698d15c061ab8c491426531c2c0',
+        'x86'        : '610038ed52a64e9f050ad7dce363c123cca2237542353afd8930c8d5629b47e7',
+        'x86_64'     : '39faf2d59346e65a18980f207794fab2f1faff8a8de3f087b8319a181fa16fbd',
+]
+
 androidComponents {
     onVariants(selector().all()) { variant ->
         def capName = variant.name.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + variant.name.substring(1)
@@ -173,6 +234,73 @@ androidComponents {
             task.buildScript.set(rootProject.layout.projectDirectory.file("tools/build-mpio.py"))
         }
         variant.sources.jniLibs?.addGeneratedSourceDirectory(mpioTask, { task -> task.outputDir })
+
+        def variantName = variant.name
+        def verifyTask = tasks.register("verifyPinnedLibCppShared${capName}") { task ->
+            task.group = 'verification'
+            task.description = 'Verifies merged libc++_shared.so against the pinned RocksDB-copy SHA-256 table (see DatabaseRuntimeLibs).'
+            task.doLast {
+                def candidates = []
+                def mergeTask = project.tasks.findByName("merge${capName}NativeLibs")
+                if (mergeTask != null) {
+                    mergeTask.outputs.files.files.each { File out ->
+                        if (out.isDirectory()) {
+                            out.eachFileRecurse { File f ->
+                                if (f.name == 'libc++_shared.so') candidates << f
+                            }
+                        } else if (out.name == 'libc++_shared.so') {
+                            candidates << out
+                        }
+                    }
+                }
+                if (candidates.isEmpty()) {
+                    def mergedRoot = project.layout.buildDirectory
+                            .dir("intermediates/merged_native_libs/${variantName}/out").get().asFile
+                    if (mergedRoot.isDirectory()) {
+                        mergedRoot.eachFileRecurse { File f ->
+                            if (f.name == 'libc++_shared.so') candidates << f
+                        }
+                    }
+                }
+                def checked = [] as Set
+                candidates.unique { File f -> f.canonicalPath }.each { File f ->
+                    String abi = f.parentFile.name
+                    if (!libCppSharedSha256.containsKey(abi)) return
+                    def digest = java.security.MessageDigest.getInstance('SHA-256')
+                    f.withInputStream { InputStream input ->
+                        byte[] buffer = new byte[8192]
+                        int read
+                        while ((read = input.read(buffer)) != -1) {
+                            digest.update(buffer, 0, read)
+                        }
+                    }
+                    StringBuilder hex = new StringBuilder()
+                    digest.digest().each { byte b -> hex.append(String.format('%02x', b & 0xff)) }
+                    String actual = hex.toString()
+                    String expected = libCppSharedSha256[abi]
+                    if (actual != expected) {
+                        throw new GradleException("Pinned libc++_shared.so mismatch for ${abi} in ${variantName}: " +
+                                "expected ${expected}, got ${actual} (${f.absolutePath}). " +
+                                "Vendored copies live in src/main/jniLibs/<abi>/libc++_shared.so.")
+                    }
+                    checked.add(abi)
+                }
+                if (checked.isEmpty()) {
+                    project.logger.lifecycle("verifyPinnedLibCppShared${capName}: no merged libc++_shared.so found for ${variantName}; nothing to verify.")
+                } else {
+                    project.logger.lifecycle("verifyPinnedLibCppShared${capName}: OK for ${variantName}: ${checked.sort()}")
+                }
+            }
+        }
+        verifyTask.configure { task ->
+            task.dependsOn(project.tasks.matching { it.name == "merge${capName}NativeLibs" })
+        }
+        tasks.matching { it.name == "package${capName}" }.configureEach { task ->
+            task.dependsOn(verifyTask)
+        }
+        tasks.matching { it.name == "merge${capName}NativeLibs" }.configureEach { task ->
+            task.finalizedBy(verifyTask)
+        }
     }
 }
 
@@ -288,6 +416,7 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")
     implementation 'com.squareup.okhttp3:okhttp:5.5.0'
     implementation 'com.airbnb.android:lottie:6.6.6'
+    implementation 'app.rive:rive-android:11.17.2'
     implementation 'com.caverock:androidsvg-aar:1.4'
     implementation 'com.google.re2j:re2j:1.8'
     testImplementation 'junit:junit:4.13.2'
@@ -298,3 +427,7 @@ dependencies {
     androidTestImplementation 'com.squareup.okhttp3:mockwebserver:5.5.0'
 }
 
+// Release optimization/protection pipeline: archives R8 + resource mappings,
+// emits size/duplicate/alignment/signature reports and keeps source untouched.
+// See docs/RELEASE_OPTIMIZATION.md. ABI splits are opt-in with -Pmp.abiSplits=true.
+apply from: rootProject.file('gradle/release-optimization.gradle')

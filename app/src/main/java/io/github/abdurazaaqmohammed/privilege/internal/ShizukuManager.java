@@ -68,38 +68,61 @@ public final class ShizukuManager {
         return Boolean.TRUE.equals(cachedRunning) && Boolean.TRUE.equals(cachedPermission);
     }
 
-    public static boolean isRunning() {
+    /**
+     * Blocking tri-state probe: caches only a successful ping (or a
+     * definitive pre-v11 / pre-API-23 answer). A throw (binder not yet
+     * received, dead binder IPC, ...) returns {@code null} and leaves the
+     * cache untouched — unknown when nothing definitive was ever cached —
+     * so a transient failure is never replayed as "not running".
+     */
+    public static Boolean probeRunning() {
         if (Build.VERSION.SDK_INT < 23) {
             cachedRunning = false;
-            return false;
+            return Boolean.FALSE;
         }
         try {
             if (Shizuku.isPreV11()) {
                 cachedRunning = false;
-                return false;
+                return Boolean.FALSE;
             }
             boolean running = Shizuku.pingBinder();
             cachedRunning = running;
             return running;
         } catch (Throwable e) {
-            cachedRunning = false;
-            return false;
+            return null;
         }
     }
 
-    public static boolean hasPermission() {
+    /** Boolean view of {@link #probeRunning()}: {@code false} on transient failure for this call only. */
+    public static boolean isRunning() {
+        return Boolean.TRUE.equals(probeRunning());
+    }
+
+    /**
+     * Blocking tri-state permission probe, mirroring {@link #probeRunning()}:
+     * only a successful check (or a definitive not-running answer) is
+     * cached; throws and unknown-running leave the permission cache
+     * untouched. {@code null} means unknown.
+     */
+    public static Boolean probePermission() {
+        Boolean running = probeRunning();
+        if (running == null) return null;
+        if (!running) {
+            cachedPermission = false;
+            return Boolean.FALSE;
+        }
         try {
-            if (!isRunning()) {
-                cachedPermission = false;
-                return false;
-            }
             boolean granted = Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
             cachedPermission = granted;
             return granted;
         } catch (Throwable e) {
-            cachedPermission = false;
-            return false;
+            return null;
         }
+    }
+
+    /** Boolean view of {@link #probePermission()}: {@code false} on transient failure for this call only. */
+    public static boolean hasPermission() {
+        return Boolean.TRUE.equals(probePermission());
     }
 
     public static boolean isDeniedForever() {
@@ -116,6 +139,11 @@ public final class ShizukuManager {
         } catch (Throwable e) {
             return false;
         }
+    }
+
+    public static void clearCachedState() {
+        cachedRunning = null;
+        cachedPermission = null;
     }
 
     public static void requestPermission(Activity activity,
@@ -574,18 +602,17 @@ public final class ShizukuManager {
         return localSrc.length();
     }
 
-    private static Context appContextForNative() {
+    static Context appContextForNative() {
         return io.github.ratul.topactivity.App.getInstance();
     }
 
     public static long dirSize(Context context, String path) {
         try {
             if (useShell(path)) {
-                if (ShizukuShell.isGranted() && context != null) {
-                    long fast = NativeRootManager.dirSize(context, path, 3500L);
-                    if (fast >= 0L) return fast;
-                }
-                ShizukuShell.Result r = ShizukuShell.exec("du -sk -- " + shellArg(path) + " 2>/dev/null", 60);
+                String cmd = "if command -v timeout >/dev/null 2>&1; then timeout 5 du -sk -- "
+                        + shellArg(path) + " 2>/dev/null; else du -sk -- "
+                        + shellArg(path) + " 2>/dev/null; fi";
+                ShizukuShell.Result r = ShizukuShell.exec(cmd, 60);
                 if (r == null || !r.success || r.stdout == null) return -1;
                 String[] parts = r.stdout.trim().split("\\s+");
                 return Long.parseLong(parts[0].trim()) * 1024L;
