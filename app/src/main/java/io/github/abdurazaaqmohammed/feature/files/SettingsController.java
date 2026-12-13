@@ -462,6 +462,7 @@ public class SettingsController {
         }
 
         setupInstallInfoSetting(settingsDialog);
+        setupSystemInstallerTakeover(settingsDialog);
 
         CheckBox autosign = settingsDialog.findViewById(R.id.autosign);
         autosign.setChecked(settings.getBoolean("autosign", true));
@@ -2017,6 +2018,77 @@ public class SettingsController {
         }
 
         refreshStatus.run();
+    }
+
+    private void setupSystemInstallerTakeover(ViewFinder root) {
+        com.google.android.material.materialswitch.MaterialSwitch takeoverSwitch =
+                root.findViewById(R.id.systemInstallerTakeoverSwitch);
+        TextView statusTv = root.findViewById(R.id.systemInstallerTakeoverStatusTv);
+        View installBtn = root.findViewById(R.id.btnInstallTakeoverModule);
+        if (takeoverSwitch == null || statusTv == null || installBtn == null) return;
+
+        // The refresh runnable re-arms itself from the toggle listener, so it
+        // cannot reference its own local directly (javac: "might not have been
+        // initialized"). The holder is filled before any callback can run.
+        final Runnable[] refreshRef = new Runnable[1];
+        Runnable refresh = () -> AppExecutors.io().execute(() -> {
+            io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.Status status =
+                    io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.queryStatus();
+            AppExecutors.runOnUiIfAlive(activity, () -> {
+                takeoverSwitch.setOnCheckedChangeListener(null);
+                takeoverSwitch.setChecked(status.takeoverEnabled);
+                takeoverSwitch.setEnabled(status.rootAvailable);
+                installBtn.setEnabled(status.rootAvailable);
+
+                if (!status.rootAvailable) {
+                    statusTv.setText(R.string.system_installer_status_no_root);
+                } else if (!status.moduleInstalled) {
+                    statusTv.setText(R.string.system_installer_status_not_installed);
+                } else if (status.rebootRequired) {
+                    statusTv.setText(R.string.system_installer_status_reboot_required);
+                } else if (status.takeoverEnabled) {
+                    statusTv.setText(R.string.system_installer_status_active);
+                } else {
+                    statusTv.setText(R.string.system_installer_status_paused);
+                }
+
+                takeoverSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                    takeoverSwitch.setEnabled(false);
+                    AppExecutors.io().execute(() -> {
+                        io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.CommandResult res =
+                                io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.setTakeoverEnabled(activity, isChecked);
+                        AppExecutors.runOnUiIfAlive(activity, () -> {
+                            if (!res.success && !res.output.isEmpty()) {
+                                Extensions.showMessage(activity, res.output);
+                            }
+                            refreshRef[0].run();
+                        });
+                    });
+                });
+            });
+        });
+        refreshRef[0] = refresh;
+
+        installBtn.setOnClickListener(v -> {
+            installBtn.setEnabled(false);
+            Extensions.showMessage(activity, R.string.system_installer_installing_module);
+            AppExecutors.io().execute(() -> {
+                io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.CommandResult res =
+                        io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.installOrUpdateModule(activity);
+                AppExecutors.runOnUiIfAlive(activity, () -> {
+                    if (res.success) {
+                        Extensions.showMessage(activity, R.string.system_installer_install_success);
+                    } else {
+                        Extensions.showMessage(activity, res.output.isEmpty()
+                                ? activity.getString(R.string.system_installer_install_failed)
+                                : res.output);
+                    }
+                    refresh.run();
+                });
+            });
+        });
+
+        refresh.run();
     }
 
     private void setupInstallInfoSetting(ViewFinder root) {
