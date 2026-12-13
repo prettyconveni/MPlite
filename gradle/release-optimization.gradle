@@ -352,7 +352,17 @@ tasks.register('archiveReleaseOptimization') {
     description = 'Archives R8/resource mappings and generates size, duplicate, alignment and signature reports for release APKs.'
 
     inputs.dir(mappingRoot)
-    inputs.dir(apkRoot)
+    // Release variants' APK output only. apkRoot is the parent of the debug outputs
+    // too, and declaring it made this task consume packageFullDebug's output with no
+    // ordering against it, so `assembleFullRelease assembleFullDebug` failed with
+    // "uses this output ... without declaring an explicit or implicit dependency".
+    // A fileTree that excludes the debug build-type directories is an input Gradle
+    // tracks precisely, and it stays valid when those directories do not exist yet.
+    inputs.files(fileTree(apkRoot) {
+        include '**/*.apk'
+        include '**/output-metadata.json'
+        exclude '**/debug/**'
+    })
     // resMapRoot only exists when AGP resource optimization (AAPT2 resource-path
     // shortening) is enabled. The MPlite fork sets
     // android.enableResourceOptimizations=false so built APKs keep their original
@@ -486,3 +496,12 @@ tasks.register('archiveReleaseOptimization') {
 tasks.matching { it.name ==~ /assemble[A-Z].*Release/ }.configureEach {
     finalizedBy(tasks.named('archiveReleaseOptimization'))
 }
+
+// NOTE on inputs: this task used to declare inputs.dir(apkRoot), and apkRoot is
+// app/build/outputs/apk — the parent of every variant's output directory, not just
+// release ones. That made `assembleFullRelease assembleFullDebug` fail with
+// "uses this output of task packageFullDebug without declaring an explicit or
+// implicit dependency". The input is now a fileTree restricted to release outputs
+// (see the inputs.files block above); do not widen it back to apkRoot, and do not
+// "fix" a recurrence with mustRunAfter — ordering keeps the graph legal while the
+// task still consumes a tree it does not own.
