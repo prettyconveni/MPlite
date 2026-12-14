@@ -71,6 +71,9 @@
                         android:orientation="vertical"
                         android:padding="16dp">
 
+                        <!-- Card header carries the title, so the switch stays
+                             label-less: repeating it printed the same line twice
+                             on-device. -->
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -83,9 +86,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
-                            android:tag="setting_item"
-                            android:text="@string/system_installer_takeover_title"
-                            android:textSize="14sp" />
+                            android:tag="setting_item" />
 
                         <TextView
                             android:id="@+id/systemInstallerTakeoverStatusTv"
