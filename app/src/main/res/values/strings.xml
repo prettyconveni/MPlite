@@ -3749,7 +3749,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
 <string name="system_installer_installing_module">Installing Zygisk module…</string>
 <string name="system_installer_install_success">Zygisk module installed. Reboot once to activate hook.</string>
 <string name="system_installer_install_failed">Failed to install Zygisk module.</string>
-<string name="system_installer_status_no_root">Root access unavailable; Zygisk module cannot be managed.</string>
+<string name="system_installer_status_no_root">Root access unavailable; Zygisk module cannot be managed. Grant this app root in KernelSU / Magisk and retry.</string>
 <string name="system_installer_status_not_installed">Zygisk module not installed yet. Install it first, then reboot.</string>
 <string name="system_installer_status_reboot_required">Module installed/updated — reboot device to activate system_server hook.</string>
 <string name="system_installer_status_active">Active: system package install requests are routed to MPlite.</string>

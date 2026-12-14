@@ -47,6 +47,66 @@
                      features below it appear only while the switch is on.
                      The three channels can coexist. -->
 
+                <!-- System installer takeover (Zygisk). Lives here rather than on
+                     the Behavior page: it needs root and a reboot, so it belongs
+                     with the other elevated capabilities. The block stays visible
+                     and disabled when root is missing — KernelSU does not grant
+                     su until the user approves this app, and hiding the card would
+                     read as "the feature vanished" instead of "go grant root". -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/sectionInstallerTakeoverCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:outlineSpotShadowColor="@android:color/transparent"
+                    app:cardElevation="0dp"
+                    app:cardCornerRadius="8dp"
+                    app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                    app:strokeWidth="1dp"
+                    app:strokeColor="?attr/colorOutlineVariant">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/system_installer_takeover_title"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/systemInstallerTakeoverSwitch"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:tag="setting_item"
+                            android:text="@string/system_installer_takeover_title"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/systemInstallerTakeoverStatusTv"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:tag="setting_item"
+                            android:text="@string/system_installer_takeover_summary"
+                            android:textSize="12sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnInstallTakeoverModule"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:tag="setting_item"
+                            android:text="@string/system_installer_install_module" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
                 <!-- Root channel -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/sectionRootCard"

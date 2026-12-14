@@ -232,6 +232,9 @@ public class SettingsController {
 
     private void bindRootPage(ViewFinder root, SharedPreferences settings) {
         setupAccessSettings(root, settings);
+        // Installer takeover is a root-gated, reboot-scoped capability, so it is
+        // bound with the other elevated settings rather than on the Behavior page.
+        setupSystemInstallerTakeover(root);
     }
 
     private void bindGeneralPage(ViewFinder settingsDialog, SharedPreferences settings) {
@@ -462,7 +465,6 @@ public class SettingsController {
         }
 
         setupInstallInfoSetting(settingsDialog);
-        setupSystemInstallerTakeover(settingsDialog);
 
         CheckBox autosign = settingsDialog.findViewById(R.id.autosign);
         autosign.setChecked(settings.getBoolean("autosign", true));

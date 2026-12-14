@@ -3917,7 +3917,7 @@ Layout Inspector
 <string name="system_installer_installing_module">正在安装 Zygisk 模块…</string>
 <string name="system_installer_install_success">Zygisk 模块已安装，重启一次设备即可激活 Hook。</string>
 <string name="system_installer_install_failed">Zygisk 模块安装失败。</string>
-<string name="system_installer_status_no_root">未获取到 Root 权限，无法管理 Zygisk 模块。</string>
+<string name="system_installer_status_no_root">未获取到 Root 权限，无法管理 Zygisk 模块。请在 KernelSU / Magisk 管理器中为本应用授权后重试。</string>
 <string name="system_installer_status_not_installed">尚未安装 Zygisk 模块，请先点击下方按钮安装并重启。</string>
 <string name="system_installer_status_reboot_required">模块已安装/更新，重启设备后 system_server Hook 即可生效。</string>
 <string name="system_installer_status_active">已生效：系统安装请求将直接跳转至 MPlite。</string>
