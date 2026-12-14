@@ -1,6 +1,7 @@
 package io.github.abdurazaaqmohammed.ui.viewer;
 
 import io.github.abdurazaaqmohammed.feature.apk.InstallerConfig;
+import io.github.abdurazaaqmohammed.feature.apk.ApkQuickPanel;
 
 import android.content.Intent;
 import android.database.Cursor;
@@ -140,6 +141,17 @@ public class SharedEntryActivity extends BaseActivity {
     private TextView archiveHint;
     private TextView saveHint;
 
+    // Package card + install button (see ApkQuickPanel); null-safe because the
+    // layout ids only exist in the shared-entry layout.
+    private View apkCard;
+    private TextView apkStatusView;
+    private TextView apkMetaView;
+    private TextView apkSignatureView;
+    private TextView apkPermissionsView;
+    private MaterialButton installBtn;
+    private TextView installHintView;
+    private ApkQuickPanel apkPanel;
+
     private static final class ItemState {
         Uri uri;
         String name;
@@ -185,6 +197,20 @@ public class SharedEntryActivity extends BaseActivity {
         hexHint = findViewById(R.id.sharedEntryHexHint);
         archiveHint = findViewById(R.id.sharedEntryArchiveHint);
         saveHint = findViewById(R.id.sharedEntrySaveHint);
+
+        apkCard = findViewById(R.id.sharedEntryApkCard);
+        apkStatusView = findViewById(R.id.sharedEntryApkStatus);
+        apkMetaView = findViewById(R.id.sharedEntryApkMeta);
+        apkSignatureView = findViewById(R.id.sharedEntryApkSignature);
+        apkPermissionsView = findViewById(R.id.sharedEntryApkPermissions);
+        installBtn = findViewById(R.id.sharedEntryInstall);
+        installHintView = findViewById(R.id.sharedEntryInstallHint);
+        if (apkCard != null && apkStatusView != null && apkMetaView != null
+                && apkSignatureView != null && apkPermissionsView != null
+                && installBtn != null && installHintView != null) {
+            apkPanel = new ApkQuickPanel(this, apkCard, apkStatusView, apkMetaView,
+                    apkSignatureView, apkPermissionsView, installBtn, installHintView);
+        }
 
         parseIntent(getIntent());
         if (uris.isEmpty() && (sharedText == null || sharedText.isEmpty())) {
@@ -582,6 +608,7 @@ public class SharedEntryActivity extends BaseActivity {
             setAction(locateBtn, locateHint, false,
                     getString(R.string.shared_entry_no_path_hint));
             updateWebPreviewCapability();
+            if (apkPanel != null) apkPanel.hide();
             return;
         }
         nameView.setText(item.name != null ? item.name : getString(R.string.shared_entry_unknown));
@@ -642,8 +669,30 @@ public class SharedEntryActivity extends BaseActivity {
             pathHintView.setText(hint);
             setAction(locateBtn, locateHint, false, getString(hint));
         }
+        renderApkPanel(item);
         renderFileList();
         updateWebPreviewCapability();
+    }
+
+    /**
+     * Feeds the package card for the current selection. Only an installable
+     * package (single .apk or a .apks/.xapk/.apkm bundle) with a readable
+     * on-disk path can be installed, so "no path" is shown as a blocked state
+     * by {@link ApkQuickPanel} rather than a button that fails on click.
+     */
+    private void renderApkPanel(ItemState item) {
+        if (apkPanel == null) return;
+        if (item == null) {
+            apkPanel.hide();
+            return;
+        }
+        File installable = null;
+        if (!item.resolving && item.resolved != null && item.resolved.path != null
+                && !item.resolved.inaccessible && !item.resolved.otherProfile) {
+            File candidate = new File(item.resolved.path);
+            if (candidate.isFile() && candidate.canRead()) installable = candidate;
+        }
+        apkPanel.bind(installable, item.name, item.mime);
     }
 
     private boolean allDone() {

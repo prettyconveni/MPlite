@@ -1,0 +1,417 @@
+package io.github.abdurazaaqmohammed.feature.apk;
+
+import android.app.Activity;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.text.TextUtils;
+import android.view.View;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import com.google.android.material.button.MaterialButton;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.List;
+import java.util.Locale;
+import java.util.TreeSet;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+
+/**
+ * Package card for {@code SharedEntryActivity}: shows what the shared APK is and
+ * installs it.
+ *
+ * <p>Why it exists instead of inline code in the activity: the activity is
+ * already ~1500 lines and this panel needs its own background work (manifest
+ * parse, signature verification, installed-version comparison) plus a cancel
+ * token so a fast re-selection cannot paint stale data.
+ *
+ * <p>Everything reuses the app's own install stack:
+ * {@link ApkInfoLoader} for label/version/SDK/signature,
+ * {@link ApkInstallAnalysis} for the installed-vs-candidate comparison, and
+ * {@link ApkInstallDialogHelper} for the actual install (root/Shizuku with a
+ * plain-intent fallback).
+ */
+public final class ApkQuickPanel {
+
+    private final Activity activity;
+    private final View card;
+    private final TextView statusView;
+    private final TextView metaView;
+    private final TextView signatureView;
+    private final TextView permissionView;
+    private final TextView hintView;
+    private final MaterialButton installButton;
+
+    @Nullable
+    private File apkFile;
+    @Nullable
+    private File splitArchive;
+    @Nullable
+    private String displayName;
+    @Nullable
+    private ApkInfoLoader loader;
+    /** Invalidates callbacks from a previous selection. */
+    private int generation;
+
+    public ApkQuickPanel(@NonNull Activity activity, @NonNull View card,
+                         @NonNull TextView statusView, @NonNull TextView metaView,
+                         @NonNull TextView signatureView, @NonNull TextView permissionView,
+                         @NonNull MaterialButton installButton, @NonNull TextView hintView) {
+        this.activity = activity;
+        this.card = card;
+        this.statusView = statusView;
+        this.metaView = metaView;
+        this.signatureView = signatureView;
+        this.permissionView = permissionView;
+        this.installButton = installButton;
+        this.hintView = hintView;
+        installButton.setOnClickListener(v -> install());
+    }
+
+    /**
+     * Shows the card when the selection is an installable package.
+     *
+     * @param file     resolved on-disk file, or null when no readable path is known
+     * @param name     display name used to detect the package kind
+     * @param mime     intent mime, may be null
+     */
+    public void bind(@Nullable File file, @Nullable String name, @Nullable String mime) {
+        int kind = kindOf(name, mime);
+        if (kind == KIND_NONE) {
+            hide();
+            return;
+        }
+        generation++;
+        int token = generation;
+        if (loader != null) {
+            loader.cancel();
+            loader = null;
+        }
+        apkFile = kind == KIND_APK ? file : null;
+        splitArchive = kind == KIND_SPLIT ? file : null;
+        displayName = name;
+
+        card.setVisibility(View.VISIBLE);
+        installButton.setVisibility(View.VISIBLE);
+        statusView.setText(R.string.shared_entry_apk_status_new);
+        metaView.setText("");
+        signatureView.setVisibility(View.GONE);
+        permissionView.setText("");
+        hintView.setVisibility(View.GONE);
+        installButton.setEnabled(true);
+
+        if (file == null || !file.isFile()) {
+            // Shared from a cloud/other-profile source: the install needs a real
+            // file, so this is a hard block with an explanation rather than a
+            // button that fails later.
+            metaView.setText(R.string.shared_entry_apk_parse_failed);
+            installButton.setEnabled(false);
+            hintView.setVisibility(View.VISIBLE);
+            hintView.setText(R.string.shared_entry_apk_need_path);
+            return;
+        }
+
+        if (kind == KIND_SPLIT) {
+            installButton.setText(R.string.shared_entry_apk_install);
+            loadSplitSummary(file, token);
+            return;
+        }
+        installButton.setText(R.string.shared_entry_apk_install);
+        loadApkDetails(file, token);
+    }
+
+    public void hide() {
+        generation++;
+        if (loader != null) {
+            loader.cancel();
+            loader = null;
+        }
+        apkFile = null;
+        splitArchive = null;
+        card.setVisibility(View.GONE);
+        installButton.setVisibility(View.GONE);
+        hintView.setVisibility(View.GONE);
+    }
+
+    // ------------------------------------------------------------- detection --
+
+    private static final int KIND_NONE = 0;
+    private static final int KIND_APK = 1;
+    private static final int KIND_SPLIT = 2;
+
+    private static int kindOf(@Nullable String name, @Nullable String mime) {
+        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".apks") || lower.endsWith(".xapk") || lower.endsWith(".apkm")) {
+            return KIND_SPLIT;
+        }
+        if (lower.endsWith(".apk")) return KIND_APK;
+        return "application/vnd.android.package-archive".equalsIgnoreCase(mime) ? KIND_APK : KIND_NONE;
+    }
+
+    // --------------------------------------------------------------- loading --
+
+    private void loadApkDetails(@NonNull File apk, int token) {
+        ApkInfoLoader localLoader = new ApkInfoLoader(activity, apk, new ApkInfoLoader.Listener() {
+            @Override
+            public void onBasic(ApkInfoLoader.Basic basic) {
+                if (token != generation) return;
+                AppExecutors.runOnUiIfAlive(activity, () -> {
+                    if (token != generation) return;
+                    metaView.setText(buildMeta(basic, apk));
+                });
+            }
+
+            @Override
+            public void onEntries(int entryCount) {
+            }
+
+            @Override
+            public void onSignature(String label, boolean analyzed, String certSha256, boolean clickable) {
+                if (token != generation) return;
+                AppExecutors.runOnUiIfAlive(activity, () -> {
+                    if (token != generation) return;
+                    String schemes = TextUtils.isEmpty(label)
+                            ? activity.getString(R.string.shared_entry_apk_unknown) : label;
+                    String sha = TextUtils.isEmpty(certSha256)
+                            ? activity.getString(R.string.shared_entry_apk_unknown) : certSha256;
+                    signatureView.setVisibility(View.VISIBLE);
+                    signatureView.setText(activity.getString(R.string.shared_entry_apk_signature, schemes, sha));
+                });
+            }
+
+            @Override
+            public void onProtection(boolean protectedApk, String summary) {
+            }
+
+            @Override
+            public void onNative(boolean il2cpp, boolean nativeLibs, boolean flutter) {
+            }
+
+            @Override
+            public void onInvalid() {
+                if (token != generation) return;
+                AppExecutors.runOnUiIfAlive(activity, () -> {
+                    if (token != generation) return;
+                    metaView.setText(R.string.shared_entry_apk_parse_failed);
+                    installButton.setEnabled(true);
+                });
+            }
+        });
+        loader = localLoader;
+        localLoader.start();
+
+        // Installed-vs-candidate comparison and permission/ABI facts are cheap
+        // enough to run right after, but must not block the UI.
+        AppExecutors.io().execute(() -> {
+            String status = null;
+            String permissions = null;
+            try {
+                ApkInstallAnalysis analysis = ApkInstallAnalysis.analyze(activity, apk);
+                status = describe(analysis);
+            } catch (Throwable ignored) {
+            }
+            try {
+                permissions = permissionSummary(apk);
+            } catch (Throwable ignored) {
+            }
+            String finalStatus = status;
+            String finalPermissions = permissions;
+            if (token != generation) return;
+            AppExecutors.runOnUiIfAlive(activity, () -> {
+                if (token != generation) return;
+                if (finalStatus != null) statusView.setText(finalStatus);
+                if (finalPermissions != null) permissionView.setText(finalPermissions);
+            });
+        });
+    }
+
+    /** Comparison against the installed copy, phrased for the card header. */
+    @NonNull
+    private String describe(@NonNull ApkInstallAnalysis analysis) {
+        if (analysis.signerRelation == ApkInstallAnalysis.SIGNER_DIFFERENT) {
+            return activity.getString(R.string.shared_entry_apk_status_signer_mismatch);
+        }
+        if (!analysis.installed) {
+            return activity.getString(R.string.shared_entry_apk_status_new);
+        }
+        String installed = TextUtils.isEmpty(analysis.installedVersionName)
+                ? activity.getString(R.string.shared_entry_apk_unknown) : analysis.installedVersionName;
+        String candidate = TextUtils.isEmpty(analysis.versionName)
+                ? activity.getString(R.string.shared_entry_apk_unknown) : analysis.versionName;
+        switch (analysis.versionRelation) {
+            case ApkInstallAnalysis.VERSION_NEWER:
+                return activity.getString(R.string.shared_entry_apk_status_upgrade, installed, candidate);
+            case ApkInstallAnalysis.VERSION_OLDER:
+                return activity.getString(R.string.shared_entry_apk_status_downgrade, installed, candidate);
+            case ApkInstallAnalysis.VERSION_SAME:
+                return activity.getString(R.string.shared_entry_apk_status_same, installed);
+            default:
+                return activity.getString(R.string.shared_entry_apk_status_reinstall, candidate);
+        }
+    }
+
+    @NonNull
+    private String buildMeta(@NonNull ApkInfoLoader.Basic basic, @NonNull File apk) {
+        List<String> rows = new ArrayList<>();
+        rows.add(activity.getString(R.string.shared_entry_apk_meta_package) + ": "
+                + (TextUtils.isEmpty(basic.packageName)
+                ? activity.getString(R.string.shared_entry_apk_unknown) : basic.packageName));
+        String version = TextUtils.isEmpty(basic.versionName)
+                ? String.valueOf(basic.versionCode) : basic.versionName + " (" + basic.versionCode + ")";
+        rows.add(activity.getString(R.string.shared_entry_apk_meta_version) + ": " + version);
+        rows.add(activity.getString(R.string.shared_entry_apk_meta_sdk) + ": "
+                + (basic.minSdk > 0 ? basic.minSdk : "?") + " → " + basic.targetSdk);
+        rows.add(activity.getString(R.string.shared_entry_apk_meta_size) + ": "
+                + android.text.format.Formatter.formatShortFileSize(activity, apk.length()));
+        String abis = abiSummary(apk);
+        if (!TextUtils.isEmpty(abis)) {
+            rows.add(activity.getString(R.string.shared_entry_apk_meta_abi) + ": " + abis);
+        }
+        return TextUtils.join("\n", rows);
+    }
+
+    /** Reads the manifest directly: PackageManager needs a readable path too. */
+    @Nullable
+    private String permissionSummary(@NonNull File apk) {
+        try {
+            PackageManager pm = activity.getPackageManager();
+            PackageInfo info = pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_PERMISSIONS);
+            if (info == null || info.requestedPermissions == null) return null;
+            int total = info.requestedPermissions.length;
+            int dangerous = 0;
+            for (String permission : info.requestedPermissions) {
+                try {
+                    android.content.pm.PermissionInfo pi = pm.getPermissionInfo(permission, 0);
+                    if ((pi.protectionLevel & android.content.pm.PermissionInfo.PROTECTION_DANGEROUS) != 0) {
+                        dangerous++;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            return activity.getString(R.string.shared_entry_apk_meta_permissions) + ": " + total
+                    + (dangerous > 0 ? " (" + dangerous + "\u26a0)" : "");
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** ABI list straight from the zip, so split/empty payloads are visible too. */
+    @Nullable
+    private static String abiSummary(@NonNull File apk) {
+        TreeSet<String> abis = new TreeSet<>();
+        try (ZipFile zip = new ZipFile(apk)) {
+            Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                String path = entries.nextElement().getName();
+                if (!path.startsWith("lib/")) continue;
+                int slash = path.indexOf('/', 4);
+                if (slash > 4) abis.add(path.substring(4, slash));
+            }
+        } catch (Throwable ignored) {
+        }
+        return abis.isEmpty() ? null : TextUtils.join(", ", abis);
+    }
+
+    private void loadSplitSummary(@NonNull File archive, int token) {
+        AppExecutors.io().execute(() -> {
+            int count = 0;
+            try (ZipFile zip = new ZipFile(archive)) {
+                Enumeration<? extends ZipEntry> entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    String path = entries.nextElement().getName();
+                    if (path.toLowerCase(Locale.ROOT).endsWith(".apk")) count++;
+                }
+            } catch (Throwable ignored) {
+            }
+            int finalCount = count;
+            if (token != generation) return;
+            AppExecutors.runOnUiIfAlive(activity, () -> {
+                if (token != generation) return;
+                metaView.setText(activity.getString(R.string.shared_entry_apk_meta_size) + ": "
+                        + android.text.format.Formatter.formatShortFileSize(activity, archive.length()));
+                installButton.setText(activity.getString(R.string.shared_entry_apk_install_splits, finalCount));
+                installButton.setEnabled(finalCount > 0);
+                if (finalCount == 0) {
+                    hintView.setVisibility(View.VISIBLE);
+                    hintView.setText(R.string.shared_entry_apk_extract_failed);
+                }
+            });
+        });
+    }
+
+    // ---------------------------------------------------------------- install --
+
+    private void install() {
+        if (splitArchive != null) {
+            installSplitArchive(splitArchive);
+            return;
+        }
+        if (apkFile != null && apkFile.isFile()) {
+            new ApkInstallDialogHelper(activity).installSingleApk(apkFile);
+        }
+    }
+
+    private void installSplitArchive(@NonNull File archive) {
+        installButton.setEnabled(false);
+        hintView.setVisibility(View.VISIBLE);
+        hintView.setText(R.string.shared_entry_apk_extracting);
+        AppExecutors.io().execute(() -> {
+            File dir = new File(activity.getCacheDir(), "shared_entry_splits/" + Math.abs(archive.getName().hashCode()));
+            List<File> extracted = new ArrayList<>();
+            String failure = null;
+            try {
+                deleteChildren(dir);
+                if (!dir.exists() && !dir.mkdirs()) throw new java.io.IOException("mkdirs failed");
+                try (ZipFile zip = new ZipFile(archive)) {
+                    Enumeration<? extends ZipEntry> entries = zip.entries();
+                    while (entries.hasMoreElements()) {
+                        ZipEntry entry = entries.nextElement();
+                        String name = entry.getName();
+                        if (entry.isDirectory() || !name.toLowerCase(Locale.ROOT).endsWith(".apk")) continue;
+                        File out = new File(dir, new File(name).getName());
+                        try (InputStream in = zip.getInputStream(entry);
+                             FileOutputStream os = new FileOutputStream(out, false)) {
+                            byte[] buffer = new byte[16384];
+                            int read;
+                            while ((read = in.read(buffer)) != -1) os.write(buffer, 0, read);
+                        }
+                        extracted.add(out);
+                    }
+                }
+                if (extracted.isEmpty()) failure = "empty";
+            } catch (Throwable t) {
+                failure = t.toString();
+            }
+            String finalFailure = failure;
+            AppExecutors.runOnUiIfAlive(activity, () -> {
+                hintView.setVisibility(View.GONE);
+                installButton.setEnabled(true);
+                if (finalFailure != null || extracted.isEmpty()) {
+                    hintView.setVisibility(View.VISIBLE);
+                    hintView.setText(R.string.shared_entry_apk_extract_failed);
+                    return;
+                }
+                new ApkInstallDialogHelper(activity).installSplitApks(extracted, displayName);
+            });
+        });
+    }
+
+    private static void deleteChildren(@NonNull File dir) {
+        File[] children = dir.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            //noinspection ResultOfMethodCallIgnored
+            child.delete();
+        }
+    }
+}
