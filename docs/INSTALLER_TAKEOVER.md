@@ -55,7 +55,7 @@ before the window exists, and AppCompat throws on a non-AppCompat theme. It
 stages the URI into `cacheDir/installer_takeover/` (6-hour sweep) and opens
 `SharedEntryActivity`, using a Toast rather than the Snackbar helper.
 
-## Installing the module from the app
+## History — installing the Zygisk module from the app (removed in 1.2.18)
 
 `DefaultInstallerManager.installOrUpdateModule` extracts the bundled zip into
 `cacheDir` and runs **one** root script (one `su -c`, 90 s cap) that:
@@ -95,7 +95,7 @@ probes `/data/adb/modules/*/zygisk` (plus `*zygisk*` module ids) and appends
 "no Zygisk provider detected" to the status line when nothing would load the
 payload.
 
-## Hook safety (read before enabling anything)
+## History — hook safety (the Zygisk hook is gone; kept for the crash analysis)
 
 The system_server hook is **inert by default**. `postServerSpecialize` returns
 immediately unless `/data/adb/mplite_hook_experimental` exists, and it mirrors
@@ -156,7 +156,7 @@ bundled `.so` exceeds 64 KB or references `libc++_shared`.
   module in the manager (or remove `modules/<id>/disable`) before rebooting to
   test a new payload.
 
-## Why the takeover now runs through LSPosed, not a zygisk module
+## History — why LSPosed was tried (also removed in 1.2.18)
 
 Two mechanisms were measured on this device (OnePlus PJZ110, ColorOS, Android 17,
 SDK 37) before this one:
@@ -264,49 +264,60 @@ Not ported from InxLocker, deliberately:
 - `OplusPackageInstallInterceptManager` bypass: that class does not exist in this
   ROM's `services.jar` (checked all four dex files).
 
-## Root-based takeover without Xposed (verified pieces)
+## Root-based takeover (no Xposed, no Zygisk)
 
-Removing Xposed entirely is safe because MPlite's takeover does not need it —
-the same redirect is reachable from root:
+The hook is gone. What ships instead is a root switch plus a watchdog module.
 
-1. `pm disable com.android.packageinstaller/.InstallStart` — disabling only that
-   entry activity (never the package) makes `content://` APK intents fall through
-   to the next candidate. Measured on device: resolution moved to
-   `com.rosan.installer.x.revived`, and after also disabling InstallerX's
-   `InstallerActivity` it became `com.android.internal.app.ResolverActivity`
-   (the real chooser) with MPlite's `SystemPackageInstallerActivity` listed.
-2. `PackageInstallerService` lives in system_server and does not depend on that
-   activity, so the disable cannot block installation itself. The only known
-   side effect is an OEM component that launches `.InstallStart` by explicit
-   ComponentName getting `ActivityNotFoundException`.
-3. `watchdog_module/` (APatch module `mplite_watchdog`) guarantees the disable can
-   never outlive a failed boot:
+### Enabling is two steps, and that is not optional
 
-   | script | action |
-   |---|---|
-   | `post-fs-data.sh` | if `disabled_by_mplite=1`, increment `fail_count` |
-   | `service.sh` | `fail_count >= 2` → wait for `service check package`, `pm enable` the component, confirm via dumpsys, then clear the flag |
-   | `boot-completed.sh` | healthy boot: reset `fail_count=0`, keep the flag |
+Measured on device: with only `com.android.packageinstaller/.InstallStart`
+disabled, `resolve-activity` returned `com.rosan.installer.x.revived` — the
+user's previous third-party installer — so the tap still never reached MPlite.
+The platform installer is pinned *while it is enabled*, which hides whoever is
+next in line. So:
 
-   State file: `/data/adb/mplite_watchdog/state`
-   (`fail_count`, `disabled_by_mplite`); log: `watchdog.log`.
+1. disable `.InstallStart`, verify through dumpsys;
+2. re-probe the handler, and if it is now a third-party installer activity,
+   disable that too and record it as `also_disabled` in the watchdog state;
+3. only then report success.
 
-Device-verified drill (no reboot needed: the three scripts were run in boot
-order by hand):
+With both disabled the intent resolves to `android`
+(`ResolverActivity`, `isDefault=false`) and MPlite's
+`SystemPackageInstallerActivity` — labelled *MPlite 安装接管* — is one of the
+chooser entries. The user picks it once and taps "always".
+
+Disabling the switch re-enables the platform entry first, then the recorded
+competitor, then clears the state, so an interruption leaves the guard armed.
+
+### The watchdog is the answer to "could this boot-loop?"
+
+Disabling one entry activity cannot block `PackageInstallerService` (it lives in
+system_server); the only real risk is an OEM component that starts
+`.InstallStart` by explicit ComponentName getting `ActivityNotFoundException`.
+The `watchdog_module/` APatch module removes the boot risk anyway:
+
+| script | action |
+|---|---|
+| `post-fs-data.sh` | if `disabled_by_mplite=1`, increment `fail_count` |
+| `service.sh` | `fail_count >= 2` → wait for `service check package`, `pm enable` the platform entry **and** `also_disabled`, confirm both through dumpsys, then clear |
+| `boot-completed.sh` | healthy boot: `fail_count=0`, keep both flags |
+
+State `/data/adb/mplite_watchdog/state` (`fail_count`, `disabled_by_mplite`,
+`also_disabled`), log `watchdog.log`.
+
+Device-verified, in boot order, without rebooting:
 
 ```
-disabled + state fail_count=0 disabled_by_mplite=1
-post-fs-data.sh  -> fail_count=1
-post-fs-data.sh  -> fail_count=2
-service.sh       -> "watchdog restored com.android.packageinstaller/.InstallStart
-                     after 0 retries (fail_count was 2)"   state -> 0/0
-dumpsys ... disabledComponents    -> empty
-resolve-activity                  -> com.android.packageinstaller (restored)
+state(fail_count=2, also_disabled=com.rosan.../InstallerActivity)
+service.sh -> "watchdog restored com.android.packageinstaller/.InstallStart and
+               'com.rosan.../InstallerActivity' after 0 retries"
+state -> 0/0/-      disabledComponents -> empty (both packages)
 ```
 
-### Pitfall that cost a full debug cycle: never redirect `pm` to a file
+And through the real UI: switch off → both components enabled, state cleared;
+switch on → both disabled, `also_disabled` recorded, `resolve-activity` → android.
 
-On this ROM an output redirect breaks the command:
+### Pitfall that cost a debug cycle: never redirect `pm` to a file
 
 ```sh
 pm enable "$C" >> /data/adb/mplite_watchdog/x.log 2>&1   # -> cmd: Failure calling
@@ -314,56 +325,58 @@ pm enable "$C" >> /data/adb/mplite_watchdog/x.log 2>&1   # -> cmd: Failure calli
 pm enable "$C" 2>&1 | head -2 > /tmp/out                 # -> Component ... new state: enabled
 ```
 
-The same command that works interactively silently fails inside a script when its
-stdout is a file, and a watchdog that trusts its own exit path would clear the
-state file while the component stayed disabled. `service.sh` therefore captures
-`pm` through a pipe AND verifies with `dumpsys ... disabledComponents` before
-clearing the state.
+A watchdog that trusts its own exit path clears the state while the component
+stays disabled. `service.sh` and `DefaultInstallerManager` therefore pipe `pm`
+and verify through `dumpsys ... disabledComponents` before reporting success.
 
-### Xposed detection, and why the hook should be dropped
+### Xposed footprint: deliberately removed
 
-Static scanning is what catches a module: any app with `QUERY_ALL_PACKAGES` can
-read `xposedmodule` / `xposedminversion` meta-data and open the APK to find
-`assets/xposed_init` — that is 100% detectable regardless of scope. With scope
-`system` only, app processes carry no hook traces (LSPosed only injects into
-system_server), so the residue is purely the manifest/asset footprint.
+Any app with `QUERY_ALL_PACKAGES` can read `xposedmodule` / `xposedminversion`
+meta-data and open the APK to find `assets/xposed_init` — 100% detectable
+regardless of hook scope. `RootTakeoverWiringTest` now fails the build if any of
+that returns: no `xposed*` meta-data, no `assets/xposed_init`, no hook class, no
+`de.robv.android.xposed` dependency, and no Zygisk payload in assets.
 
 ## Build
 
 ```bash
-# Zygisk module + asset zip (needs the NDK; .so output is deterministic)
-export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
-bash tools/build-zygisk-installer-hook.sh
-
-# App
 export JAVA_HOME=/c/Users/Sky/Android/jdk-21
 export ANDROID_HOME=/c/Users/Sky/AppData/Local/Android/Sdk
-./gradlew :app:testFullDebugUnitTest --tests "*StringGovernanceTest*" \
-  --tests "*ZygiskModuleInstallScriptTest*" :app:assembleFullRelease
+./gradlew :app:testFullDebugUnitTest \
+  --tests "*RootTakeoverWiringTest*" \
+  --tests "*StringGovernanceTest*" :app:assembleFullRelease
 ```
 
-`ZygiskModuleInstallScriptTest` is the gate that keeps this card honest: it
-builds the install script through the same method the app uses, checks every
-marker, runs it through `sh -n`, and re-opens the bundled asset to prove its
-text members are LF-only and that `module.prop`'s `id` matches the directory
-the app installs into.
+`RootTakeoverWiringTest` is the gate that keeps this honest. It fails the build if
+any Xposed footprint comes back (`xposedmodule` / `xposedminversion` /
+`xposeddescription` meta-data, `assets/xposed_init`, the hook class, the
+`de.robv.android.xposed` dependency), if the Zygisk payload reappears in assets, if
+the takeover stops verifying through `dumpsys ... disabledComponents`, if `pm` is
+ever redirected to a file, if the watchdog stops waiting for the package service,
+or if the probe order regresses to "probe once, then disable".
 
-The zip must be packed with POSIX relative paths
-(`module.prop`, `customize.sh`, `service.sh`, `zygisk/*.so`): the module manager
-unzips it as the module root. `tools/build-zygisk-installer-hook.sh` does this
-and refuses nothing else — the member list is fixed in the script.
+The APK/AAB itself carries no module archive: the watchdog is a separate APatch
+module directory (`watchdog_module/`) the user installs once, and the app only
+reports whether it is present.
 
-## Verify an APK actually carries the module
+## Verify a release carries no Xposed footprint
 
 ```bash
-unzip -p app/build/outputs/apk/full/release/app-full-release.apk \
-  assets/mplite_installer_hook.zip | sha256sum
-sha256sum app/src/main/assets/mplite_installer_hook.zip
+APK=app/build/outputs/apk/full/release/app-full-release.apk
+unzip -l "$APK" | grep -E "xposed_init|mplite_installer_hook"        # must print nothing
+aapt2 dump xmltree "$APK" --file AndroidManifest.xml | grep xposed     # must print nothing
+unzip -p "$APK" 'classes*.dex' | strings | grep -c "de/robv/android/xposed"   # must print 0
 ```
 
-Both digests must match. The `.so` files self-identify the contract:
-`llvm-nm --dynamic --defined-only` must show `zygisk_module_entry`, and the
-binary must contain `mplite_target_pkg` and no `CONFIRM_INSTALL`.
+On device, after flipping the switch:
+
+```bash
+adb shell su -c 'cat /data/adb/mplite_watchdog/state'          # disabled_by_mplite=1 + also_disabled
+adb shell su -c 'dumpsys package com.android.packageinstaller | sed -n "/disabledComponents/,+1p"'
+adb shell cmd package resolve-activity -a android.intent.action.VIEW \
+  -t application/vnd.android.package-archive -c android.intent.category.DEFAULT \
+  -d content://media/external/images/media/1 | grep packageName=    # packageName=android (chooser)
+```
 
 ## Known limits
 

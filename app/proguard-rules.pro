@@ -269,13 +269,9 @@
 -keep class com.rosan.dhizuku.** { *; }
 
 # ---------------------------------------------------------------------------
-# LSPosed entry point.
-# LSPosed reads assets/xposed_init and instantiates that class by name inside
-# system_server. R8 cannot see that reference, so without this keep rule the
-# whole hook is stripped from the release APK and the module silently loads
-# nothing. Verified the hard way: the class was absent from classes*.dex.
--keep class io.github.abdurazaaqmohammed.feature.apk.SystemInstallerXposedHook { *; }
--keepclassmembers class io.github.abdurazaaqmohammed.feature.apk.SystemInstallerXposedHook { *; }
-# The Xposed API is compileOnly: referenced but never packaged, so R8 must not
-# warn about (or try to keep) classes that only exist inside LSPosed.
--dontwarn de.robv.android.xposed.**
+# The installer takeover deliberately carries NO Xposed footprint. A previous
+# version shipped an LSPosed module (xposedmodule meta-data + assets/xposed_init
+# + a hook class with a keep rule). Any app holding QUERY_ALL_PACKAGES can read
+# those meta-data and open this APK to find assets/xposed_init, which is a
+# 100%-detectable signal regardless of hook scope — so the hook was removed and
+# the takeover now goes through root (see docs/INSTALLER_TAKEOVER.md).

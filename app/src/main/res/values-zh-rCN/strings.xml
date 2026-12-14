@@ -3911,18 +3911,16 @@ Layout Inspector
         <item>密码</item>
         <item>私钥</item>
     </string-array>
-<string name="system_installer_takeover_title">接管 APK 安装（LSPosed）</string>
-<string name="system_installer_takeover_summary">在 system_server 内改写 APK 安装意图，让点 APK 直接进 MPlite——即使 ColorOS 把安装意图钉给了平台安装器。需要 LSPosed 且作用域勾「系统框架」；开关本身即时生效、无需重启。</string>
-<string name="xposed_module_description">MPlite 接管：在 system_server 内改写 APK 安装意图，点 APK 直接进 MPlite。作用域只需勾选「系统框架」。</string>
-<string name="system_installer_status_no_root">需要 Root 才能写入接管开关文件。请为本应用授权 Root 后重新打开本页。</string>
-<string name="system_installer_status_hook_off">接管已关闭。打开右侧开关即可启用，无需重启。</string>
-<string name="system_installer_status_no_lsposed">接管已开启，但未检测到 LSPosed（zygisk_lsposed）。没有它就无法在系统进程内改写安装意图。</string>
-<string name="system_installer_status_hook_on">接管已开启：安装意图会在 system_server 内被改写。请在 LSPosed 中启用 MPlite（作用域只勾「系统框架」）并重启一次。</string>
-<string name="system_installer_handler_now">当前 APK 默认打开方式：%1$s（本通道不依赖它）。</string>
+<string name="system_installer_takeover_title">接管 APK 安装（Root）</string>
+<string name="system_installer_takeover_summary">停用系统安装器的入口 Activity，让任意应用点 APK 时由系统弹出选择框；首次选 MPlite 并点「总是」即可。需要 Root，不用 Xposed，也不用重启。看门狗模块会在连续两次开机失败时自动恢复安装器入口。</string>
+<string name="system_installer_status_no_root">需要 Root 才能切换接管。请为本应用授权 Root 后重新打开本页。</string>
+<string name="system_installer_status_takeover_off">接管已关闭：APK 由系统安装器处理。</string>
+<string name="system_installer_status_takeover_on">接管已开启：系统安装器入口已停用，点 APK 会弹出选择框——首次请选「MPlite 安装接管」并点「总是」。</string>
+<string name="system_installer_watchdog_missing">警告：未检测到看门狗模块 mplite_watchdog，接管开启后若开机失败将无法自动恢复安装器入口。</string>
+<string name="system_installer_handler_now">当前 APK 默认打开方式：%1$s（接管不依赖它）。</string>
 <string name="system_installer_handler_none">未设置 / 系统安装器</string>
-<string name="system_installer_btn_open_lsposed">打开 LSPosed 管理器</string>
-<string name="system_installer_gate_failed">无法写入接管开关文件。</string>
-<string name="system_installer_no_lsposed_manager">未安装 LSPosed 管理器。</string>
+<string name="system_installer_btn_recheck">重新检测</string>
+<string name="system_installer_gate_failed">无法写入接管状态。</string>
 <string name="shared_entry_apk_section">安装包信息</string>
 <string name="shared_entry_apk_install">安装此应用</string>
 <string name="shared_entry_apk_install_splits">安装分包（%1$d 个 APK）</string>
@@ -3946,7 +3944,7 @@ Layout Inspector
 <string name="shared_entry_apk_parse_failed">无法读取安装包信息。</string>
 <string name="installer_takeover_handler_label">MPlite 安装接管</string>
 <string name="system_installer_btn_make_default">让 MPlite 接管</string>
-    <string name="system_installer_install_detail_title">Zygisk 模块安装详情</string>
+    <string name="system_installer_install_detail_title">接管详情</string>
     <string name="system_installer_copy_detail">复制详情</string>
 <string name="installer_takeover_invalid_uri">安装请求中未包含有效的安装包 URI。</string>
 </resources>

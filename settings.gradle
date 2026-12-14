@@ -3,9 +3,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // Xposed API jar (compileOnly): the interfaces are supplied by LSPosed at
-        // runtime, so only the compile classpath needs this repository.
-        maven { url 'https://api.xposed.info/' }
     }
 }
 rootProject.name = "MPlite"

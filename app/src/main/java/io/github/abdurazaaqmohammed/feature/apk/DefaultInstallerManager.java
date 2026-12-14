@@ -24,49 +24,6 @@ public final class DefaultInstallerManager {
     /** logcat tag for every step of the module install / status probe. */
     public static final String TAG = "MPliteInstaller";
 
-    public static final String ASSET_ZIP_NAME = "mplite_installer_hook.zip";
-    public static final String MODULE_ID = "mplite_installer_hook";
-    public static final String MODULE_DIR = "/data/adb/modules/" + MODULE_ID;
-    public static final String FLAG_PATH = "/data/adb/mplite_takeover_enabled";
-    /**
-     * Development switch for the getJNIEnv PLT hook. Absent by default: with it
-     * absent the zygisk module loads but installs no hook at all. It exists
-     * because hooking that symbol crashed zygote64 on Android 17 (see
-     * docs/INSTALLER_TAKEOVER.md), so enabling it is an explicit, risky choice
-     * rather than something installing the module does for you.
-     */
-    public static final String HOOK_FLAG_PATH = "/data/adb/mplite_hook_experimental";
-    /** Read by the Zygisk module so the hook follows this build's real applicationId. */
-    public static final String TARGET_PKG_PATH = "/data/adb/mplite_target_pkg";
-
-    static final String MARKER_OK = "INSTALLED_OK";
-
-    public static final class Status {
-        public final boolean rootAvailable;
-        public final boolean moduleInstalled;
-        public final boolean rebootRequired;
-        public final boolean takeoverEnabled;
-        /**
-         * True when some other enabled module in /data/adb/modules carries a
-         * {@code zygisk/} payload. KernelSU / FinaSU do not implement the Zygisk
-         * API themselves, so without a provider (Zygisk Next, ReZygisk, ...) the
-         * module installs but nothing ever loads our .so.
-         */
-        public final boolean zygiskProvider;
-        /** True when the experimental hook switch file exists (hook may be armed). */
-        public final boolean experimentalHook;
-
-        public Status(boolean rootAvailable, boolean moduleInstalled, boolean rebootRequired,
-                      boolean takeoverEnabled, boolean zygiskProvider, boolean experimentalHook) {
-            this.rootAvailable = rootAvailable;
-            this.moduleInstalled = moduleInstalled;
-            this.rebootRequired = rebootRequired;
-            this.takeoverEnabled = takeoverEnabled;
-            this.zygiskProvider = zygiskProvider;
-            this.experimentalHook = experimentalHook;
-        }
-    }
-
     public static final class CommandResult {
         public final boolean success;
         public final String output;
@@ -104,12 +61,20 @@ public final class DefaultInstallerManager {
         public final String label;
         /** True when MPlite is at least offered as a choice for APK intents. */
         public final boolean mpliteListed;
+        /**
+         * Dotted component name ({@code pkg/cls}) that currently receives APK
+         * intents, or null. The takeover disables exactly this activity of a
+         * competing installer so the chooser appears, and records it for restore.
+         */
+        public final String component;
 
-        HandlerState(HandlerKind kind, String packageName, String label, boolean mpliteListed) {
+        HandlerState(HandlerKind kind, String packageName, String label,
+                     boolean mpliteListed, String component) {
             this.kind = kind;
             this.packageName = packageName;
             this.label = label;
             this.mpliteListed = mpliteListed;
+            this.component = component;
         }
 
         public boolean isMplite() {
@@ -151,18 +116,24 @@ public final class DefaultInstallerManager {
             Log.w(TAG, "resolveActivity for APK intents failed", e);
         }
         if (resolved == null || resolved.activityInfo == null) {
-            return new HandlerState(HandlerKind.UNSET_OR_SYSTEM, null, null, listed);
+            return new HandlerState(HandlerKind.UNSET_OR_SYSTEM, null, null, listed, null);
         }
 
         String pkg = resolved.activityInfo.packageName;
         if (context.getPackageName().equals(pkg)) {
-            return new HandlerState(HandlerKind.MPLITE, pkg, null, listed);
+            return new HandlerState(HandlerKind.MPLITE, pkg, null, listed, null);
+        }
+        // The platform installer is what the takeover disables itself; reporting it
+        // as a "competing app" made the switch disable the same component twice and
+        // leave the real competitor (InstallerX) untouched.
+        if (INSTALLER_PKG.equals(pkg)) {
+            return new HandlerState(HandlerKind.UNSET_OR_SYSTEM, null, null, listed, null);
         }
         // "android" means the framework ResolverActivity: several apps match but
         // none was picked yet, i.e. the user still gets a chooser. That is not the
         // system installer, so it must not be reported as an active takeover.
         if ("android".equals(pkg)) {
-            return new HandlerState(HandlerKind.UNSET_OR_SYSTEM, null, null, listed);
+            return new HandlerState(HandlerKind.UNSET_OR_SYSTEM, null, null, listed, null);
         }
         CharSequence label = null;
         try {
@@ -170,7 +141,8 @@ public final class DefaultInstallerManager {
         } catch (Exception ignored) {
         }
         return new HandlerState(HandlerKind.OTHER_APP, pkg,
-                label == null ? pkg : label.toString(), listed);
+                label == null ? pkg : label.toString(), listed,
+                pkg + "/" + resolved.activityInfo.name);
     }
 
     @NonNull
@@ -221,300 +193,152 @@ public final class DefaultInstallerManager {
         return result;
     }
 
-    // ---------------------------------------------------------- LSPosed hook ----
+    // ------------------------------------------------------ root takeover ----
 
     /**
-     * Kill switch of the system_server hook. It lives in /data/local/tmp, not
-     * /data/adb, because system_server (uid 1000) cannot read /data/adb (0700
-     * root) while it can read a 0644 file there. Deleting it disables
-     * interception within a second, no reboot.
+     * The single component the takeover disables. Only the entry activity, never
+     * the package: {@code PackageInstallerService} lives in system_server, so this
+     * cannot block installs — it only stops {@code content://} APK intents from
+     * resolving to the platform installer. ColorOS pins those intents to this
+     * activity (no preferred-activity entry is involved, which is exactly why
+     * {@code clear-package-preferred-activities} never changed anything).
      */
-    public static final String HOOK_GATE_PATH = "/data/local/tmp/mplite_takeover_enabled";
-    /** Hook reads its own package name from here so forks keep working. */
-    public static final String HOOK_TARGET_PKG_PATH = "/data/local/tmp/mplite_target_pkg";
-    /** Zygisk-LSPosed payload directory: its presence means a hook host exists. */
-    public static final String LSPOSED_MODULE_DIR = "/data/adb/modules/zygisk_lsposed";
-    public static final String LSPOSED_MANAGER_PKG = "org.lsposed.manager";
+    public static final String INSTALLER_COMPONENT = "com.android.packageinstaller/.InstallStart";
+    public static final String INSTALLER_PKG = "com.android.packageinstaller";
+    public static final String INSTALLER_CLS = "com.android.packageinstaller.InstallStart";
 
-    /** What the card needs to know about the LSPosed takeover channel. */
-    public static final class HookState {
+    /** State file the takeover writes and the mplite_watchdog module reads. */
+    public static final String WATCHDOG_DIR = "/data/adb/mplite_watchdog";
+    public static final String WATCHDOG_STATE_PATH = WATCHDOG_DIR + "/state";
+    public static final String WATCHDOG_PROP = "/data/adb/modules/mplite_watchdog/module.prop";
+
+    /** What the card needs to know about the root takeover channel. */
+    public static final class TakeoverState {
         public final boolean rootAvailable;
-        public final boolean gateOpen;
-        public final boolean lsposedInstalled;
+        /** True while .InstallStart is disabled, i.e. the takeover is active. */
+        public final boolean installerEntryDisabled;
+        /** True when the mplite_watchdog module is installed (boot-loop guard). */
+        public final boolean watchdogInstalled;
 
-        HookState(boolean rootAvailable, boolean gateOpen, boolean lsposedInstalled) {
+        TakeoverState(boolean rootAvailable, boolean installerEntryDisabled, boolean watchdogInstalled) {
             this.rootAvailable = rootAvailable;
-            this.gateOpen = gateOpen;
-            this.lsposedInstalled = lsposedInstalled;
+            this.installerEntryDisabled = installerEntryDisabled;
+            this.watchdogInstalled = watchdogInstalled;
         }
     }
 
     @NonNull
-    public static HookState queryHookState(@NonNull Context context) {
+    public static TakeoverState queryTakeover(@NonNull Context context) {
+        // The component flag is readable without root: PackageManager exposes the
+        // same value the system keeps in package-restrictions.
+        boolean disabled = false;
+        try {
+            int state = context.getPackageManager().getComponentEnabledSetting(
+                    new android.content.ComponentName(INSTALLER_PKG, INSTALLER_CLS));
+            disabled = state == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+        } catch (Exception e) {
+            Log.w(TAG, "component state probe failed", e);
+        }
+
         RootManager root = RootManager.getInstance(context);
         if (root == null || !root.isRootMode() || !root.isRootAvailable()) {
-            return new HookState(false, false, false);
+            return new TakeoverState(false, disabled, false);
         }
-        String script = "[ -f '" + HOOK_GATE_PATH + "' ] && echo GATE_ON || echo GATE_OFF\n"
-                + "[ -d '" + LSPOSED_MODULE_DIR + "' ] && echo LSPOSED_ON || echo LSPOSED_OFF\n"
+        String script = "[ -f '" + WATCHDOG_PROP + "' ] && echo WD_ON || echo WD_OFF\n"
                 + "exit 0\n";
-        CommandResult result = runRoot(context, script, 15);
-        boolean gate = result.output.contains("GATE_ON");
-        boolean lsposed = result.output.contains("LSPOSED_ON");
-        return new HookState(true, gate, lsposed);
+        boolean watchdog = runRoot(context, script, 15).output.contains("WD_ON");
+        return new TakeoverState(true, disabled, watchdog);
     }
 
     /**
-     * Writes (or removes) the hook gate. Enabling also publishes this build's
-     * applicationId so the hook rewrites intents towards the installed variant,
-     * including debug forks such as {@code com.system.power.editorregression}.
+     * Enables or disables the takeover. Disabling re-enables the component FIRST
+     * and clears the watchdog flag afterwards, so an interruption leaves the guard
+     * armed instead of leaving the component disabled with nobody watching.
+     *
+     * <p>Note the absent output redirection: on this ROM
+     * {@code pm enable ... >> file} dies with "Failure calling service package:
+     * Failed transaction (2147483646)" while the same command piped to a reader
+     * succeeds. Every command here is piped, and the outcome is reported with
+     * markers verified through dumpsys rather than assumed.
      */
-    @NonNull
-    public static CommandResult setHookEnabled(@NonNull Context context, boolean enabled) {
-        StringBuilder s = new StringBuilder();
-        if (enabled) {
-            s.append("printf '%s' '").append(shellQuote(context.getPackageName()))
-                    .append("' > '").append(HOOK_TARGET_PKG_PATH).append("'\n");
-            s.append("chmod 0644 '").append(HOOK_TARGET_PKG_PATH).append("'\n");
-            s.append(": > '").append(HOOK_GATE_PATH).append("'\n");
-            s.append("chmod 0644 '").append(HOOK_GATE_PATH).append("'\n");
-            s.append("echo GATE_WRITTEN\n");
-        } else {
-            s.append("rm -f '").append(HOOK_GATE_PATH).append("'\n");
-            s.append("echo GATE_REMOVED\n");
-        }
-        s.append("exit 0\n");
-        CommandResult result = runRoot(context, s.toString(), 20);
-        Log.i(TAG, "setHookEnabled(" + enabled + "): " + result.output);
-        return result;
-    }
-
-    @NonNull
-    public static Status queryStatus(@NonNull Context context) {
-        // Root availability comes from the app's own privilege layer, never from a
-        // bare `su` probe: RootManager honours the configured su binary
-        // ("su_command"), the enabled privilege channel and the cached tri-state
-        // probe, and it reports "no root" only for a definitive answer. Shelling
-        // out to "su" directly made this card claim "no root" on devices where
-        // every other root feature worked (KernelSU does not put su on PATH for
-        // app-spawned shells; the app reaches it through its own channel).
-        RootManager root = RootManager.getInstance(context);
-        if (root == null || !root.isRootMode() || !root.isRootAvailable()) {
-            Log.i(TAG, "status: no root channel (rootMode="
-                    + (root != null && root.isRootMode()) + ")");
-            return new Status(false, false, false, false, false, false);
-        }
-
-        // Markers, not exit codes, carry the state: `[ -f ... ]` returns 1 when the
-        // file is absent and the last command decides the script's status, so a
-        // fresh device with no flag file used to be reported as "no root".
-        StringBuilder s = new StringBuilder();
-        s.append("echo ROOT_OK\n");
-        s.append("[ -f '").append(MODULE_DIR).append("/module.prop' ] && echo MOD_INSTALLED\n");
-        s.append("[ -f '").append(MODULE_DIR).append("/update' ] && echo REBOOT_REQ\n");
-        s.append("[ -f '").append(FLAG_PATH).append("' ] && echo FLAG_ON\n");
-        s.append("[ -f '").append(HOOK_FLAG_PATH).append("' ] && echo HOOK_FLAG_ON\n");
-        s.append("Z=0\n");
-        s.append("for d in /data/adb/modules/*; do\n");
-        s.append("  [ -d \"$d\" ] || continue\n");
-        s.append("  b=${d##*/}\n");
-        s.append("  [ \"$b\" = \"").append(MODULE_ID).append("\" ] && continue\n");
-        s.append("  [ -f \"$d/disable\" ] && continue\n");
-        s.append("  [ -f \"$d/remove\" ] && continue\n");
-        s.append("  if [ -d \"$d/zygisk\" ]; then Z=1; break; fi\n");
-        s.append("  case \"$b\" in *[Zz]ygisk*) Z=1; break;; esac\n");
-        s.append("done\n");
-        s.append("[ \"$Z\" = \"1\" ] && echo ZYGISK_PROVIDER_OK || echo ZYGISK_PROVIDER_MISSING\n");
-        s.append("exit 0\n");
-
-        CommandResult res = runRoot(context, s.toString(), 30);
-        if (!res.output.contains("ROOT_OK")) {
-            // Root is granted but the shell never ran (channel turned off mid-flight,
-            // or the manager rejected the call). Report "no root" so the card explains
-            // itself instead of showing a half-filled state.
-            Log.w(TAG, "status probe produced no ROOT_OK marker: " + res.output);
-            return new Status(false, false, false, false, false, false);
-        }
-        boolean installed = res.output.contains("MOD_INSTALLED");
-        boolean reboot = res.output.contains("REBOOT_REQ");
-        boolean enabled = res.output.contains("FLAG_ON");
-        boolean zygisk = res.output.contains("ZYGISK_PROVIDER_OK");
-        boolean hookFlag = res.output.contains("HOOK_FLAG_ON");
-        Log.i(TAG, "status: installed=" + installed + " rebootRequired=" + reboot
-                + " takeoverEnabled=" + enabled + " zygiskProvider=" + zygisk
-                + " experimentalHook=" + hookFlag);
-        return new Status(true, installed, reboot, enabled, zygisk, hookFlag);
-    }
-
     @NonNull
     public static CommandResult setTakeoverEnabled(@NonNull Context context, boolean enabled) {
-        String cmd = enabled
-                ? "mkdir -p /data/adb && touch '" + FLAG_PATH + "' && chmod 0644 '" + FLAG_PATH + "' && "
-                        + writeTargetPkgCommand(context)
-                : "rm -f '" + FLAG_PATH + "'";
-        Log.i(TAG, "setTakeoverEnabled(" + enabled + ")");
-        return runRoot(context, cmd, 30);
+        if (enabled) return enableTakeover(context);
+        return disableTakeover(context);
     }
 
     /**
-     * Shell snippet that publishes this build's package name for the Zygisk hook.
-     * Written as root but world-readable (0644): system_server only needs to read it.
+     * Enabling is two steps on purpose. Disabling the platform entry first makes the
+     * next handler visible: before that, {@code resolveActivity} only ever reports
+     * the pinned platform installer, so probing once and disabling "whatever is
+     * there" disabled the platform entry twice and left a third-party installer
+     * (measured: com.rosan.installer.x.revived) holding APK intents.
      */
     @NonNull
-    private static String writeTargetPkgCommand(@NonNull Context context) {
-        return "printf '%s' '" + shellQuote(context.getPackageName()) + "' > '"
-                + TARGET_PKG_PATH + "' && chmod 0644 '" + TARGET_PKG_PATH + "'";
-    }
+    private static CommandResult enableTakeover(@NonNull Context context) {
+        StringBuilder primary = new StringBuilder();
+        primary.append("pm disable '").append(INSTALLER_COMPONENT).append("' 2>&1 | head -2\n");
+        primary.append("if dumpsys package ").append(INSTALLER_PKG)
+                .append(" | sed -n '/disabledComponents/,/User /p' | grep -q InstallStart; "
+                        + "then echo OWN_ON; else echo OWN_FAIL; fi\n");
+        primary.append("exit 0\n");
+        CommandResult primaryResult = runRoot(context, primary.toString(), 25);
+        Log.i(TAG, "takeover step 1: " + primaryResult.output);
 
-    /**
-     * Installs or refreshes the bundled Zygisk module.
-     *
-     * <p>Two paths, because the first one is not guaranteed to exist on every
-     * manager build: the module-manager CLI ({@code ksud module install} /
-     * {@code apd module install} / {@code magisk --install-module}) is tried
-     * first, and if it is missing — or it "succeeds" without leaving a
-     * {@code module.prop} behind, which is what a CRLF-corrupted
-     * {@code customize.sh} produces — the same tree is unzipped and copied into
-     * {@code /data/adb/modules/mplite_installer_hook} directly. Both paths end
-     * with an {@code update} marker so the next boot picks the module up.
-     *
-     * <p>Every step echoes a marker into stdout, the whole transcript is logged
-     * with {@link #TAG}, and it is handed back to the UI on failure instead of
-     * being swallowed.
-     */
-    @NonNull
-    public static CommandResult installOrUpdateModule(@NonNull Context context) {
-        File outZip = new File(context.getCacheDir(), ASSET_ZIP_NAME);
-        try (InputStream in = context.getAssets().open(ASSET_ZIP_NAME);
-             FileOutputStream out = new FileOutputStream(outZip, false)) {
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) != -1) {
-                out.write(buf, 0, n);
-            }
-            out.flush();
-        } catch (IOException e) {
-            Log.e(TAG, "asset extract failed", e);
-            return new CommandResult(false, "Asset extract failed: " + e.getMessage());
+        HandlerState next = queryApkHandler(context);
+        String competing = next.kind == HandlerKind.OTHER_APP ? next.component : null;
+
+        StringBuilder rest = new StringBuilder();
+        if (competing != null && !competing.isEmpty()) {
+            rest.append("pm disable '").append(shellQuote(competing)).append("' 2>&1 | head -2\n");
         }
-        Log.i(TAG, "asset extracted to " + outZip.getAbsolutePath()
-                + " (" + outZip.length() + " bytes)");
-
-        String script = buildInstallScript(context.getPackageName(), outZip.getAbsolutePath());
-        Log.i(TAG, "install script:\n" + script);
-        CommandResult res = runRoot(context, script, 90);
-        //noinspection ResultOfMethodCallIgnored
-        outZip.delete();
-
-        boolean ok = res.success && res.output.contains(MARKER_OK);
-        Log.i(TAG, "install result success=" + res.success + " marker="
-                + res.output.contains(MARKER_OK) + "\n" + res.output);
-        if (ok) {
-            return new CommandResult(true, res.output);
+        rest.append("mkdir -p '").append(WATCHDOG_DIR).append("'\n");
+        rest.append("printf 'fail_count=0\\ndisabled_by_mplite=1\\nalso_disabled=")
+                .append(competing == null ? "" : competing)
+                .append("\\n' > '").append(WATCHDOG_STATE_PATH).append("'\n");
+        rest.append("chmod 0644 '").append(WATCHDOG_STATE_PATH).append("'\n");
+        rest.append("ok=1\n");
+        rest.append("dumpsys package ").append(INSTALLER_PKG)
+                .append(" | sed -n '/disabledComponents/,/User /p' | grep -q InstallStart || ok=0\n");
+        if (competing != null && !competing.isEmpty()) {
+            String pkg = competing.substring(0, competing.indexOf('/'));
+            String cls = competing.substring(competing.indexOf('/') + 1);
+            rest.append("dumpsys package '").append(shellQuote(pkg))
+                    .append("' | sed -n '/disabledComponents/,/User /p' | grep -q '")
+                    .append(shellQuote(cls)).append("' || ok=0\n");
         }
-        return new CommandResult(false, res.output.isEmpty()
-                ? "install script produced no output" : res.output);
+        rest.append("if [ $ok = 1 ]; then echo TAKEOVER_ON; else echo TAKEOVER_FAIL; fi\n");
+        rest.append("exit 0\n");
+        CommandResult restResult = runRoot(context, rest.toString(), 30);
+        Log.i(TAG, "takeover step 2 (also_disabled=" + competing + "): " + restResult.output);
+
+        String output = primaryResult.output + "\n" + restResult.output;
+        boolean ok = output.contains("OWN_ON") && output.contains("TAKEOVER_ON");
+        return new CommandResult(ok, output);
     }
 
     /**
-     * Builds the install script. Kept as one {@code su -c} invocation so a single
-     * root grant covers the whole sequence (spawning su once per step made the
-     * card appear to do nothing while prompts piled up).
-     *
-     * <p>Package-private and Android-free on purpose: {@code
-     * ZygiskModuleInstallScriptTest} runs it through {@code sh -n} so a shell
-     * syntax error fails the build instead of only failing on a phone.
+     * Disabling restores the platform entry first and the recorded competitor
+     * afterwards, then clears the state — an interruption leaves the guard armed
+     * instead of leaving components disabled with nobody watching.
      */
     @NonNull
-    static String buildInstallScript(@NonNull String packageName, @NonNull String zipPath) {
-        String zip = shellQuote(zipPath);
-        String pkg = shellQuote(packageName);
-        String mod = MODULE_DIR;
+    private static CommandResult disableTakeover(@NonNull Context context) {
         StringBuilder s = new StringBuilder();
-        s.append("echo STEP:start\n");
-        s.append("mkdir -p /data/adb/modules || { echo FAIL:mkdir_data_adb; exit 3; }\n");
-        s.append("printf '%s' '").append(pkg).append("' > '").append(TARGET_PKG_PATH)
-                .append("' && chmod 0644 '").append(TARGET_PKG_PATH).append("'\n");
-        s.append("ZIP='").append(zip).append("'\n");
-        s.append("[ -f \"$ZIP\" ] || { echo FAIL:zip_missing:$ZIP; exit 2; }\n");
-        s.append("echo STEP:zip_size:$(wc -c < \"$ZIP\" 2>/dev/null)\n");
-
-        // --- preferred path: the module manager's own installer ---------------
-        // ksud/apd/magisk are looked up both on PATH and at their absolute
-        // install locations: the shell this app spawns does not always inherit
-        // the manager's PATH.
-        s.append("for B in $(command -v ksud 2>/dev/null) /data/adb/ksud "
-                + "$(command -v apd 2>/dev/null) /data/adb/apd; do\n");
-        s.append("  [ -n \"$B\" ] && [ -x \"$B\" ] || continue\n");
-        s.append("  echo STEP:cli_try:$B\n");
-        s.append("  \"$B\" module install \"$ZIP\" && { echo STEP:cli_ok:$B; break; }\n");
-        s.append("  echo WARN:cli_failed:$B\n");
-        s.append("done\n");
-        s.append("for M in $(command -v magisk 2>/dev/null) /sbin/magisk "
-                + "/system/bin/magisk /data/adb/magisk/magisk64; do\n");
-        s.append("  [ -f '").append(mod).append("/module.prop' ] && break\n");
-        s.append("  [ -n \"$M\" ] && [ -x \"$M\" ] || continue\n");
-        s.append("  echo STEP:cli_try:$M\n");
-        s.append("  \"$M\" --install-module \"$ZIP\" && { echo STEP:cli_ok:$M; break; }\n");
-        s.append("  echo WARN:cli_failed:$M\n");
-        s.append("done\n");
-
-        // --- fallback: unzip the tree ourselves -------------------------------
-        // Runs whenever the CLI path left no module.prop. That covers "no
-        // manager CLI at all" and "the manager reported success but the module
-        // never landed" (a CRLF customize.sh is the usual cause).
-        s.append("if [ ! -f '").append(mod).append("/module.prop' ]; then\n");
-        s.append("  echo STEP:manual_install\n");
-        s.append("  STAGE=/data/local/tmp/mplite_mod_stage\n");
-        s.append("  rm -rf \"$STAGE\"; mkdir -p \"$STAGE\" || { echo FAIL:mkdir_stage; exit 4; }\n");
-        s.append("  UNZIP_OK=0\n");
-        s.append("  if command -v unzip >/dev/null 2>&1; then\n");
-        s.append("    unzip -oq \"$ZIP\" -d \"$STAGE\" && UNZIP_OK=1\n");
-        s.append("  elif [ -x /data/adb/ksu/bin/busybox ]; then\n");
-        s.append("    /data/adb/ksu/bin/busybox unzip -oq \"$ZIP\" -d \"$STAGE\" && UNZIP_OK=1\n");
-        s.append("  elif [ -x /data/adb/magisk/busybox ]; then\n");
-        s.append("    /data/adb/magisk/busybox unzip -oq \"$ZIP\" -d \"$STAGE\" && UNZIP_OK=1\n");
-        s.append("  else\n");
-        s.append("    echo FAIL:no_unzip_tool; rm -rf \"$STAGE\"; exit 6\n");
-        s.append("  fi\n");
-        s.append("  if [ \"$UNZIP_OK\" != \"1\" ]; then\n");
-        s.append("    echo FAIL:unzip; rm -rf \"$STAGE\"; exit 5\n");
-        s.append("  fi\n");
-        // CRLF inside the archive breaks modules; strip it even though the packer
-        // now normalises, so an older bundled asset still installs.
-        s.append("  for f in \"$STAGE/module.prop\" \"$STAGE/customize.sh\" \"$STAGE/service.sh\"; do\n");
-        s.append("    [ -f \"$f\" ] || continue\n");
-        s.append("    tr -d '\\r' < \"$f\" > \"$f.lf\" && mv -f \"$f.lf\" \"$f\"\n");
-        s.append("  done\n");
-        s.append("  if [ ! -f \"$STAGE/module.prop\" ]; then\n");
-        s.append("    echo FAIL:module_prop_missing_in_zip; rm -rf \"$STAGE\"; exit 7\n");
-        s.append("  fi\n");
-        s.append("  rm -rf '").append(mod).append("'\n");
-        s.append("  mkdir -p '").append(mod).append("' || { echo FAIL:mkdir_module; rm -rf \"$STAGE\"; exit 9; }\n");
-        s.append("  cp -rf \"$STAGE\"/. '").append(mod).append("'/ || { echo FAIL:copy_module; rm -rf \"$STAGE\"; exit 10; }\n");
-        s.append("  rm -rf \"$STAGE\"\n");
-        s.append("  chown -R 0:0 '").append(mod).append("' 2>/dev/null\n");
-        s.append("  find '").append(mod).append("' -type d -exec chmod 0755 {} \\;\n");
-        s.append("  find '").append(mod).append("' -type f -exec chmod 0644 {} \\;\n");
-        s.append("  [ -f '").append(mod).append("/service.sh' ] && chmod 0755 '")
-                .append(mod).append("/service.sh'\n");
-        s.append("  echo STEP:manual_ok\n");
-        s.append("fi\n");
-
-        // --- post-check + reboot marker ---------------------------------------
-        s.append("if [ ! -f '").append(mod).append("/module.prop' ]; then\n");
-        s.append("  echo FAIL:postcheck_module_prop_missing\n");
-        s.append("  ls -la '").append(mod).append("' 2>&1\n");
-        s.append("  exit 11\n");
-        s.append("fi\n");
-        s.append("rm -f '").append(mod).append("/disable' '").append(mod).append("/remove'\n");
-        s.append(": > '").append(mod).append("/update' && chmod 0644 '").append(mod).append("/update'\n");
-        s.append("[ -f '").append(FLAG_PATH).append("' ] || : > '").append(FLAG_PATH).append("'\n");
-        s.append("chmod 0644 '").append(FLAG_PATH).append("'\n");
-        s.append("echo STEP:module_files:$(ls -1 '").append(mod).append("' | tr '\\n' ',')\n");
-        s.append("echo ").append(MARKER_OK).append("\n");
+        s.append("A=$(sed -n 's/^also_disabled=//p' '").append(WATCHDOG_STATE_PATH)
+                .append("' 2>/dev/null)\n");
+        s.append("pm enable '").append(INSTALLER_COMPONENT).append("' 2>&1 | head -2\n");
+        s.append("[ -n \"$A\" ] && pm enable \"$A\" 2>&1 | head -2\n");
+        s.append("printf 'fail_count=0\\ndisabled_by_mplite=0\\nalso_disabled=\\n' > '")
+                .append(WATCHDOG_STATE_PATH).append("'\n");
+        s.append("chmod 0644 '").append(WATCHDOG_STATE_PATH).append("'\n");
+        s.append("if dumpsys package ").append(INSTALLER_PKG)
+                .append(" | sed -n '/disabledComponents/,/User /p' | grep -q InstallStart; "
+                        + "then echo TAKEOVER_STILL_ON; else echo TAKEOVER_OFF; fi\n");
         s.append("exit 0\n");
-        return s.toString();
+        CommandResult result = runRoot(context, s.toString(), 30);
+        Log.i(TAG, "takeover disabled: " + result.output);
+        return result;
     }
 
     /** Escapes a value for single quotes inside the root shell script. */

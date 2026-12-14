@@ -90,19 +90,6 @@
            android:icon="@mipmap/ic_launcher"
             android:supportsRtl="true"
            android:label="@string/app_name">
-        <!-- LSPosed module entry: xposed_init names the hook class. The scope is
-             chosen by the user in the manager (only "system framework" is
-             needed); xposedminversion 93 is the first API with reliable
-             hookAllMethods on system_server. -->
-        <meta-data
-            android:name="xposedmodule"
-            android:value="true" />
-        <meta-data
-            android:name="xposeddescription"
-            android:resource="@string/xposed_module_description" />
-        <meta-data
-            android:name="xposedminversion"
-            android:value="93" />
         <activity
             android:theme="@style/Theme.MPManager.Splash"
             android:name="io.github.abdurazaaqmohammed.ui.main.MainActivity"

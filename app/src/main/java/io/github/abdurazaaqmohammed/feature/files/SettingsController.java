@@ -2027,18 +2027,15 @@ public class SettingsController {
     }
 
     /**
-     * Takeover card.
+     * Takeover card (root channel, no Xposed).
      *
-     * <p>Two mechanisms were tried and rejected on this device before landing here:
-     * the native Zygisk PLT hook (crashed zygote64, docs/INSTALLER_TAKEOVER.md) and
-     * a plain intent-filter (ColorOS pins content:// APK intents to
-     * com.android.packageinstaller, so a third-party filter never wins). What ships
-     * is a Java hook inside system_server via LSPosed — no native symbol patched.
-     *
-     * <p>So the card is: a switch that only writes/removes the gate file the hook
-     * polls (no reboot), a status line that distinguishes the three failure modes
-     * (no root / gate off / no LSPosed), and a button that opens the LSPosed manager
-     * where the module and its scope must be enabled once.
+     * <p>Enabling it disables exactly one component,
+     * {@code com.android.packageinstaller/.InstallStart}, which is why ColorOS
+     * stops pinning {@code content://} APK intents to the platform installer and
+     * the system chooser appears (the user picks MPlite once and taps "always").
+     * The companion module {@code mplite_watchdog} re-enables that component if
+     * two boots in a row fail to reach boot_completed, so the switch can never
+     * leave the device unable to install.
      */
     private void setupSystemInstallerTakeover(ViewFinder root) {
         MaterialSwitch takeoverSwitch = root.findViewById(R.id.systemInstallerTakeoverSwitch);
@@ -2048,40 +2045,40 @@ public class SettingsController {
 
         final Runnable[] refreshRef = new Runnable[1];
         Runnable refresh = () -> AppExecutors.io().execute(() -> {
-            io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.HookState hook =
-                    io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.queryHookState(activity);
+            io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.TakeoverState state =
+                    io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.queryTakeover(activity);
             io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.HandlerState handler =
                     io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.queryApkHandler(activity);
             AppExecutors.runOnUiIfAlive(activity, () -> {
                 takeoverSwitch.setOnCheckedChangeListener(null);
-                takeoverSwitch.setChecked(hook.gateOpen);
-                takeoverSwitch.setEnabled(hook.rootAvailable);
+                takeoverSwitch.setChecked(state.installerEntryDisabled);
+                takeoverSwitch.setEnabled(state.rootAvailable);
                 installBtn.setEnabled(true);
 
                 int textRes;
-                if (!hook.rootAvailable) {
+                if (!state.rootAvailable) {
                     textRes = R.string.system_installer_status_no_root;
-                } else if (!hook.gateOpen) {
-                    textRes = R.string.system_installer_status_hook_off;
-                } else if (!hook.lsposedInstalled) {
-                    textRes = R.string.system_installer_status_no_lsposed;
+                } else if (state.installerEntryDisabled) {
+                    textRes = R.string.system_installer_status_takeover_on;
                 } else {
-                    textRes = R.string.system_installer_status_hook_on;
+                    textRes = R.string.system_installer_status_takeover_off;
                 }
-                // The current default handler is informational now: the hook
-                // rewrites the intent inside system_server, so the platform
-                // installer keeping the default is exactly the case it solves.
                 String current = handler.kind == io.github.abdurazaaqmohammed.feature.apk
                         .DefaultInstallerManager.HandlerKind.OTHER_APP
                         ? handler.label
                         : activity.getString(R.string.system_installer_handler_none);
-                String text = activity.getString(textRes) + "\n"
-                        + activity.getString(R.string.system_installer_handler_now, current);
-                statusTv.setText(text);
+                StringBuilder text = new StringBuilder(activity.getString(textRes));
+                text.append("\n").append(activity.getString(R.string.system_installer_handler_now, current));
+                if (state.installerEntryDisabled && !state.watchdogInstalled) {
+                    // Without the module a failed boot would leave the installer
+                    // entry disabled with nothing to restore it.
+                    text.append("\n").append(activity.getString(R.string.system_installer_watchdog_missing));
+                }
+                statusTv.setText(text.toString());
 
                 if (installBtn instanceof android.widget.TextView) {
                     ((android.widget.TextView) installBtn)
-                            .setText(R.string.system_installer_btn_open_lsposed);
+                            .setText(R.string.system_installer_btn_recheck);
                 }
 
                 takeoverSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -2089,7 +2086,7 @@ public class SettingsController {
                     AppExecutors.io().execute(() -> {
                         io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.CommandResult res =
                                 io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager
-                                        .setHookEnabled(activity, isChecked);
+                                        .setTakeoverEnabled(activity, isChecked);
                         AppExecutors.runOnUiIfAlive(activity, () -> {
                             takeoverSwitch.setEnabled(true);
                             if (!res.success) {
@@ -2105,21 +2102,7 @@ public class SettingsController {
         });
         refreshRef[0] = refresh;
 
-        installBtn.setOnClickListener(v -> {
-            try {
-                android.content.Intent lsposed = activity.getPackageManager()
-                        .getLaunchIntentForPackage(io.github.abdurazaaqmohammed.feature.apk
-                                .DefaultInstallerManager.LSPOSED_MANAGER_PKG);
-                if (lsposed == null) {
-                    showInstallerDetailDialog(activity.getString(R.string.system_installer_no_lsposed_manager));
-                    return;
-                }
-                activity.startActivity(lsposed);
-            } catch (Exception e) {
-                showInstallerDetailDialog(activity.getString(R.string.system_installer_no_lsposed_manager)
-                        + "\n\n" + e);
-            }
-        });
+        installBtn.setOnClickListener(v -> refreshRef[0].run());
 
         refresh.run();
     }
