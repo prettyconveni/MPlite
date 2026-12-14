@@ -55,6 +55,46 @@ before the window exists, and AppCompat throws on a non-AppCompat theme. It
 stages the URI into `cacheDir/installer_takeover/` (6-hour sweep) and opens
 `SharedEntryActivity`, using a Toast rather than the Snackbar helper.
 
+## Installing the module from the app
+
+`DefaultInstallerManager.installOrUpdateModule` extracts the bundled zip into
+`cacheDir` and runs **one** root script (one `su -c`, 90 s cap) that:
+
+1. publishes `/data/adb/mplite_target_pkg` and server-side `mkdir -p /data/adb/modules`;
+2. tries the module manager CLI — `ksud module install`, `apd module install`
+   (APatch: `/data/adb/ap/bin/apd`), `magisk --install-module` — each invoked by
+   PATH lookup **and** by absolute path, because the shell this app spawns does
+   not always inherit the manager's PATH;
+3. if none of them left a `module.prop` behind, unzips the tree itself with
+   `unzip` or the manager's `busybox`, copies it into
+   `/data/adb/modules/mplite_installer_hook`, fixes ownership (`0:0`) and modes
+   (`0755` dirs / `0644` files, `service.sh` `0755`), and strips CR from the
+   scripts;
+4. post-checks `module.prop`, drops stale `disable`/`remove`, writes `update`
+   (reboot marker) and the takeover flag, then prints `INSTALLED_OK`.
+
+Every step echoes `STEP:…` / `FAIL:…` / `WARN:…` markers. The app logs the whole
+transcript under the `MPliteInstaller` tag and, on failure, opens a copyable
+dialog with the transcript instead of a toast.
+
+```bash
+adb logcat -c
+# tap the button, then:
+adb logcat -d -s MPliteInstaller | grep -E "STEP:|FAIL:|WARN:|install result|status:"
+```
+
+**CRLF is fatal.** A module manager feeds `customize.sh` to a shell, so
+`SKIPUNZIP=0\r` and `set_perm_recursive … 0644\r` abort or half-install the
+module. The three text members stay LF in the repo and
+`tools/build-zygisk-installer-hook.sh` rewrites any CRLF while packing;
+`ZygiskModuleInstallScriptTest` fails the build if CR sneaks back into the
+bundled asset.
+
+KernelSU-family managers ship no Zygisk implementation. The card therefore
+probes `/data/adb/modules/*/zygisk` (plus `*zygisk*` module ids) and appends
+"no Zygisk provider detected" to the status line when nothing would load the
+payload.
+
 ## Build
 
 ```bash
@@ -65,8 +105,15 @@ bash tools/build-zygisk-installer-hook.sh
 # App
 export JAVA_HOME=/c/Users/Sky/Android/jdk-21
 export ANDROID_HOME=/c/Users/Sky/AppData/Local/Android/Sdk
-./gradlew :app:testFullDebugUnitTest --tests "*StringGovernanceTest*" :app:assembleFullRelease
+./gradlew :app:testFullDebugUnitTest --tests "*StringGovernanceTest*" \
+  --tests "*ZygiskModuleInstallScriptTest*" :app:assembleFullRelease
 ```
+
+`ZygiskModuleInstallScriptTest` is the gate that keeps this card honest: it
+builds the install script through the same method the app uses, checks every
+marker, runs it through `sh -n`, and re-opens the bundled asset to prove its
+text members are LF-only and that `module.prop`'s `id` matches the directory
+the app installs into.
 
 The zip must be packed with POSIX relative paths
 (`module.prop`, `customize.sh`, `service.sh`, `zygisk/*.so`): the module manager
@@ -87,7 +134,11 @@ binary must contain `mplite_target_pkg` and no `CONFIRM_INSTALL`.
 
 ## Known limits
 
-- Compiled and statically verified (ELF class/machine, exports, embedded
-  strings, asset digests, manifest theme) but **not** yet exercised on a device
-  with a live install request.
+- The **install path** is device-verified (PJZ110, APatch/FolkPatch 1.2.10):
+  `apd module install` accepted the archive, `INSTALLED_OK` was printed and the
+  card switched to "reboot required".
+- The **hook itself** is still only statically verified (ELF class/machine,
+  exports, embedded strings, asset digests, manifest theme). Nothing has yet
+  observed a live install request being redirected, i.e. no run has confirmed
+  `MPliteInstallerHook: … armed` in logcat after a reboot.
 - Only `arm64-v8a` and `armeabi-v7a` payloads ship; no `x86`/`x86_64`.
