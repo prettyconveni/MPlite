@@ -3754,5 +3754,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
 <string name="system_installer_status_reboot_required">Module installed/updated — reboot device to activate system_server hook.</string>
 <string name="system_installer_status_active">Active: system package install requests are routed to MPlite.</string>
 <string name="system_installer_status_paused">Paused: Zygisk hook is loaded but takeover flag is off (no reboot needed).</string>
+    <string name="system_installer_status_no_zygisk">Note: no Zygisk provider detected (e.g. Zygisk Next); the hook may not load after reboot.</string>
+    <string name="system_installer_install_detail_title">Zygisk module install details</string>
+    <string name="system_installer_copy_detail">Copy details</string>
 <string name="installer_takeover_invalid_uri">No valid package URI found in installation intent.</string>
 </resources>

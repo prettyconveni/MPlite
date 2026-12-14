@@ -1,4 +1,7 @@
 #!/system/bin/sh
+# Module manager entry point. Must stay LF-only: a CRLF customize.sh makes the
+# manager pass "0644\r" to set_perm_recursive and can leave the module half
+# installed, which is exactly the state this feature used to get stuck in.
 SKIPUNZIP=0
 
 ui_print "*********************************************"

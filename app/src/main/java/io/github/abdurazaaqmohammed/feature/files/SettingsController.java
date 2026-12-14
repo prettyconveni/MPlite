@@ -17,6 +17,8 @@ import io.github.abdurazaaqmohammed.util.misc.UpdateUtil;
 
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -28,6 +30,7 @@ import android.os.Environment;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -42,6 +45,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioGroup;
 import android.widget.SeekBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.activity.result.ActivityResult;
@@ -2023,8 +2027,7 @@ public class SettingsController {
     }
 
     private void setupSystemInstallerTakeover(ViewFinder root) {
-        com.google.android.material.materialswitch.MaterialSwitch takeoverSwitch =
-                root.findViewById(R.id.systemInstallerTakeoverSwitch);
+        MaterialSwitch takeoverSwitch = root.findViewById(R.id.systemInstallerTakeoverSwitch);
         TextView statusTv = root.findViewById(R.id.systemInstallerTakeoverStatusTv);
         View installBtn = root.findViewById(R.id.btnInstallTakeoverModule);
         if (takeoverSwitch == null || statusTv == null || installBtn == null) return;
@@ -2042,17 +2045,27 @@ public class SettingsController {
                 takeoverSwitch.setEnabled(status.rootAvailable);
                 installBtn.setEnabled(status.rootAvailable);
 
+                int textRes;
                 if (!status.rootAvailable) {
-                    statusTv.setText(R.string.system_installer_status_no_root);
+                    textRes = R.string.system_installer_status_no_root;
                 } else if (!status.moduleInstalled) {
-                    statusTv.setText(R.string.system_installer_status_not_installed);
+                    textRes = R.string.system_installer_status_not_installed;
                 } else if (status.rebootRequired) {
-                    statusTv.setText(R.string.system_installer_status_reboot_required);
+                    textRes = R.string.system_installer_status_reboot_required;
                 } else if (status.takeoverEnabled) {
-                    statusTv.setText(R.string.system_installer_status_active);
+                    textRes = R.string.system_installer_status_active;
                 } else {
-                    statusTv.setText(R.string.system_installer_status_paused);
+                    textRes = R.string.system_installer_status_paused;
                 }
+                String text = activity.getString(textRes);
+                // KernelSU / FinaSU implement no Zygisk API themselves: the module
+                // installs and says "reboot required", yet nothing ever loads the
+                // .so without a provider such as Zygisk Next. Say so here instead
+                // of letting the reboot silently change nothing.
+                if (status.rootAvailable && status.moduleInstalled && !status.zygiskProvider) {
+                    text = text + "\n" + activity.getString(R.string.system_installer_status_no_zygisk);
+                }
+                statusTv.setText(text);
 
                 takeoverSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
                     takeoverSwitch.setEnabled(false);
@@ -2081,7 +2094,10 @@ public class SettingsController {
                     if (res.success) {
                         Extensions.showMessage(activity, R.string.system_installer_install_success);
                     } else {
-                        Extensions.showMessage(activity, res.output.isEmpty()
+                        // A toast cannot carry a shell transcript and is gone before
+                        // it can be read, which is why a failed install used to look
+                        // like "the button does nothing".
+                        showInstallerDetailDialog(res.output.isEmpty()
                                 ? activity.getString(R.string.system_installer_install_failed)
                                 : res.output);
                     }
@@ -2091,6 +2107,44 @@ public class SettingsController {
         });
 
         refresh.run();
+    }
+
+    /**
+     * Shows the raw install transcript (markers, exit code, stderr) in a scrollable,
+     * selectable, copyable dialog. Long reports are truncated for display only; the
+     * full text is what the copy button hands over.
+     */
+    private void showInstallerDetailDialog(String detail) {
+        if (!AppExecutors.isActivityAlive(activity)) return;
+        Log.w(io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.TAG,
+                "install detail:\n" + detail);
+        String shown = detail.length() > 6000 ? detail.substring(0, 6000) + "\n…" : detail;
+        float density = activity.getResources().getDisplayMetrics().density;
+        int pad = Math.round(16 * density);
+        TextView body = new TextView(activity);
+        body.setText(shown);
+        body.setTextIsSelectable(true);
+        body.setTextSize(12f);
+        body.setPadding(pad, pad, pad, pad);
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(body);
+        new MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.system_installer_install_detail_title)
+                .setView(scroll)
+                .setPositiveButton(R.string.system_installer_copy_detail,
+                        (dialog, which) -> copyInstallerDetail(detail))
+                .setNegativeButton(android.R.string.ok, null)
+                .show();
+    }
+
+    private void copyInstallerDetail(String detail) {
+        try {
+            ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("mplite_installer", detail));
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private void setupInstallInfoSetting(ViewFinder root) {

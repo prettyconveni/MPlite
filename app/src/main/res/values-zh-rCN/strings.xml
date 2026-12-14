@@ -3922,5 +3922,8 @@ Layout Inspector
 <string name="system_installer_status_reboot_required">模块已安装/更新，重启设备后 system_server Hook 即可生效。</string>
 <string name="system_installer_status_active">已生效：系统安装请求将直接跳转至 MPlite。</string>
 <string name="system_installer_status_paused">已暂停：Zygisk Hook 已加载但接管开关已关闭（切换无需重启）。</string>
+    <string name="system_installer_status_no_zygisk">注意：未检测到 Zygisk 提供者（如 Zygisk Next），重启后 Hook 可能不会加载。</string>
+    <string name="system_installer_install_detail_title">Zygisk 模块安装详情</string>
+    <string name="system_installer_copy_detail">复制详情</string>
 <string name="installer_takeover_invalid_uri">安装请求中未包含有效的安装包 URI。</string>
 </resources>

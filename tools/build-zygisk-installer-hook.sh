@@ -62,10 +62,21 @@ import sys, zipfile, pathlib
 mod, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 members = ["module.prop", "customize.sh", "service.sh",
            "zygisk/arm64-v8a.so", "zygisk/armeabi-v7a.so"]
+# Shell scripts and prop files must be LF-only inside the archive. A CRLF
+# customize.sh makes the module manager hand "0644\r" to set_perm_recursive and
+# can leave the module half-extracted, so normalise here instead of trusting
+# every checkout to keep its line endings.
+TEXT = {".prop", ".sh"}
 out.parent.mkdir(parents=True, exist_ok=True)
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     for m in members:
-        z.write(mod / m, m)
+        src = mod / m
+        data = src.read_bytes()
+        if src.suffix in TEXT:
+            data = data.replace(b"\r\n", b"\n")
+            z.writestr(m, data)
+        else:
+            z.write(src, m)
 print(f"packed {out} ({out.stat().st_size} bytes)")
 PY
 
