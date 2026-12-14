@@ -2026,59 +2026,76 @@ public class SettingsController {
         refreshStatus.run();
     }
 
+    /**
+     * Takeover card.
+     *
+     * <p>Two mechanisms were tried and rejected on this device before landing here:
+     * the native Zygisk PLT hook (crashed zygote64, docs/INSTALLER_TAKEOVER.md) and
+     * a plain intent-filter (ColorOS pins content:// APK intents to
+     * com.android.packageinstaller, so a third-party filter never wins). What ships
+     * is a Java hook inside system_server via LSPosed — no native symbol patched.
+     *
+     * <p>So the card is: a switch that only writes/removes the gate file the hook
+     * polls (no reboot), a status line that distinguishes the three failure modes
+     * (no root / gate off / no LSPosed), and a button that opens the LSPosed manager
+     * where the module and its scope must be enabled once.
+     */
     private void setupSystemInstallerTakeover(ViewFinder root) {
         MaterialSwitch takeoverSwitch = root.findViewById(R.id.systemInstallerTakeoverSwitch);
         TextView statusTv = root.findViewById(R.id.systemInstallerTakeoverStatusTv);
         View installBtn = root.findViewById(R.id.btnInstallTakeoverModule);
         if (takeoverSwitch == null || statusTv == null || installBtn == null) return;
 
-        // The refresh runnable re-arms itself from the toggle listener, so it
-        // cannot reference its own local directly (javac: "might not have been
-        // initialized"). The holder is filled before any callback can run.
         final Runnable[] refreshRef = new Runnable[1];
         Runnable refresh = () -> AppExecutors.io().execute(() -> {
-            io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.Status status =
-                    io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.queryStatus(activity);
+            io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.HookState hook =
+                    io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.queryHookState(activity);
+            io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.HandlerState handler =
+                    io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.queryApkHandler(activity);
             AppExecutors.runOnUiIfAlive(activity, () -> {
                 takeoverSwitch.setOnCheckedChangeListener(null);
-                takeoverSwitch.setChecked(status.takeoverEnabled);
-                takeoverSwitch.setEnabled(status.rootAvailable);
-                installBtn.setEnabled(status.rootAvailable);
+                takeoverSwitch.setChecked(hook.gateOpen);
+                takeoverSwitch.setEnabled(hook.rootAvailable);
+                installBtn.setEnabled(true);
 
                 int textRes;
-                if (!status.rootAvailable) {
+                if (!hook.rootAvailable) {
                     textRes = R.string.system_installer_status_no_root;
-                } else if (!status.moduleInstalled) {
-                    textRes = R.string.system_installer_status_not_installed;
-                } else if (status.rebootRequired) {
-                    textRes = R.string.system_installer_status_reboot_required;
-                } else if (!status.experimentalHook) {
-                    // Primary state, not a footnote: with the hook safety-locked
-                    // the takeover cannot be active no matter what the switch says.
-                    // Saying "active" here would be a straight lie.
-                    textRes = R.string.system_installer_status_hook_locked;
-                } else if (status.takeoverEnabled) {
-                    textRes = R.string.system_installer_status_active;
+                } else if (!hook.gateOpen) {
+                    textRes = R.string.system_installer_status_hook_off;
+                } else if (!hook.lsposedInstalled) {
+                    textRes = R.string.system_installer_status_no_lsposed;
                 } else {
-                    textRes = R.string.system_installer_status_paused;
+                    textRes = R.string.system_installer_status_hook_on;
                 }
-                String text = activity.getString(textRes);
-                // KernelSU / FinaSU / APatch implement no Zygisk API themselves:
-                // the module installs and says "reboot required", yet nothing ever
-                // loads the .so without a provider such as Zygisk Next.
-                if (status.rootAvailable && status.moduleInstalled && !status.zygiskProvider) {
-                    text = text + "\n" + activity.getString(R.string.system_installer_status_no_zygisk);
-                }
+                // The current default handler is informational now: the hook
+                // rewrites the intent inside system_server, so the platform
+                // installer keeping the default is exactly the case it solves.
+                String current = handler.kind == io.github.abdurazaaqmohammed.feature.apk
+                        .DefaultInstallerManager.HandlerKind.OTHER_APP
+                        ? handler.label
+                        : activity.getString(R.string.system_installer_handler_none);
+                String text = activity.getString(textRes) + "\n"
+                        + activity.getString(R.string.system_installer_handler_now, current);
                 statusTv.setText(text);
+
+                if (installBtn instanceof android.widget.TextView) {
+                    ((android.widget.TextView) installBtn)
+                            .setText(R.string.system_installer_btn_open_lsposed);
+                }
 
                 takeoverSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
                     takeoverSwitch.setEnabled(false);
                     AppExecutors.io().execute(() -> {
                         io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.CommandResult res =
-                                io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.setTakeoverEnabled(activity, isChecked);
+                                io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager
+                                        .setHookEnabled(activity, isChecked);
                         AppExecutors.runOnUiIfAlive(activity, () -> {
-                            if (!res.success && !res.output.isEmpty()) {
-                                Extensions.showMessage(activity, res.output);
+                            takeoverSwitch.setEnabled(true);
+                            if (!res.success) {
+                                showInstallerDetailDialog(res.output.isEmpty()
+                                        ? activity.getString(R.string.system_installer_gate_failed)
+                                        : res.output);
                             }
                             refreshRef[0].run();
                         });
@@ -2089,25 +2106,19 @@ public class SettingsController {
         refreshRef[0] = refresh;
 
         installBtn.setOnClickListener(v -> {
-            installBtn.setEnabled(false);
-            Extensions.showMessage(activity, R.string.system_installer_installing_module);
-            AppExecutors.io().execute(() -> {
-                io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.CommandResult res =
-                        io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.installOrUpdateModule(activity);
-                AppExecutors.runOnUiIfAlive(activity, () -> {
-                    if (res.success) {
-                        Extensions.showMessage(activity, R.string.system_installer_install_success);
-                    } else {
-                        // A toast cannot carry a shell transcript and is gone before
-                        // it can be read, which is why a failed install used to look
-                        // like "the button does nothing".
-                        showInstallerDetailDialog(res.output.isEmpty()
-                                ? activity.getString(R.string.system_installer_install_failed)
-                                : res.output);
-                    }
-                    refresh.run();
-                });
-            });
+            try {
+                android.content.Intent lsposed = activity.getPackageManager()
+                        .getLaunchIntentForPackage(io.github.abdurazaaqmohammed.feature.apk
+                                .DefaultInstallerManager.LSPOSED_MANAGER_PKG);
+                if (lsposed == null) {
+                    showInstallerDetailDialog(activity.getString(R.string.system_installer_no_lsposed_manager));
+                    return;
+                }
+                activity.startActivity(lsposed);
+            } catch (Exception e) {
+                showInstallerDetailDialog(activity.getString(R.string.system_installer_no_lsposed_manager)
+                        + "\n\n" + e);
+            }
         });
 
         refresh.run();

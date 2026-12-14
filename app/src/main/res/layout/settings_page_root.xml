@@ -104,7 +104,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:tag="setting_item"
-                            android:text="@string/system_installer_install_module" />
+                            android:text="@string/system_installer_btn_make_default" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 

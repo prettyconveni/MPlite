@@ -24,8 +24,8 @@ android {
         minSdk 23
         targetSdk 37
         multiDexEnabled true
-        versionCode 48
-        versionName "1.2.13"
+        versionCode 49
+        versionName "1.2.14"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // Locale pruning, opt-in via -PresLocales=en,zh-rCN passed explicitly
         // on the Gradle command line. Unset (IDE/debug builds) keeps every
@@ -305,6 +305,10 @@ androidComponents {
 }
 
 dependencies {
+    // Compiled against, never packaged: LSPosed supplies these classes inside the
+    // hooked process, and a bundled copy would be loaded by the wrong class loader
+    // (plus it would bloat the APK for users who never enable the hook).
+    compileOnly 'de.robv.android.xposed:api:82'
     implementation project(':sdk')
     implementation project(':apkkit')
     implementation project(':zero-symbol-input-view')

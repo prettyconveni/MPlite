@@ -1,14 +1,20 @@
 package io.github.abdurazaaqmohammed.feature.apk;
 
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.net.Uri;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.FileProvider;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.List;
 
 import io.github.abdurazaaqmohammed.privilege.api.ShellSession.ShellResult;
 import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
@@ -72,6 +78,216 @@ public final class DefaultInstallerManager {
     }
 
     private DefaultInstallerManager() {}
+
+    // ------------------------------------------------------------ APK handler ----
+
+    /** Where an "open this APK" intent currently goes on this device. */
+    public enum HandlerKind {
+        /** MPlite owns the APK VIEW intent: the takeover is really active. */
+        MPLITE,
+        /** Another app owns it (InstallerX, a browser, MT Manager, ...). */
+        OTHER_APP,
+        /** Nobody claimed it yet, or the framework resolver/system installer handles it. */
+        UNSET_OR_SYSTEM
+    }
+
+    /**
+     * Result of {@link #queryApkHandler(Context)}. Deciding this needs no root,
+     * no Zygisk module and no reboot: it is plain PackageManager resolution of
+     * the very intent a file manager sends when a user taps an APK.
+     */
+    public static final class HandlerState {
+        public final HandlerKind kind;
+        /** Owner package for {@link HandlerKind#OTHER_APP}, null otherwise. */
+        public final String packageName;
+        /** Owner label (falls back to the package name), null when unknown. */
+        public final String label;
+        /** True when MPlite is at least offered as a choice for APK intents. */
+        public final boolean mpliteListed;
+
+        HandlerState(HandlerKind kind, String packageName, String label, boolean mpliteListed) {
+            this.kind = kind;
+            this.packageName = packageName;
+            this.label = label;
+            this.mpliteListed = mpliteListed;
+        }
+
+        public boolean isMplite() {
+            return kind == HandlerKind.MPLITE;
+        }
+    }
+
+    public static final String APK_MIME = "application/vnd.android.package-archive";
+
+    /**
+     * Resolves the current APK VIEW owner. A synthetic content:// uri is enough:
+     * intent resolution only looks at action, category, scheme and mime type.
+     */
+    @NonNull
+    public static HandlerState queryApkHandler(@NonNull Context context) {
+        PackageManager pm = context.getPackageManager();
+        Intent probe = buildProbeIntent(context);
+
+        boolean listed = false;
+        try {
+            List<ResolveInfo> candidates = pm.queryIntentActivities(probe, 0);
+            if (candidates != null) {
+                for (ResolveInfo info : candidates) {
+                    if (info != null && info.activityInfo != null
+                            && context.getPackageName().equals(info.activityInfo.packageName)) {
+                        listed = true;
+                        break;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "queryIntentActivities for APK intents failed", e);
+        }
+
+        ResolveInfo resolved = null;
+        try {
+            resolved = pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY);
+        } catch (Exception e) {
+            Log.w(TAG, "resolveActivity for APK intents failed", e);
+        }
+        if (resolved == null || resolved.activityInfo == null) {
+            return new HandlerState(HandlerKind.UNSET_OR_SYSTEM, null, null, listed);
+        }
+
+        String pkg = resolved.activityInfo.packageName;
+        if (context.getPackageName().equals(pkg)) {
+            return new HandlerState(HandlerKind.MPLITE, pkg, null, listed);
+        }
+        // "android" means the framework ResolverActivity: several apps match but
+        // none was picked yet, i.e. the user still gets a chooser. That is not the
+        // system installer, so it must not be reported as an active takeover.
+        if ("android".equals(pkg)) {
+            return new HandlerState(HandlerKind.UNSET_OR_SYSTEM, null, null, listed);
+        }
+        CharSequence label = null;
+        try {
+            label = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
+        } catch (Exception ignored) {
+        }
+        return new HandlerState(HandlerKind.OTHER_APP, pkg,
+                label == null ? pkg : label.toString(), listed);
+    }
+
+    @NonNull
+    private static Intent buildProbeIntent(@NonNull Context context) {
+        Intent probe = new Intent(Intent.ACTION_VIEW);
+        probe.addCategory(Intent.CATEGORY_DEFAULT);
+        probe.setDataAndType(
+                Uri.parse("content://" + context.getPackageName() + ".provider/probe.apk"), APK_MIME);
+        return probe;
+    }
+
+    /**
+     * The intent used to pop the system chooser so the user can pick MPlite and
+     * "always". It points at this app's own base.apk through the FileProvider
+     * (res/xml/paths.xml declares a root-path), so whichever app the user ends up
+     * picking receives a genuinely installable APK instead of a bogus uri.
+     */
+    @NonNull
+    public static Intent buildChooserProbeIntent(@NonNull Context context) {
+        Intent intent = buildProbeIntent(context);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            String sourceDir = context.getPackageManager()
+                    .getApplicationInfo(context.getPackageName(), 0).sourceDir;
+            Uri uri = FileProvider.getUriForFile(context,
+                    context.getPackageName() + ".provider", new File(sourceDir));
+            intent.setDataAndType(uri, APK_MIME);
+        } catch (Exception e) {
+            Log.w(TAG, "FileProvider probe unavailable, keeping the synthetic uri", e);
+        }
+        return intent;
+    }
+
+    /**
+     * Drops another app's "always open APKs" preference so the next APK intent
+     * shows the system chooser again. Root only: the command needs
+     * CLEAR_PACKAGE_PREFERRED_ACTIVITIES. Both the modern and the legacy spelling
+     * are attempted because ROMs ship either one.
+     */
+    @NonNull
+    public static CommandResult clearPreferredApkHandler(@NonNull Context context, @NonNull String pkg) {
+        String quoted = shellQuote(pkg);
+        String script = "cmd package clear-package-preferred-activities " + quoted + " 2>&1\n"
+                + "pm clear-package-preferred-activities " + quoted + " 2>&1\n"
+                + "exit 0\n";
+        CommandResult result = runRoot(context, script, 20);
+        Log.i(TAG, "clearPreferredApkHandler(" + pkg + "): " + result.output);
+        return result;
+    }
+
+    // ---------------------------------------------------------- LSPosed hook ----
+
+    /**
+     * Kill switch of the system_server hook. It lives in /data/local/tmp, not
+     * /data/adb, because system_server (uid 1000) cannot read /data/adb (0700
+     * root) while it can read a 0644 file there. Deleting it disables
+     * interception within a second, no reboot.
+     */
+    public static final String HOOK_GATE_PATH = "/data/local/tmp/mplite_takeover_enabled";
+    /** Hook reads its own package name from here so forks keep working. */
+    public static final String HOOK_TARGET_PKG_PATH = "/data/local/tmp/mplite_target_pkg";
+    /** Zygisk-LSPosed payload directory: its presence means a hook host exists. */
+    public static final String LSPOSED_MODULE_DIR = "/data/adb/modules/zygisk_lsposed";
+    public static final String LSPOSED_MANAGER_PKG = "org.lsposed.manager";
+
+    /** What the card needs to know about the LSPosed takeover channel. */
+    public static final class HookState {
+        public final boolean rootAvailable;
+        public final boolean gateOpen;
+        public final boolean lsposedInstalled;
+
+        HookState(boolean rootAvailable, boolean gateOpen, boolean lsposedInstalled) {
+            this.rootAvailable = rootAvailable;
+            this.gateOpen = gateOpen;
+            this.lsposedInstalled = lsposedInstalled;
+        }
+    }
+
+    @NonNull
+    public static HookState queryHookState(@NonNull Context context) {
+        RootManager root = RootManager.getInstance(context);
+        if (root == null || !root.isRootMode() || !root.isRootAvailable()) {
+            return new HookState(false, false, false);
+        }
+        String script = "[ -f '" + HOOK_GATE_PATH + "' ] && echo GATE_ON || echo GATE_OFF\n"
+                + "[ -d '" + LSPOSED_MODULE_DIR + "' ] && echo LSPOSED_ON || echo LSPOSED_OFF\n"
+                + "exit 0\n";
+        CommandResult result = runRoot(context, script, 15);
+        boolean gate = result.output.contains("GATE_ON");
+        boolean lsposed = result.output.contains("LSPOSED_ON");
+        return new HookState(true, gate, lsposed);
+    }
+
+    /**
+     * Writes (or removes) the hook gate. Enabling also publishes this build's
+     * applicationId so the hook rewrites intents towards the installed variant,
+     * including debug forks such as {@code com.system.power.editorregression}.
+     */
+    @NonNull
+    public static CommandResult setHookEnabled(@NonNull Context context, boolean enabled) {
+        StringBuilder s = new StringBuilder();
+        if (enabled) {
+            s.append("printf '%s' '").append(shellQuote(context.getPackageName()))
+                    .append("' > '").append(HOOK_TARGET_PKG_PATH).append("'\n");
+            s.append("chmod 0644 '").append(HOOK_TARGET_PKG_PATH).append("'\n");
+            s.append(": > '").append(HOOK_GATE_PATH).append("'\n");
+            s.append("chmod 0644 '").append(HOOK_GATE_PATH).append("'\n");
+            s.append("echo GATE_WRITTEN\n");
+        } else {
+            s.append("rm -f '").append(HOOK_GATE_PATH).append("'\n");
+            s.append("echo GATE_REMOVED\n");
+        }
+        s.append("exit 0\n");
+        CommandResult result = runRoot(context, s.toString(), 20);
+        Log.i(TAG, "setHookEnabled(" + enabled + "): " + result.output);
+        return result;
+    }
 
     @NonNull
     public static Status queryStatus(@NonNull Context context) {

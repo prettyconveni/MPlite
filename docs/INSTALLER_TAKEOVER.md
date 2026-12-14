@@ -156,6 +156,62 @@ bundled `.so` exceeds 64 KB or references `libc++_shared`.
   module in the manager (or remove `modules/<id>/disable`) before rebooting to
   test a new payload.
 
+## Why the takeover now runs through LSPosed, not a zygisk module
+
+Two mechanisms were measured on this device (OnePlus PJZ110, ColorOS, Android 17,
+SDK 37) before this one:
+
+1. **Native zygisk PLT hook** — crashed zygote64 (see *Hook safety* above).
+2. **Plain intent-filter** — impossible on this ROM. The platform pins
+   `content://` APK VIEW intents to the system installer, verified with:
+
+   ```bash
+   $ adb shell cmd package resolve-activity -a android.intent.action.VIEW \
+       -t application/vnd.android.package-archive \
+       -c android.intent.category.DEFAULT \
+       -d content://media/external/images/media/1
+     ... isDefault=true
+       packageName=com.android.packageinstaller        # not a chooser, not us
+   ```
+
+   MPlite *is* a candidate (`query-activities` lists both
+   `SystemPackageInstallerActivity` and `SharedEntryActivity`), and
+   `cmd package clear-package-preferred-activities com.android.packageinstaller`
+   does not change the result. So no intent-filter can win; only rewriting the
+   intent inside the system process can.
+
+3. **Java hook inside system_server via LSPosed** (what ships):
+
+   - `SystemInstallerXposedHook` implements `IXposedHookLoadPackage`, is named by
+     `assets/xposed_init`, and hooks
+     `com.android.server.wm.ActivityStarter.executeRequest(ActivityStarter$Request)I`
+     — signature read from the device's own `services.jar` with `dexdump`, not
+     guessed.
+   - It rewrites `Request.intent` (a plain field) to point at
+     `SystemPackageInstallerActivity` when the intent is an APK VIEW /
+     INSTALL_PACKAGE, skipping launches whose package is already MPlite (no loop)
+     and PackageInstaller session confirmations (no APK uri).
+   - No native symbol is patched and no C++ runtime enters the process, so the
+     zygote crash class of bug cannot occur here. Every failure path is caught and
+     the original launch proceeds.
+   - `XposedHelpers` work is wrapped per call; hook registration failure only logs
+     (`MPliteInstallerHook` tag) and leaves system_server untouched.
+
+   **Kill switch**: `/data/local/tmp/mplite_takeover_enabled` (0644), polled with a
+   1 s cache. It is *not* in `/data/adb` because system_server (uid 1000) cannot
+   read that 0700 root directory. Deleting the file stops interception within a
+   second — no reboot. The settings card toggles exactly this file.
+
+   **Package id**: the hook reads its own applicationId from
+   `/data/local/tmp/mplite_target_pkg`, written by the app, so debug forks
+   (`com.system.power.editorregression`) redirect to themselves.
+
+   **R8 trap**: the hook class is referenced only by name inside `xposed_init`, so
+   a release build without `-keep class …SystemInstallerXposedHook` strips it
+   silently. `XposedHookWiringTest` asserts the keep rule, the `xposed_init`
+   contents and the hook target, because on-device the class was simply absent
+   from `classes*.dex` while everything else looked installed.
+
 ## Build
 
 ```bash

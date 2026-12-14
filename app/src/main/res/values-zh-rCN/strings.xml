@@ -3911,20 +3911,21 @@ Layout Inspector
         <item>密码</item>
         <item>私钥</item>
     </string-array>
-<string name="system_installer_takeover_title">接管系统安装器（Zygisk）</string>
-<string name="system_installer_takeover_summary">在 system_server 中将系统安装请求无感重定向至 MPlite，无需冻结原生安装器。</string>
-<string name="system_installer_install_module">安装 / 更新 Zygisk 模块</string>
-<string name="system_installer_installing_module">正在安装 Zygisk 模块…</string>
-<string name="system_installer_install_success">Zygisk 模块已安装，重启一次设备即可激活 Hook。</string>
-<string name="system_installer_install_failed">Zygisk 模块安装失败。</string>
-<string name="system_installer_status_no_root">未获取到 Root 权限，无法管理 Zygisk 模块。请在 KernelSU / Magisk 管理器中为本应用授权后重试。</string>
-<string name="system_installer_status_not_installed">尚未安装 Zygisk 模块，请先点击下方按钮安装并重启。</string>
-<string name="system_installer_status_reboot_required">模块已安装/更新，重启设备后 system_server Hook 即可生效。</string>
-<string name="system_installer_status_active">已生效：系统安装请求将直接跳转至 MPlite。</string>
-<string name="system_installer_status_paused">已暂停：Zygisk Hook 已加载但接管开关已关闭（切换无需重启）。</string>
-    <string name="system_installer_status_no_zygisk">注意：未检测到 Zygisk 提供者（如 Zygisk Next），重启后 Hook 可能不会加载。</string>
+<string name="system_installer_takeover_title">接管 APK 安装（LSPosed）</string>
+<string name="system_installer_takeover_summary">在 system_server 内改写 APK 安装意图，让点 APK 直接进 MPlite——即使 ColorOS 把安装意图钉给了平台安装器。需要 LSPosed 且作用域勾「系统框架」；开关本身即时生效、无需重启。</string>
+<string name="xposed_module_description">MPlite 接管：在 system_server 内改写 APK 安装意图，点 APK 直接进 MPlite。作用域只需勾选「系统框架」。</string>
+<string name="system_installer_status_no_root">需要 Root 才能写入接管开关文件。请为本应用授权 Root 后重新打开本页。</string>
+<string name="system_installer_status_hook_off">接管已关闭。打开右侧开关即可启用，无需重启。</string>
+<string name="system_installer_status_no_lsposed">接管已开启，但未检测到 LSPosed（zygisk_lsposed）。没有它就无法在系统进程内改写安装意图。</string>
+<string name="system_installer_status_hook_on">接管已开启：安装意图会在 system_server 内被改写。请在 LSPosed 中启用 MPlite（作用域只勾「系统框架」）并重启一次。</string>
+<string name="system_installer_handler_now">当前 APK 默认打开方式：%1$s（本通道不依赖它）。</string>
+<string name="system_installer_handler_none">未设置 / 系统安装器</string>
+<string name="system_installer_btn_open_lsposed">打开 LSPosed 管理器</string>
+<string name="system_installer_gate_failed">无法写入接管开关文件。</string>
+<string name="system_installer_no_lsposed_manager">未安装 LSPosed 管理器。</string>
+<string name="installer_takeover_handler_label">MPlite 安装接管</string>
+<string name="system_installer_btn_make_default">让 MPlite 接管</string>
     <string name="system_installer_install_detail_title">Zygisk 模块安装详情</string>
     <string name="system_installer_copy_detail">复制详情</string>
-    <string name="system_installer_status_hook_locked">模块已安装，但系统级拦截未启用：hook 处于安全锁定（启用会导致 zygote 崩溃，见 docs/INSTALLER_TAKEOVER.md）。</string>
 <string name="installer_takeover_invalid_uri">安装请求中未包含有效的安装包 URI。</string>
 </resources>

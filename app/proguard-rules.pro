@@ -267,3 +267,15 @@
 # The API parcelles AIDL types across the binder to the Dhizuku server app;
 # field-based reflection keeps the request-permission bundle intact.
 -keep class com.rosan.dhizuku.** { *; }
+
+# ---------------------------------------------------------------------------
+# LSPosed entry point.
+# LSPosed reads assets/xposed_init and instantiates that class by name inside
+# system_server. R8 cannot see that reference, so without this keep rule the
+# whole hook is stripped from the release APK and the module silently loads
+# nothing. Verified the hard way: the class was absent from classes*.dex.
+-keep class io.github.abdurazaaqmohammed.feature.apk.SystemInstallerXposedHook { *; }
+-keepclassmembers class io.github.abdurazaaqmohammed.feature.apk.SystemInstallerXposedHook { *; }
+# The Xposed API is compileOnly: referenced but never packaged, so R8 must not
+# warn about (or try to keep) classes that only exist inside LSPosed.
+-dontwarn de.robv.android.xposed.**
