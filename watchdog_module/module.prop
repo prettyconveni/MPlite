@@ -1,0 +1,6 @@
+id=mplite_watchdog
+name=MPlite installer watchdog
+version=v1.0.0
+versionCode=100
+author=MPlite
+description=Restores com.android.packageinstaller/.InstallStart if a takeover flag survives two boots without reaching boot_completed. Disabling that activity cannot block PackageInstallerService (it lives in system_server), but a stale disable must never outlive a failed boot.

@@ -264,6 +264,70 @@ Not ported from InxLocker, deliberately:
 - `OplusPackageInstallInterceptManager` bypass: that class does not exist in this
   ROM's `services.jar` (checked all four dex files).
 
+## Root-based takeover without Xposed (verified pieces)
+
+Removing Xposed entirely is safe because MPlite's takeover does not need it —
+the same redirect is reachable from root:
+
+1. `pm disable com.android.packageinstaller/.InstallStart` — disabling only that
+   entry activity (never the package) makes `content://` APK intents fall through
+   to the next candidate. Measured on device: resolution moved to
+   `com.rosan.installer.x.revived`, and after also disabling InstallerX's
+   `InstallerActivity` it became `com.android.internal.app.ResolverActivity`
+   (the real chooser) with MPlite's `SystemPackageInstallerActivity` listed.
+2. `PackageInstallerService` lives in system_server and does not depend on that
+   activity, so the disable cannot block installation itself. The only known
+   side effect is an OEM component that launches `.InstallStart` by explicit
+   ComponentName getting `ActivityNotFoundException`.
+3. `watchdog_module/` (APatch module `mplite_watchdog`) guarantees the disable can
+   never outlive a failed boot:
+
+   | script | action |
+   |---|---|
+   | `post-fs-data.sh` | if `disabled_by_mplite=1`, increment `fail_count` |
+   | `service.sh` | `fail_count >= 2` → wait for `service check package`, `pm enable` the component, confirm via dumpsys, then clear the flag |
+   | `boot-completed.sh` | healthy boot: reset `fail_count=0`, keep the flag |
+
+   State file: `/data/adb/mplite_watchdog/state`
+   (`fail_count`, `disabled_by_mplite`); log: `watchdog.log`.
+
+Device-verified drill (no reboot needed: the three scripts were run in boot
+order by hand):
+
+```
+disabled + state fail_count=0 disabled_by_mplite=1
+post-fs-data.sh  -> fail_count=1
+post-fs-data.sh  -> fail_count=2
+service.sh       -> "watchdog restored com.android.packageinstaller/.InstallStart
+                     after 0 retries (fail_count was 2)"   state -> 0/0
+dumpsys ... disabledComponents    -> empty
+resolve-activity                  -> com.android.packageinstaller (restored)
+```
+
+### Pitfall that cost a full debug cycle: never redirect `pm` to a file
+
+On this ROM an output redirect breaks the command:
+
+```sh
+pm enable "$C" >> /data/adb/mplite_watchdog/x.log 2>&1   # -> cmd: Failure calling
+                                                         #    service package: Failed transaction (2147483646)
+pm enable "$C" 2>&1 | head -2 > /tmp/out                 # -> Component ... new state: enabled
+```
+
+The same command that works interactively silently fails inside a script when its
+stdout is a file, and a watchdog that trusts its own exit path would clear the
+state file while the component stayed disabled. `service.sh` therefore captures
+`pm` through a pipe AND verifies with `dumpsys ... disabledComponents` before
+clearing the state.
+
+### Xposed detection, and why the hook should be dropped
+
+Static scanning is what catches a module: any app with `QUERY_ALL_PACKAGES` can
+read `xposedmodule` / `xposedminversion` meta-data and open the APK to find
+`assets/xposed_init` — that is 100% detectable regardless of scope. With scope
+`system` only, app processes carry no hook traces (LSPosed only injects into
+system_server), so the residue is purely the manifest/asset footprint.
+
 ## Build
 
 ```bash
