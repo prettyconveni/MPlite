@@ -18,22 +18,31 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
  *
  * <p>Why not an intent-filter: on this ROM (ColorOS / Android 17) the platform
  * pins {@code content://} APK VIEW intents to
- * {@code com.android.packageinstaller/.InstallStart} — verified with
- * {@code cmd package resolve-activity}, which reports {@code isDefault=true} for
- * the platform installer even after clearing preferred activities. A plain
- * intent-filter therefore cannot win; only rewriting the intent inside the
- * system process can.
+ * {@code com.android.packageinstaller/.InstallStart} — {@code cmd package
+ * resolve-activity} reports {@code isDefault=true} for the platform installer even
+ * after clearing preferred activities. A third-party filter cannot win.
  *
- * <p>Why not the previous native Zygisk hook: it PLT-patched
+ * <p>Why not the retired native Zygisk hook: it PLT-patched
  * {@code AndroidRuntime::getJNIEnv}, a symbol every zygote thread calls, and that
- * killed zygote64 (docs/INSTALLER_TAKEOVER.md). This hook runs entirely in the
- * Java layer of system_server: no native symbol is patched, no C++ runtime is
- * loaded into the process, and every failure path simply lets the original
- * launch continue.
+ * killed zygote64 (docs/INSTALLER_TAKEOVER.md).
  *
- * <p>Kill switch: the gate file lives in {@code /data/local/tmp} because
- * system_server (uid 1000) cannot read {@code /data/adb} (0700 root). Deleting
- * the file disables interception within one second, no reboot needed.
+ * <p>Hook point: {@code ActivityStarter.execute()} — deliberately NOT
+ * {@code executeRequest(Request)}. {@code execute()} resolves the request's
+ * ActivityInfo itself, so rewriting the intent here (and clearing the cached
+ * fields) makes AMS resolve our component for real. Hooking the later
+ * {@code executeRequest} left a stale ActivityInfo behind and AMS tried to
+ * instantiate our activity inside the platform installer's process:
+ * {@code ClassNotFoundException ... OppoPackageInstaller.apk}.
+ *
+ * <p>Mutation is in place, so the launch keeps flowing through the caller's own
+ * request: no re-send from system_server, therefore no StrictMode
+ * {@code FileUriExposedException} for {@code file://} uris, and the caller's
+ * content:// grant is applied to us because AMS grants to the resolved target.
+ *
+ * <p>Kill switch: {@code /data/local/tmp/mplite_takeover_enabled} (0644), polled
+ * with a 1 s cache. It is not in /data/adb because system_server (uid 1000)
+ * cannot read that 0700 root directory. Deleting the file stops interception
+ * within a second, no reboot.
  */
 public final class SystemInstallerXposedHook implements IXposedHookLoadPackage {
 
@@ -45,7 +54,7 @@ public final class SystemInstallerXposedHook implements IXposedHookLoadPackage {
     private static final String TARGET_CLS =
             "io.github.abdurazaaqmohammed.feature.apk.SystemPackageInstallerActivity";
 
-    /** Gate is re-stat'ed at most once per second: this runs on every launch. */
+    /** Gate and target package are re-read at most once per second. */
     private static final long GATE_TTL_MS = 1000L;
 
     private static long gateCheckedAt;
@@ -59,49 +68,75 @@ public final class SystemInstallerXposedHook implements IXposedHookLoadPackage {
         try {
             Class<?> starter = XposedHelpers.findClass(
                     "com.android.server.wm.ActivityStarter", lpparam.classLoader);
-            XposedBridge.hookAllMethods(starter, "executeRequest", new XC_MethodHook() {
+            // execute() is the last step before resolution; Verified present on this
+            // ROM's services.jar (SDK 37): com.android.server.wm.ActivityStarter.execute:()I
+            XposedHelpers.findAndHookMethod(starter, "execute", new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
-                    redirectInstallIntent(param);
+                    redirect(param);
                 }
             });
-            XposedBridge.log(TAG + ": ActivityStarter.executeRequest hooked");
+            XposedBridge.log(TAG + ": ActivityStarter.execute() hooked");
         } catch (Throwable t) {
             // A missing method must degrade to "no takeover", never to a broken
-            // system_server: hookAllMethods simply ends up hooking nothing.
+            // system_server: nothing is hooked and every launch stays untouched.
             XposedBridge.log(TAG + ": hook registration failed: " + t);
         }
     }
 
-    private static void redirectInstallIntent(XC_MethodHook.MethodHookParam param) {
+    private static void redirect(XC_MethodHook.MethodHookParam param) {
         try {
-            if (param.args == null || param.args.length == 0 || param.args[0] == null) return;
             if (!gateOpen()) return;
 
-            Object request = param.args[0];
+            Object request = XposedHelpers.getObjectField(param.thisObject, "mRequest");
+            if (request == null) return;
             Object raw = XposedHelpers.getObjectField(request, "intent");
             if (!(raw instanceof Intent)) return;
 
             Intent intent = (Intent) raw;
             String self = targetPkg();
-            if (self == null || !isInstallIntent(intent, self)) return;
+            if (self == null || isAlreadyOurs(intent, self) || !isInstallIntent(intent, self)) return;
 
-            Intent rewritten = new Intent(intent);
-            rewritten.setComponent(new ComponentName(self, TARGET_CLS));
-            rewritten.setPackage(self);
-            rewritten.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            XposedHelpers.setObjectField(request, "intent", rewritten);
-
-            Object creator = null;
-            try {
-                creator = XposedHelpers.getObjectField(request, "intentCreatorPackage");
-            } catch (Throwable ignored) {
+            // INSTALL_PACKAGE is the legacy spelling of "open this package"; keeping
+            // it would make the relay see an action it does not expect.
+            if (Intent.ACTION_INSTALL_PACKAGE.equals(intent.getAction())) {
+                intent.setAction(Intent.ACTION_VIEW);
             }
-            XposedBridge.log(TAG + ": redirected APK install intent from "
-                    + creator + " to " + self);
+            intent.setPackage(self);
+            intent.setComponent(new ComponentName(self, TARGET_CLS));
+            Uri data = intent.getData();
+            if (data != null && "content".equalsIgnoreCase(data.getScheme())) {
+                // Harmless when the caller already set it; covers senders that hold
+                // the uri permission but forgot to grant it.
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+            // The request may already hold a resolved target (the platform installer
+            // or another install app). Nulling those forces execute() to resolve our
+            // component instead of instantiating it in the installer's process.
+            clearField(request, "activityInfo");
+            clearField(request, "resolveInfo");
+
+            XposedBridge.log(TAG + ": redirected APK install intent to " + self
+                    + " uri=" + (data == null ? "null" : data.getScheme()));
         } catch (Throwable t) {
+            // Never swallow the user's install: an exception here just means the
+            // original launch continues untouched.
             XposedBridge.log(TAG + ": redirect skipped: " + t);
         }
+    }
+
+    private static void clearField(Object target, String name) {
+        try {
+            XposedHelpers.setObjectField(target, name, null);
+        } catch (Throwable ignored) {
+            // Field name differs on some ROMs; the intent rewrite alone still helps.
+        }
+    }
+
+    private static boolean isAlreadyOurs(Intent intent, String self) {
+        ComponentName component = intent.getComponent();
+        if (component != null && self.equals(component.getPackageName())) return true;
+        return self.equals(intent.getPackage());
     }
 
     private static boolean gateOpen() {
@@ -149,10 +184,11 @@ public final class SystemInstallerXposedHook implements IXposedHookLoadPackage {
     }
 
     /**
-     * Same acceptance rules as the retired native hook: VIEW / INSTALL_PACKAGE of
-     * an APK, never our own launch (that would loop), and never a
-     * PackageInstaller session confirmation (CONFIRM_INSTALL carries no APK uri
-     * and must keep flowing to the platform).
+     * Accepts VIEW / INSTALL_PACKAGE of an APK, never our own launch (that would
+     * loop) and never a PackageInstaller session confirmation: CONFIRM_INSTALL
+     * carries no APK uri and must keep flowing to the platform, otherwise sessions
+     * started by other apps dead-end (that is also why InxLocker's
+     * PackageInstallerSession permission patch is not needed here).
      */
     private static boolean isInstallIntent(Intent intent, String self) {
         String action = intent.getAction();

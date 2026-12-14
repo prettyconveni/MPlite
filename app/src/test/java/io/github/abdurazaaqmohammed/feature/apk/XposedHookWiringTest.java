@@ -47,12 +47,20 @@ public class XposedHookWiringTest {
     @Test
     public void hookTargetsTheResolvedAndroid17Method() throws IOException {
         String source = readRepoText(HOOK_SOURCE);
-        // Signature confirmed on the device's own services.jar (SDK 37):
-        // com.android.server.wm.ActivityStarter.executeRequest(ActivityStarter$Request)I
+        // Confirmed on the device's own services.jar (SDK 37):
+        //   com.android.server.wm.ActivityStarter.execute:()I
+        //   com.android.server.wm.ActivityStarter.mRequest:L...ActivityStarter$Request;
+        // Hooking executeRequest(Request) instead leaves a stale ActivityInfo and
+        // AMS then instantiates our activity inside the installer's process
+        // (ClassNotFoundException on OppoPackageInstaller.apk).
         assertTrue("hook must target ActivityStarter",
                 source.contains("\"com.android.server.wm.ActivityStarter\""));
-        assertTrue("hook must hook executeRequest", source.contains("\"executeRequest\""));
+        assertTrue("hook must hook execute(), not executeRequest()",
+                source.contains("\"execute\"") && !source.contains("\"executeRequest\""));
+        assertTrue("hook must read the mRequest field", source.contains("\"mRequest\""));
         assertTrue("hook must rewrite the Request.intent field", source.contains("\"intent\""));
+        assertTrue("hook must clear the cached resolution fields",
+                source.contains("activityInfo") && source.contains("resolveInfo"));
         // The gate has to be readable by system_server (uid 1000); /data/adb is 0700 root.
         assertTrue("gate must live in /data/local/tmp",
                 source.contains("/data/local/tmp/mplite_takeover_enabled"));

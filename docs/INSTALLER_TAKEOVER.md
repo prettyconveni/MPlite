@@ -212,6 +212,58 @@ SDK 37) before this one:
    contents and the hook target, because on-device the class was simply absent
    from `classes*.dex` while everything else looked installed.
 
+## Verified working hook (v1.2.16, device-verified)
+
+`ActivityStarter.execute()` — the last stage before the request resolves its
+ActivityInfo — is the correct hook point:
+
+```java
+XposedHelpers.findAndHookMethod(starter, "execute", new XC_MethodHook() {
+    @Override protected void beforeHookedMethod(MethodHookParam param) {
+        Object request = XposedHelpers.getObjectField(param.thisObject, "mRequest");
+        Intent intent = (Intent) XposedHelpers.getObjectField(request, "intent");
+        // ...filter... then mutate in place:
+        intent.setPackage(self);
+        intent.setComponent(new ComponentName(self, TARGET_CLS));
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        XposedHelpers.setObjectField(request, "activityInfo", null);
+        XposedHelpers.setObjectField(request, "resolveInfo", null);
+    }
+});
+```
+
+Two earlier attempts and why they failed (both reproduced on-device):
+
+| Attempt | Failure |
+|---|---|
+| mutate `Request.intent` inside `executeRequest(Request)` | `ClassNotFoundException … OppoPackageInstaller.apk`: the request already held the platform installer's `activityInfo`, so AMS instantiated our activity in *its* process |
+| cancel + `systemContext().startActivity(...)` | `FileUriExposedException: file:///sdcard/x.apk exposed beyond app` — system_server targets SDK 37 and may not send `file://` |
+
+Measured result after the switch (OnePlus PJZ110, Android 17, LSPosed 2.2.2):
+
+```
+(system)[com.system.power,…] MPliteInstallerHook: ActivityStarter.execute() hooked
+(system)[com.system.power,…] MPliteInstallerHook: redirected APK install intent to com.system.power uri=file
+(system)[com.system.power,…] MPliteInstallerHook: redirected APK install intent to com.system.power uri=content
+topResumedActivity=com.system.power/…ui.viewer.SharedEntryActivity
+```
+
+With `/data/local/tmp/mplite_takeover_enabled` deleted (1 s cache), the same
+intent routes back to `com.rosan.installer.x.revived` and no redirect is logged —
+i.e. turning the switch off returns the install to the previous installer instead
+of swallowing it.
+
+Not ported from InxLocker, deliberately:
+
+- `PackageInstallerSession.generateInfoInternal` + `READ_INSTALLED_SESSION_PATHS`
+  patch: only needed when relaying `CONFIRM_INSTALL` (session-id only, no APK
+  uri). Our relay stages the file itself, so the permission patch is unnecessary
+  surface.
+- app-process hooks (`ContextWrapper.startActivity`): every launch still reaches
+  `ActivityStarter`, and hooking apps would mean maintaining a growing scope list.
+- `OplusPackageInstallInterceptManager` bypass: that class does not exist in this
+  ROM's `services.jar` (checked all four dex files).
+
 ## Build
 
 ```bash
