@@ -95,6 +95,43 @@ probes `/data/adb/modules/*/zygisk` (plus `*zygisk*` module ids) and appends
 "no Zygisk provider detected" to the status line when nothing would load the
 payload.
 
+## Hook safety (read before enabling anything)
+
+The system_server hook is **inert by default**. `postServerSpecialize` returns
+immediately unless `/data/adb/mplite_hook_experimental` exists, and it logs
+`MPlite installer hook inert: … absent` so the decision is visible in logcat.
+
+Why: the previous version PLT-hooked `android::AndroidRuntime::getJNIEnv()` to
+swap `env->functions` per thread. Every zygote thread calls that symbol, and the
+PLT rewrite is not atomic against those callers, so a thread that entered the
+call site mid-patch jumped into a half-written trampoline. On Android 17 with
+Zygisk Next 1.5.3 that killed `zygote64` on four consecutive boots:
+
+```
+Cmdline: zygote64
+Cause: trying to execute non-executable memory.
+#00 pc 0x110 <anonymous>
+#01..#04 <anonymous>     <- Zygisk Next PLT trampoline
+#05 libandroid_runtime.so (com_android_internal_os_Zygote_nativeForkSystemServer+472)
+```
+
+The fifth boot only succeeded because Zygisk Next detected the crash and
+disabled Zygisk for the rest of that boot (`Stop zygisk due to crash` in its
+card), which also takes every other Zygisk module down with it.
+
+Measured A/B on the same device/ROM:
+
+| Module state | `logcat -b crash \| grep -c "Fatal signal"` after boot |
+|---|---|
+| enabled | 7 (zygote64 x4, init x1, plus dumps) |
+| disabled | 0 |
+
+So the module must never arm the hook on its own. A future interception has to
+avoid patching a symbol that every thread calls (options considered: hooking a
+function only binder threads reach, or `RegisterNatives` on
+`android.os.Binder.execTransact`); until that is written and tested boot by
+boot, the flag stays off and the card says so as its primary status.
+
 ## Build
 
 ```bash
@@ -137,8 +174,9 @@ binary must contain `mplite_target_pkg` and no `CONFIRM_INSTALL`.
 - The **install path** is device-verified (PJZ110, APatch/FolkPatch 1.2.10):
   `apd module install` accepted the archive, `INSTALLED_OK` was printed and the
   card switched to "reboot required".
-- The **hook itself** is still only statically verified (ELF class/machine,
-  exports, embedded strings, asset digests, manifest theme). Nothing has yet
-  observed a live install request being redirected, i.e. no run has confirmed
-  `MPliteInstallerHook: … armed` in logcat after a reboot.
+- The **hook never arms in a shipped build**: it is gated behind
+  `/data/adb/mplite_hook_experimental` because arming it crashed zygote64 (see
+  *Hook safety*). The takeover does not intercept anything yet.
+- Nothing has yet observed a live install request being redirected, i.e. no run
+  has confirmed a working redirect in logcat.
 - Only `arm64-v8a` and `armeabi-v7a` payloads ship; no `x86`/`x86_64`.
