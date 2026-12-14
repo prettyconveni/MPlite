@@ -4,14 +4,13 @@ import android.content.Context;
 
 import androidx.annotation.NonNull;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.util.concurrent.TimeUnit;
+
+import io.github.abdurazaaqmohammed.privilege.api.ShellSession.ShellResult;
+import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
 
 public final class DefaultInstallerManager {
 
@@ -49,14 +48,35 @@ public final class DefaultInstallerManager {
     private DefaultInstallerManager() {}
 
     @NonNull
-    public static Status queryStatus() {
-        CommandResult res = runSu(
+    public static Status queryStatus(@NonNull Context context) {
+        // Root availability comes from the app's own privilege layer, never from a
+        // bare `su` probe: RootManager honours the configured su binary
+        // ("su_command"), the enabled privilege channel and the cached tri-state
+        // probe, and it reports "no root" only for a definitive answer. Shelling
+        // out to "su" directly made this card claim "no root" on devices where
+        // every other root feature worked (KernelSU does not put su on PATH for
+        // app-spawned shells; the app reaches it through its own channel).
+        RootManager root = RootManager.getInstance(context);
+        if (root == null || !root.isRootMode() || !root.isRootAvailable()) {
+            return new Status(false, false, false, false);
+        }
+
+        // The probes are `[ -f ... ] && echo ...` one-liners. When a file is absent
+        // the test returns 1, and because they are chained with ';' the last one
+        // decides the script's exit status — so a device with working root but no
+        // flag file yet used to exit 1 and be reported as "no root". Terminate with
+        // `exit 0`; the markers, not the status, carry the state.
+        CommandResult res = runRoot(context,
                 "echo ROOT_OK;" +
                 "[ -f '" + MODULE_DIR + "/module.prop' ] && echo MOD_INSTALLED;" +
                 "[ -f '" + MODULE_DIR + "/update' ] && echo REBOOT_REQ;" +
-                "[ -f '" + FLAG_PATH + "' ] && echo FLAG_ON"
+                "[ -f '" + FLAG_PATH + "' ] && echo FLAG_ON;" +
+                "exit 0"
         );
-        if (!res.success || !res.output.contains("ROOT_OK")) {
+        if (!res.output.contains("ROOT_OK")) {
+            // Root is granted but the shell never ran (channel turned off mid-flight,
+            // or the manager rejected the call). Report "no root" so the card explains
+            // itself instead of showing a half-filled state.
             return new Status(false, false, false, false);
         }
         boolean installed = res.output.contains("MOD_INSTALLED");
@@ -71,7 +91,7 @@ public final class DefaultInstallerManager {
                 ? "mkdir -p /data/adb && touch '" + FLAG_PATH + "' && chmod 0644 '" + FLAG_PATH + "' && "
                         + writeTargetPkgCommand(context)
                 : "rm -f '" + FLAG_PATH + "'";
-        return runSu(cmd);
+        return runRoot(context, cmd);
     }
 
     /**
@@ -102,6 +122,10 @@ public final class DefaultInstallerManager {
         String p = outZip.getAbsolutePath().replace("'", "'\\''");
         // Publish the package name before installing so a module that is already
         // active (flag on, no reboot needed) resolves to this build right away.
+        //
+        // ksud/apd are invoked by absolute path as well as via PATH: under KernelSU
+        // the module manager lives at /data/adb/ksud and is not always on PATH for
+        // the shell this app spawns.
         String installCmd =
                 "mkdir -p /data/adb; " + writeTargetPkgCommand(context) + "; " +
                 "ZIP='" + p + "'; " +
@@ -114,40 +138,34 @@ public final class DefaultInstallerManager {
                 "elif [ -x /system/bin/magisk ]; then /system/bin/magisk --install-module \"$ZIP\"; " +
                 "else echo 'No supported module manager CLI (ksud/apd/magisk) found' >&2; exit 127; fi";
 
-        CommandResult res = runSu(installCmd);
+        CommandResult res = runRoot(context, installCmd);
         //noinspection ResultOfMethodCallIgnored
         outZip.delete();
         return res;
     }
 
+    /**
+     * Runs a script through the app's root channel ({@link RootManager}) instead of
+     * spawning {@code su} directly. stdout and stderr are merged because callers
+     * surface the combined text to the user.
+     */
     @NonNull
-    private static CommandResult runSu(@NonNull String script) {
-        Process process = null;
+    private static CommandResult runRoot(@NonNull Context context, @NonNull String script) {
+        RootManager root = RootManager.getInstance(context);
+        if (root == null) {
+            return new CommandResult(false, "Root manager unavailable");
+        }
         try {
-            process = new ProcessBuilder("su", "-c", script)
-                    .redirectErrorStream(true)
-                    .start();
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    if (sb.length() > 0) sb.append('\n');
-                    sb.append(line);
-                }
+            ShellResult result = root.execute(script, 20);
+            if (result == null) {
+                return new CommandResult(false, "Root shell returned no result");
             }
-            boolean finished = process.waitFor(20, TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
-                return new CommandResult(false, "su command timed out");
-            }
-            return new CommandResult(process.exitValue() == 0, sb.toString().trim());
+            String out = result.output() == null ? "" : result.output().trim();
+            String err = result.error() == null ? "" : result.error().trim();
+            String merged = out.isEmpty() ? err : (err.isEmpty() ? out : out + "\n" + err);
+            return new CommandResult(result.exitCode() == 0, merged);
         } catch (Exception e) {
-            return new CommandResult(false, e.getMessage() != null ? e.getMessage() : "su execution error");
-        } finally {
-            if (process != null) {
-                process.destroy();
-            }
+            return new CommandResult(false, e.getMessage() != null ? e.getMessage() : "Root execution error");
         }
     }
 }

@@ -2035,7 +2035,7 @@ public class SettingsController {
         final Runnable[] refreshRef = new Runnable[1];
         Runnable refresh = () -> AppExecutors.io().execute(() -> {
             io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.Status status =
-                    io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.queryStatus();
+                    io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.queryStatus(activity);
             AppExecutors.runOnUiIfAlive(activity, () -> {
                 takeoverSwitch.setOnCheckedChangeListener(null);
                 takeoverSwitch.setChecked(status.takeoverEnabled);
