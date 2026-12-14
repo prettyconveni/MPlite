@@ -1,6 +1,6 @@
 id=mplite_installer_hook
 name=MPlite System Installer Takeover (Zygisk)
-version=v1.0.1
-versionCode=101
+version=v1.0.3
+versionCode=103
 author=MPlite
 description=Redirects system package installation Intents in system_server to MPlite without freezing OEM installers, preserving URI read permissions and preventing boot loops.

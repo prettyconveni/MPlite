@@ -98,39 +98,63 @@ payload.
 ## Hook safety (read before enabling anything)
 
 The system_server hook is **inert by default**. `postServerSpecialize` returns
-immediately unless `/data/adb/mplite_hook_experimental` exists, and it logs
-`MPlite installer hook inert: … absent` so the decision is visible in logcat.
+immediately unless `/data/adb/mplite_hook_experimental` exists, and it mirrors
+that decision to `/data/adb/mplite_hook_state` (`loaded`, `inert`, `arming`,
+`armed`, `no_jni_cache`, `no_libandroid`, `commit_failed`) because logcat
+rotates away during boot — that file is how a boot is diagnosed.
 
-Why: the previous version PLT-hooked `android::AndroidRuntime::getJNIEnv()` to
-swap `env->functions` per thread. Every zygote thread calls that symbol, and the
-PLT rewrite is not atomic against those callers, so a thread that entered the
-call site mid-patch jumped into a half-written trampoline. On Android 17 with
-Zygisk Next 1.5.3 that killed `zygote64` on four consecutive boots:
+### The zygote64 crash and what actually caused it
+
+Two separate defects were found on the device, and the second one was the real
+boot-killer:
+
+1. **Hook placement.** The hook PLT-patched
+   `android::AndroidRuntime::getJNIEnv()`, a symbol every zygote thread calls,
+   and swapped `env->functions` per thread. A thread entering the call site while
+   the stub was being written jumped into a half-written trampoline.
+2. **C++ runtime inside zygote.** The payload was linked with
+   `-static-libstdc++`, which put a complete libc++ into the module. On Android
+   17 with Zygisk Next 1.5.3, merely *dlopen()ing* that payload broke Zygisk
+   Next's own trampoline — **before the module's `onLoad` ran** (no state file,
+   no module log). The fix was to drop the C++ runtime entirely: `main.cpp` is
+   plain C-style with fixed buffers and the build links `-nostdlib++`
+   (348 KB → 17 KB, one exported symbol).
+
+Crash shape, from `logcat -b crash`:
 
 ```
 Cmdline: zygote64
 Cause: trying to execute non-executable memory.
-#00 pc 0x110 <anonymous>
-#01..#04 <anonymous>     <- Zygisk Next PLT trampoline
-#05 libandroid_runtime.so (com_android_internal_os_Zygote_nativeForkSystemServer+472)
+#00 pc 0x110 <anonymous> / [anon:zn_alloc_small_objects]
+#01..#04 /data/adb/modules/zygisksu/lib64/libzygisk.so
+#05 libandroid_runtime.so (Zygote_nativeForkSystemServer+472)
 ```
 
-The fifth boot only succeeded because Zygisk Next detected the crash and
-disabled Zygisk for the rest of that boot (`Stop zygisk due to crash` in its
-card), which also takes every other Zygisk module down with it.
+Measured A/B on the same device/ROM, Zygisk Next healthy in both cases:
 
-Measured A/B on the same device/ROM:
+| Module payload | State | `Fatal signal` count after boot |
+|---|---|---|
+| libc++ build (348 KB) | enabled | 7 (zygote64 x4, init x1) |
+| libc++ build | disabled | 0 |
+| C-only build (17 KB) | **enabled** | **0** |
 
-| Module state | `logcat -b crash \| grep -c "Fatal signal"` after boot |
-|---|---|
-| enabled | 7 (zygote64 x4, init x1, plus dumps) |
-| disabled | 0 |
+So a zygisk module for this stack must not bring a C++ runtime.
+`tools/build-zygisk-installer-hook.sh` fails the build if the payload exports
+more than 4 dynamic symbols, and `ZygiskModuleInstallScriptTest` fails it if the
+bundled `.so` exceeds 64 KB or references `libc++_shared`.
 
-So the module must never arm the hook on its own. A future interception has to
-avoid patching a symbol that every thread calls (options considered: hooking a
-function only binder threads reach, or `RegisterNatives` on
-`android.os.Binder.execTransact`); until that is written and tested boot by
-boot, the flag stays off and the card says so as its primary status.
+## Installing on APatch / FolkPatch (NoMount)
+
+`apd module install` uses **NoMount metainstall**: the new payload is written to
+`/data/adb/modules_update/<id>/` and only merged into `/data/adb/modules/<id>/`
+**on the next boot**. Two consequences:
+
+- after an install, `module.prop` in `modules/` may already show the new version
+  while `modules/` still holds the *previous* `.so` — verify with
+  `md5sum /data/adb/modules/<id>/zygisk/arm64-v8a.so`, not with `module.prop`;
+- an update does **not** clear an existing `disable` marker, so re-enable the
+  module in the manager (or remove `modules/<id>/disable`) before rebooting to
+  test a new payload.
 
 ## Build
 
@@ -171,12 +195,12 @@ binary must contain `mplite_target_pkg` and no `CONFIRM_INSTALL`.
 
 ## Known limits
 
-- The **install path** is device-verified (PJZ110, APatch/FolkPatch 1.2.10):
-  `apd module install` accepted the archive, `INSTALLED_OK` was printed and the
-  card switched to "reboot required".
-- The **hook never arms in a shipped build**: it is gated behind
-  `/data/adb/mplite_hook_experimental` because arming it crashed zygote64 (see
-  *Hook safety*). The takeover does not intercept anything yet.
-- Nothing has yet observed a live install request being redirected, i.e. no run
-  has confirmed a working redirect in logcat.
+- The **install path** is device-verified (PJZ110, APatch/FolkPatch): `apd module
+  install` accepted the archive, `INSTALLED_OK` was printed and the card switched
+  to "reboot required".
+- **Booting with the module enabled is device-verified clean** with the C-only
+  payload (0 `Fatal signal` entries, Zygisk Next and LSPosed up).
+- The **hook still never arms in a shipped build** (gated behind
+  `/data/adb/mplite_hook_experimental`), so the takeover does not intercept
+  anything yet. Nothing has observed a live install request being redirected.
 - Only `arm64-v8a` and `armeabi-v7a` payloads ship; no `x86`/`x86_64`.

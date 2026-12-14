@@ -35,12 +35,18 @@ fi
 BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/bin"
 [ -d "$BIN" ] || BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 
-# -static-libstdc++ keeps the module self-contained: the .so is dlopen'ed by
-# system_server, so it cannot depend on an app-provided libc++_shared.so.
+# NO C++ runtime, at all. The first versions linked libc++ statically
+# (-static-libstdc++), which put a second C++ runtime inside zygote/system_server.
+# On Android 17 with Zygisk Next 1.5.3 loading such a module broke the host's PLT
+# trampoline and killed zygote64 four boots in a row — before the module's own
+# load callback ran, so it was not the hook code. main.cpp is therefore plain
+# C-style with fixed buffers, and this link line must not pull libc++ back in.
+# --exclude-libs,ALL additionally keeps anything the linker drags in local: the
+# module contract needs exactly one exported symbol.
 # The android-23 target is the Zygisk module contract, not the app minSdk.
-COMMON=(-shared -fPIC -O2 -std=c++17 -fvisibility=hidden
+COMMON=(-shared -fPIC -O2 -std=c++17 -fvisibility=hidden -fno-exceptions -fno-rtti
         -ffunction-sections -fdata-sections -Wl,--gc-sections
-        -static-libstdc++ -llog)
+        -nostdlib++ -Wl,--exclude-libs,ALL -llog)
 
 build_one() { # $1=target-triple $2=output
     local src out
@@ -48,6 +54,19 @@ build_one() { # $1=target-triple $2=output
     out="$(native_path "$2")"
     "$BIN/clang++.exe" --target="$1" "${COMMON[@]}" -o "$out" "$src"
     "$BIN/llvm-strip.exe" --strip-unneeded "$out"
+
+    # Guard against the symbol pollution described above. Zygisk Next dlopen()s
+    # this .so with RTLD_GLOBAL, so anything exported here lands in the host's
+    # namespace. The module contract needs exactly one export.
+    local count
+    count="$("$BIN/llvm-nm.exe" --dynamic --defined-only "$out" | wc -l | tr -d ' ')"
+    if [ "$count" -gt 4 ]; then
+        echo "error: $out exports $count dynamic symbols (expected <= 4);" >&2
+        echo "       keep -Wl,--exclude-libs,ALL and -fvisibility=hidden" >&2
+        "$BIN/llvm-nm.exe" --dynamic --defined-only "$out" | head -20 >&2
+        exit 1
+    fi
+    echo "  $out exports $count dynamic symbol(s)"
 }
 
 mkdir -p "$MOD_DIR/zygisk"

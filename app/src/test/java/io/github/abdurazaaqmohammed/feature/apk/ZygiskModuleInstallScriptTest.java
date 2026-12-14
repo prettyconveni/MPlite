@@ -128,7 +128,31 @@ public class ZygiskModuleInstallScriptTest {
                     zf.getEntry("zygisk/arm64-v8a.so") != null);
             assertTrue("The Zygisk payload for armv7 is missing",
                     zf.getEntry("zygisk/armeabi-v7a.so") != null);
+            // A payload that drags a C++ runtime into zygote breaks Zygisk Next's
+            // PLT trampoline on Android 17 and kills zygote64 (the libc++ build was
+            // ~348 KB; the C-only one is ~17 KB). Fail the build if it grows back.
+            long arm64 = zf.getEntry("zygisk/arm64-v8a.so").getSize();
+            assertTrue("arm64 payload is " + arm64 + " bytes — is a C++ runtime linked in again?",
+                    arm64 > 0 && arm64 < 64 * 1024);
+            byte[] so = readAll(zf.getInputStream(zf.getEntry("zygisk/arm64-v8a.so")));
+            assertTrue("payload still contains the experimental gate string",
+                    indexOf(so, "mplite_hook_experimental".getBytes(StandardCharsets.US_ASCII)) >= 0);
+            assertTrue("payload must not carry CONFIRM_INSTALL",
+                    indexOf(so, "CONFIRM_INSTALL".getBytes(StandardCharsets.US_ASCII)) < 0);
+            assertTrue("payload must not reference libc++_shared",
+                    indexOf(so, "libc++_shared".getBytes(StandardCharsets.US_ASCII)) < 0);
         }
+    }
+
+    private static int indexOf(byte[] haystack, byte[] needle) {
+        outer:
+        for (int i = 0; i + needle.length <= haystack.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (haystack[i + j] != needle[j]) continue outer;
+            }
+            return i;
+        }
+        return -1;
     }
 
     // ---------------------------------------------------------------- helpers --

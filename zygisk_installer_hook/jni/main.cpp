@@ -1,10 +1,17 @@
+// MPlite system installer takeover — Zygisk module.
+//
+// Written in C style with fixed buffers and NO C++ standard library on purpose.
+// The first versions linked libc++ statically, which put a second C++ runtime
+// inside zygote/system_server; on Android 17 with Zygisk Next 1.5.3 that was
+// enough to break the host's PLT trampoline and kill zygote64 four boots in a
+// row (SIGSEGV at Zygote_nativeForkSystemServer's getJNIEnv call, before this
+// module's own onLoad ever ran). tools/build-zygisk-installer-hook.sh now links
+// with -nostdlib++ and refuses any binary that exports more than a handful of
+// dynamic symbols.
 #include <jni.h>
 #include <unistd.h>
 #include <cstring>
 #include <cstdio>
-#include <string>
-#include <algorithm>
-#include <cctype>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <android/log.h>
@@ -23,7 +30,19 @@ constexpr const char *kFlagPath = "/data/adb/mplite_takeover_enabled";
 // such as "com.system.power.editorregression".
 constexpr const char *kTargetPkgPath = "/data/adb/mplite_target_pkg";
 constexpr const char *kDefaultTargetPkg = "com.system.power";
-constexpr const char *kTargetCls = "io.github.abdurazaaqmohammed.feature.apk.SystemPackageInstallerActivity";
+constexpr const char *kTargetCls =
+        "io.github.abdurazaaqmohammed.feature.apk.SystemPackageInstallerActivity";
+// Written by the module itself at every specialize decision so a boot's outcome
+// can be read from disk (logcat rotates away during boot). Values: loaded,
+// inert, no_jni_cache, no_libandroid, arming, armed, commit_failed.
+constexpr const char *kStatePath = "/data/adb/mplite_hook_state";
+
+void writeHookState(const char *state) {
+    FILE *fp = fopen(kStatePath, "w");
+    if (fp == nullptr) return;
+    fprintf(fp, "%s\n", state);
+    fclose(fp);
+}
 
 JavaVM *gVm = nullptr;
 jclass gAtmStubClass = nullptr;
@@ -61,33 +80,112 @@ jmethodID gUriToString = nullptr;
 
 bool gHooksReady = false;
 
-std::string toLower(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-    return s;
+// ---------------------------------------------------------------- strings --
+
+constexpr int kStrCap = 512;
+
+/** Fixed-capacity UTF-8 string. Replaces std::string so libc++ is not needed. */
+struct Str {
+    char buf[kStrCap];
+    int len;
+};
+
+void strInit(Str *s) {
+    s->buf[0] = '\0';
+    s->len = 0;
 }
 
-bool endsWithIgnoreCase(const std::string &str, const std::string &suffix) {
-    if (str.size() < suffix.size()) return false;
-    std::string tail = toLower(str.substr(str.size() - suffix.size()));
-    return tail == suffix;
+void strSet(Str *s, const char *lit) {
+    int n = 0;
+    while (lit[n] != '\0' && n < kStrCap - 1) {
+        s->buf[n] = lit[n];
+        n++;
+    }
+    s->buf[n] = '\0';
+    s->len = n;
 }
 
-std::string trim(const std::string &s) {
-    size_t begin = 0;
-    while (begin < s.size() && std::isspace(static_cast<unsigned char>(s[begin]))) begin++;
-    size_t end = s.size();
-    while (end > begin && std::isspace(static_cast<unsigned char>(s[end - 1]))) end--;
-    return s.substr(begin, end - begin);
+/** Copies a Java string; a null jstring yields an empty Str. */
+void strFromJstring(JNIEnv *env, jstring jstr, Str *out) {
+    strInit(out);
+    if (!jstr) return;
+    const char *chars = env->GetStringUTFChars(jstr, nullptr);
+    if (!chars) return;
+    int n = 0;
+    while (chars[n] != '\0' && n < kStrCap - 1) {
+        out->buf[n] = chars[n];
+        n++;
+    }
+    out->buf[n] = '\0';
+    out->len = n;
+    env->ReleaseStringUTFChars(jstr, chars);
+}
+
+void strLower(Str *s) {
+    for (int i = 0; i < s->len; i++) {
+        char c = s->buf[i];
+        if (c >= 'A' && c <= 'Z') s->buf[i] = static_cast<char>(c - 'A' + 'a');
+    }
+}
+
+bool isSpaceChar(char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+}
+
+void strTrim(Str *s) {
+    int begin = 0;
+    while (begin < s->len && isSpaceChar(s->buf[begin])) begin++;
+    int end = s->len;
+    while (end > begin && isSpaceChar(s->buf[end - 1])) end--;
+    if (begin > 0) {
+        for (int i = 0; i < end - begin; i++) s->buf[i] = s->buf[begin + i];
+    }
+    s->len = end - begin;
+    s->buf[s->len] = '\0';
+}
+
+bool strEqLit(const Str *s, const char *lit) {
+    int n = static_cast<int>(strlen(lit));
+    return s->len == n && memcmp(s->buf, lit, static_cast<size_t>(n)) == 0;
+}
+
+bool strEqStr(const Str *a, const Str *b) {
+    return a->len == b->len && memcmp(a->buf, b->buf, static_cast<size_t>(a->len)) == 0;
+}
+
+bool strEndsWithIgnoreCase(const Str *s, const char *suffix) {
+    int n = static_cast<int>(strlen(suffix));
+    if (s->len < n) return false;
+    const char *tail = s->buf + (s->len - n);
+    for (int i = 0; i < n; i++) {
+        char c = tail[i];
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        if (c != suffix[i]) return false;
+    }
+    return true;
+}
+
+/** Cuts everything from the first occurrence of `ch` (e.g. the query part). */
+void strTruncateAtChar(Str *s, char ch) {
+    for (int i = 0; i < s->len; i++) {
+        if (s->buf[i] == ch) {
+            s->len = i;
+            s->buf[i] = '\0';
+            return;
+        }
+    }
 }
 
 // Package names are [A-Za-z0-9_.] only; anything else in the override file is
 // ignored so a corrupted file can never turn into a bogus ComponentName.
-bool isValidPkgName(const std::string &pkg) {
-    if (pkg.empty() || pkg.size() > 255 || pkg.front() == '.' || pkg.back() == '.') return false;
-    for (unsigned char c : pkg) {
-        if (!(std::isalnum(c) || c == '.' || c == '_')) return false;
+bool isValidPkgName(const Str *pkg) {
+    if (pkg->len == 0 || pkg->len > 255) return false;
+    if (pkg->buf[0] == '.' || pkg->buf[pkg->len - 1] == '.') return false;
+    for (int i = 0; i < pkg->len; i++) {
+        char c = pkg->buf[i];
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  (c >= '0' && c <= '9') || c == '.' || c == '_';
+        if (!ok) return false;
     }
     return true;
 }
@@ -96,83 +194,85 @@ bool isValidPkgName(const std::string &pkg) {
 // the installed build instead of hard-coding one applicationId. One tiny read
 // per candidate startActivity transaction keeps it correct if the file is
 // written after boot (module installed while the flag was already on).
-std::string resolveTargetPkg() {
-    FILE *fp = std::fopen(kTargetPkgPath, "r");
-    if (!fp) return kDefaultTargetPkg;
+void resolveTargetPkg(Str *out) {
+    strSet(out, kDefaultTargetPkg);
+    FILE *fp = fopen(kTargetPkgPath, "r");
+    if (!fp) return;
 
     char buf[256];
-    size_t n = std::fread(buf, 1, sizeof(buf) - 1, fp);
-    std::fclose(fp);
+    size_t n = fread(buf, 1, sizeof(buf) - 1, fp);
+    fclose(fp);
     buf[n] = '\0';
 
-    std::string pkg = trim(std::string(buf, n));
-    if (!isValidPkgName(pkg)) return kDefaultTargetPkg;
-    return pkg;
+    Str pkg;
+    strInit(&pkg);
+    int i = 0;
+    while (buf[i] != '\0' && i < kStrCap - 1) {
+        pkg.buf[i] = buf[i];
+        i++;
+    }
+    pkg.buf[i] = '\0';
+    pkg.len = i;
+    strTrim(&pkg);
+    if (isValidPkgName(&pkg)) *out = pkg;
 }
 
-std::string jstringToStd(JNIEnv *env, jstring jstr) {
-    if (!jstr) return "";
-    const char *chars = env->GetStringUTFChars(jstr, nullptr);
-    if (!chars) return "";
-    std::string out(chars);
-    env->ReleaseStringUTFChars(jstr, chars);
-    return out;
-}
-
-bool isInstallIntent(JNIEnv *env, jobject intent, const std::string &targetPkg) {
+/** True when the intent asks the system to install an APK. */
+bool isInstallIntent(JNIEnv *env, jobject intent, const Str *targetPkg) {
     if (!intent) return false;
 
+    Str action;
     jstring jAction = static_cast<jstring>(env->CallObjectMethod(intent, gIntentGetAction));
-    std::string action = jstringToStd(env, jAction);
+    strFromJstring(env, jAction, &action);
     if (jAction) env->DeleteLocalRef(jAction);
 
     // PackageInstaller session confirmations (CONFIRM_INSTALL) are deliberately
     // NOT intercepted: they carry no APK URI and would dead-end in the takeover
     // Activity, blocking the system session flow.
-    if (action != "android.intent.action.VIEW" &&
-        action != "android.intent.action.INSTALL_PACKAGE") {
+    if (!strEqLit(&action, "android.intent.action.VIEW") &&
+        !strEqLit(&action, "android.intent.action.INSTALL_PACKAGE")) {
         return false;
     }
 
+    Str pkg;
     jstring jPkg = static_cast<jstring>(env->CallObjectMethod(intent, gIntentGetPackage));
-    std::string pkg = jstringToStd(env, jPkg);
+    strFromJstring(env, jPkg, &pkg);
     if (jPkg) env->DeleteLocalRef(jPkg);
-    if (pkg == targetPkg) {
-        return false;
-    }
+    if (strEqStr(&pkg, targetPkg)) return false;
 
+    Str mime;
     jstring jType = static_cast<jstring>(env->CallObjectMethod(intent, gIntentGetType));
-    std::string mime = toLower(jstringToStd(env, jType));
+    strFromJstring(env, jType, &mime);
     if (jType) env->DeleteLocalRef(jType);
-    if (mime == "application/vnd.android.package-archive") {
-        return true;
-    }
+    strLower(&mime);
+    if (strEqLit(&mime, "application/vnd.android.package-archive")) return true;
 
     jobject jUri = env->CallObjectMethod(intent, gIntentGetData);
     if (!jUri) return false;
 
+    Str scheme;
     jstring jScheme = static_cast<jstring>(env->CallObjectMethod(jUri, gUriGetScheme));
-    std::string scheme = toLower(jstringToStd(env, jScheme));
+    strFromJstring(env, jScheme, &scheme);
     if (jScheme) env->DeleteLocalRef(jScheme);
-    if (scheme == "package") {
+    strLower(&scheme);
+    if (strEqLit(&scheme, "package")) {
         env->DeleteLocalRef(jUri);
         return true;
     }
 
+    Str uriStr;
     jstring jUriStr = static_cast<jstring>(env->CallObjectMethod(jUri, gUriToString));
-    std::string uriStr = jstringToStd(env, jUriStr);
+    strFromJstring(env, jUriStr, &uriStr);
     if (jUriStr) env->DeleteLocalRef(jUriStr);
     env->DeleteLocalRef(jUri);
 
-    size_t qPos = uriStr.find('?');
-    std::string pathPart = (qPos == std::string::npos) ? uriStr : uriStr.substr(0, qPos);
-    if (endsWithIgnoreCase(pathPart, ".apk") ||
-        endsWithIgnoreCase(pathPart, ".apks") ||
-        endsWithIgnoreCase(pathPart, ".xapk") ||
-        endsWithIgnoreCase(pathPart, ".apkm")) {
+    strTruncateAtChar(&uriStr, '?');
+    if (strEndsWithIgnoreCase(&uriStr, ".apk") ||
+        strEndsWithIgnoreCase(&uriStr, ".apks") ||
+        strEndsWithIgnoreCase(&uriStr, ".xapk") ||
+        strEndsWithIgnoreCase(&uriStr, ".apkm")) {
         return true;
     }
-
     return false;
 }
 
@@ -196,11 +296,12 @@ void maybeRewriteAtmTransaction(JNIEnv *env, jobject binderObj, jlong dataObj) {
 
     // Header: strictModePolicy (int) + interface descriptor (String16)
     env->CallIntMethod(parcel, gParcelReadInt);
+    Str desc;
     jstring jDesc = static_cast<jstring>(env->CallObjectMethod(parcel, gParcelReadString));
-    std::string desc = jstringToStd(env, jDesc);
+    strFromJstring(env, jDesc, &desc);
     if (jDesc) env->DeleteLocalRef(jDesc);
 
-    if (env->ExceptionCheck() || desc != "android.app.IActivityTaskManager") {
+    if (env->ExceptionCheck() || !strEqLit(&desc, "android.app.IActivityTaskManager")) {
         env->ExceptionClear();
         env->CallVoidMethod(parcel, gParcelSetDataPosition, origPos);
         env->DeleteLocalRef(parcel);
@@ -212,13 +313,15 @@ void maybeRewriteAtmTransaction(JNIEnv *env, jobject binderObj, jlong dataObj) {
     if (callerBinder) env->DeleteLocalRef(callerBinder);
 
     // Arg 2: callingPackage (String)
+    Str callingPkg;
     jstring jCallingPkg = static_cast<jstring>(env->CallObjectMethod(parcel, gParcelReadString));
-    std::string callingPkg = jstringToStd(env, jCallingPkg);
+    strFromJstring(env, jCallingPkg, &callingPkg);
     if (jCallingPkg) env->DeleteLocalRef(jCallingPkg);
 
-    const std::string targetPkg = resolveTargetPkg();
+    Str targetPkg;
+    resolveTargetPkg(&targetPkg);
 
-    if (env->ExceptionCheck() || callingPkg == targetPkg) {
+    if (env->ExceptionCheck() || strEqStr(&callingPkg, &targetPkg)) {
         env->ExceptionClear();
         env->CallVoidMethod(parcel, gParcelSetDataPosition, origPos);
         env->DeleteLocalRef(parcel);
@@ -249,8 +352,8 @@ void maybeRewriteAtmTransaction(JNIEnv *env, jobject binderObj, jlong dataObj) {
 
     jint intentEndPos = env->CallIntMethod(parcel, gParcelDataPosition);
 
-    if (isInstallIntent(env, intent, targetPkg) && !env->ExceptionCheck()) {
-        jstring jTargetPkg = env->NewStringUTF(targetPkg.c_str());
+    if (isInstallIntent(env, intent, &targetPkg) && !env->ExceptionCheck()) {
+        jstring jTargetPkg = env->NewStringUTF(targetPkg.buf);
         jstring jTargetCls = env->NewStringUTF(kTargetCls);
         jobject comp = env->NewObject(gComponentNameClass, gComponentNameInit, jTargetPkg, jTargetCls);
 
@@ -286,8 +389,7 @@ void maybeRewriteAtmTransaction(JNIEnv *env, jobject binderObj, jlong dataObj) {
         if (env->ExceptionCheck()) {
             env->ExceptionClear();
         } else {
-            LOGI("Redirected package install Intent from %s to %s",
-                 callingPkg.c_str(), targetPkg.c_str());
+            LOGI("Redirected package install Intent from %s to %s", callingPkg.buf, targetPkg.buf);
         }
     }
 
@@ -296,6 +398,8 @@ void maybeRewriteAtmTransaction(JNIEnv *env, jobject binderObj, jlong dataObj) {
     env->CallVoidMethod(parcel, gParcelSetDataPosition, origPos);
     env->DeleteLocalRef(parcel);
 }
+
+// --------------------------------------------------- JNI table interception --
 
 using GetJNIEnv_t = JNIEnv *(*)();
 GetJNIEnv_t origGetJNIEnv = nullptr;
@@ -324,7 +428,7 @@ jboolean hookedCallBooleanMethodV(JNIEnv *env, jobject obj, jmethodID methodID, 
 JNIEnv *hookedGetJNIEnv() {
     JNIEnv *env = origGetJNIEnv ? origGetJNIEnv() : nullptr;
     if (env && gHooksReady && !gJniTablePatched && env->functions) {
-        std::memcpy(&gPatchedJniTable, env->functions, sizeof(JNINativeInterface));
+        memcpy(&gPatchedJniTable, env->functions, sizeof(JNINativeInterface));
         origCallBooleanMethodV = env->functions->CallBooleanMethodV;
         gPatchedJniTable.CallBooleanMethodV = hookedCallBooleanMethodV;
         gJniTablePatched = true;
@@ -423,25 +527,25 @@ bool initJniCache(JNIEnv *env) {
 }
 
 bool findLibDeviceAndInode(const char *targetName, dev_t *outDev, ino_t *outInode) {
-    FILE *fp = std::fopen("/proc/self/maps", "r");
+    FILE *fp = fopen("/proc/self/maps", "r");
     if (!fp) return false;
     char line[512];
-    while (std::fgets(line, sizeof(line), fp)) {
-        if (std::strstr(line, targetName) != nullptr) {
+    while (fgets(line, sizeof(line), fp)) {
+        if (strstr(line, targetName) != nullptr) {
             unsigned long start, end, offset, inode;
             unsigned int devMajor, devMinor;
-            if (std::sscanf(line, "%lx-%lx %*4s %lx %x:%x %lu",
-                            &start, &end, &offset, &devMajor, &devMinor, &inode) == 6) {
+            if (sscanf(line, "%lx-%lx %*4s %lx %x:%x %lu",
+                       &start, &end, &offset, &devMajor, &devMinor, &inode) == 6) {
                 if (inode != 0) {
                     *outDev = makedev(devMajor, devMinor);
                     *outInode = static_cast<ino_t>(inode);
-                    std::fclose(fp);
+                    fclose(fp);
                     return true;
                 }
             }
         }
     }
-    std::fclose(fp);
+    fclose(fp);
     return false;
 }
 
@@ -451,6 +555,7 @@ public:
         this->api = api;
         this->env = env;
         env->GetJavaVM(&gVm);
+        writeHookState("loaded");
     }
 
     void preAppSpecialize([[maybe_unused]] zygisk::AppSpecializeArgs *args) override {
@@ -468,16 +573,19 @@ public:
         // module must never be able to do that, so the hook only runs when the
         // user has explicitly created the experimental flag file.
         //
-        // Log BEFORE hooking: when this path ever crashes a boot, the last line
-        // in logcat says exactly how far it got.
+        // The decision is mirrored to kStatePath because logcat rotates away
+        // during boot: reading that file is how a boot is diagnosed.
         if (access("/data/adb/mplite_hook_experimental", F_OK) != 0) {
             LOGI("MPlite installer hook inert: /data/adb/mplite_hook_experimental absent");
+            writeHookState("inert");
             return;
         }
         LOGI("MPlite installer hook experimental flag present, continuing");
+        writeHookState("arming");
 
         if (!initJniCache(env)) {
             LOGE("Failed to initialize JNI cache in system_server");
+            writeHookState("no_jni_cache");
             return;
         }
 
@@ -485,6 +593,7 @@ public:
         ino_t inode = 0;
         if (!findLibDeviceAndInode("libandroid_runtime.so", &dev, &inode)) {
             LOGE("Could not locate libandroid_runtime.so in /proc/self/maps");
+            writeHookState("no_libandroid");
             return;
         }
 
@@ -495,8 +604,10 @@ public:
                              reinterpret_cast<void **>(&origGetJNIEnv));
         if (api->pltHookCommit()) {
             gHooksReady = true;
+            writeHookState("armed");
             LOGI("MPlite system_server installer hook armed successfully");
         } else {
+            writeHookState("commit_failed");
             LOGE("pltHookCommit failed for libandroid_runtime.so");
         }
     }
