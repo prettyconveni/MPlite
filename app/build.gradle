@@ -24,8 +24,8 @@ android {
         minSdk 23
         targetSdk 37
         multiDexEnabled true
-        versionCode 45
-        versionName "1.2.10"
+        versionCode 46
+        versionName "1.2.11"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // Locale pruning, opt-in via -PresLocales=en,zh-rCN passed explicitly
         // on the Gradle command line. Unset (IDE/debug builds) keeps every

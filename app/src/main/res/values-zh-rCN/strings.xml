@@ -3925,5 +3925,6 @@ Layout Inspector
     <string name="system_installer_status_no_zygisk">注意：未检测到 Zygisk 提供者（如 Zygisk Next），重启后 Hook 可能不会加载。</string>
     <string name="system_installer_install_detail_title">Zygisk 模块安装详情</string>
     <string name="system_installer_copy_detail">复制详情</string>
+    <string name="system_installer_status_hook_locked">模块已安装，但系统级拦截未启用：hook 处于安全锁定（启用会导致 zygote 崩溃，见 docs/INSTALLER_TAKEOVER.md）。</string>
 <string name="installer_takeover_invalid_uri">安装请求中未包含有效的安装包 URI。</string>
 </resources>

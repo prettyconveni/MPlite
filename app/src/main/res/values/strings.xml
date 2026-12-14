@@ -3757,5 +3757,6 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="system_installer_status_no_zygisk">Note: no Zygisk provider detected (e.g. Zygisk Next); the hook may not load after reboot.</string>
     <string name="system_installer_install_detail_title">Zygisk module install details</string>
     <string name="system_installer_copy_detail">Copy details</string>
+    <string name="system_installer_status_hook_locked">Module installed, but system-level interception is off: the hook is safety-locked (enabling it crashes zygote; see docs/INSTALLER_TAKEOVER.md).</string>
 <string name="installer_takeover_invalid_uri">No valid package URI found in installation intent.</string>
 </resources>

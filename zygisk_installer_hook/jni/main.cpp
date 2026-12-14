@@ -459,6 +459,23 @@ public:
     }
 
     void postServerSpecialize([[maybe_unused]] const zygisk::ServerSpecializeArgs *args) override {
+        // CRASH-SAFE DEFAULT. The getJNIEnv PLT hook below is a hot symbol: every
+        // zygote thread calls it, and Zygisk Next's PLT rewrite is not atomic
+        // against those callers. On Android 17 (Zygisk Next 1.5.3) that killed
+        // zygote64 four boots in a row (SIGSEGV SEGV_ACCERR "trying to execute
+        // non-executable memory" right at Zygote_nativeForkSystemServer's
+        // getJNIEnv call), and Zygisk Next then disabled itself. Loading this
+        // module must never be able to do that, so the hook only runs when the
+        // user has explicitly created the experimental flag file.
+        //
+        // Log BEFORE hooking: when this path ever crashes a boot, the last line
+        // in logcat says exactly how far it got.
+        if (access("/data/adb/mplite_hook_experimental", F_OK) != 0) {
+            LOGI("MPlite installer hook inert: /data/adb/mplite_hook_experimental absent");
+            return;
+        }
+        LOGI("MPlite installer hook experimental flag present, continuing");
+
         if (!initJniCache(env)) {
             LOGE("Failed to initialize JNI cache in system_server");
             return;
@@ -471,6 +488,8 @@ public:
             return;
         }
 
+        LOGI("Registering getJNIEnv PLT hook (dev=%llu ino=%llu)",
+             static_cast<unsigned long long>(dev), static_cast<unsigned long long>(inode));
         api->pltHookRegister(dev, inode, "_ZN7android14AndroidRuntime9getJNIEnvEv",
                              reinterpret_cast<void *>(hookedGetJNIEnv),
                              reinterpret_cast<void **>(&origGetJNIEnv));

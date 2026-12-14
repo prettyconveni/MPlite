@@ -2052,16 +2052,20 @@ public class SettingsController {
                     textRes = R.string.system_installer_status_not_installed;
                 } else if (status.rebootRequired) {
                     textRes = R.string.system_installer_status_reboot_required;
+                } else if (!status.experimentalHook) {
+                    // Primary state, not a footnote: with the hook safety-locked
+                    // the takeover cannot be active no matter what the switch says.
+                    // Saying "active" here would be a straight lie.
+                    textRes = R.string.system_installer_status_hook_locked;
                 } else if (status.takeoverEnabled) {
                     textRes = R.string.system_installer_status_active;
                 } else {
                     textRes = R.string.system_installer_status_paused;
                 }
                 String text = activity.getString(textRes);
-                // KernelSU / FinaSU implement no Zygisk API themselves: the module
-                // installs and says "reboot required", yet nothing ever loads the
-                // .so without a provider such as Zygisk Next. Say so here instead
-                // of letting the reboot silently change nothing.
+                // KernelSU / FinaSU / APatch implement no Zygisk API themselves:
+                // the module installs and says "reboot required", yet nothing ever
+                // loads the .so without a provider such as Zygisk Next.
                 if (status.rootAvailable && status.moduleInstalled && !status.zygiskProvider) {
                     text = text + "\n" + activity.getString(R.string.system_installer_status_no_zygisk);
                 }

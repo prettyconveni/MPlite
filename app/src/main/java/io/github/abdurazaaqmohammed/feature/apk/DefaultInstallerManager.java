@@ -22,6 +22,14 @@ public final class DefaultInstallerManager {
     public static final String MODULE_ID = "mplite_installer_hook";
     public static final String MODULE_DIR = "/data/adb/modules/" + MODULE_ID;
     public static final String FLAG_PATH = "/data/adb/mplite_takeover_enabled";
+    /**
+     * Development switch for the getJNIEnv PLT hook. Absent by default: with it
+     * absent the zygisk module loads but installs no hook at all. It exists
+     * because hooking that symbol crashed zygote64 on Android 17 (see
+     * docs/INSTALLER_TAKEOVER.md), so enabling it is an explicit, risky choice
+     * rather than something installing the module does for you.
+     */
+    public static final String HOOK_FLAG_PATH = "/data/adb/mplite_hook_experimental";
     /** Read by the Zygisk module so the hook follows this build's real applicationId. */
     public static final String TARGET_PKG_PATH = "/data/adb/mplite_target_pkg";
 
@@ -39,14 +47,17 @@ public final class DefaultInstallerManager {
          * module installs but nothing ever loads our .so.
          */
         public final boolean zygiskProvider;
+        /** True when the experimental hook switch file exists (hook may be armed). */
+        public final boolean experimentalHook;
 
         public Status(boolean rootAvailable, boolean moduleInstalled, boolean rebootRequired,
-                      boolean takeoverEnabled, boolean zygiskProvider) {
+                      boolean takeoverEnabled, boolean zygiskProvider, boolean experimentalHook) {
             this.rootAvailable = rootAvailable;
             this.moduleInstalled = moduleInstalled;
             this.rebootRequired = rebootRequired;
             this.takeoverEnabled = takeoverEnabled;
             this.zygiskProvider = zygiskProvider;
+            this.experimentalHook = experimentalHook;
         }
     }
 
@@ -75,7 +86,7 @@ public final class DefaultInstallerManager {
         if (root == null || !root.isRootMode() || !root.isRootAvailable()) {
             Log.i(TAG, "status: no root channel (rootMode="
                     + (root != null && root.isRootMode()) + ")");
-            return new Status(false, false, false, false, false);
+            return new Status(false, false, false, false, false, false);
         }
 
         // Markers, not exit codes, carry the state: `[ -f ... ]` returns 1 when the
@@ -86,6 +97,7 @@ public final class DefaultInstallerManager {
         s.append("[ -f '").append(MODULE_DIR).append("/module.prop' ] && echo MOD_INSTALLED\n");
         s.append("[ -f '").append(MODULE_DIR).append("/update' ] && echo REBOOT_REQ\n");
         s.append("[ -f '").append(FLAG_PATH).append("' ] && echo FLAG_ON\n");
+        s.append("[ -f '").append(HOOK_FLAG_PATH).append("' ] && echo HOOK_FLAG_ON\n");
         s.append("Z=0\n");
         s.append("for d in /data/adb/modules/*; do\n");
         s.append("  [ -d \"$d\" ] || continue\n");
@@ -105,15 +117,17 @@ public final class DefaultInstallerManager {
             // or the manager rejected the call). Report "no root" so the card explains
             // itself instead of showing a half-filled state.
             Log.w(TAG, "status probe produced no ROOT_OK marker: " + res.output);
-            return new Status(false, false, false, false, false);
+            return new Status(false, false, false, false, false, false);
         }
         boolean installed = res.output.contains("MOD_INSTALLED");
         boolean reboot = res.output.contains("REBOOT_REQ");
         boolean enabled = res.output.contains("FLAG_ON");
         boolean zygisk = res.output.contains("ZYGISK_PROVIDER_OK");
+        boolean hookFlag = res.output.contains("HOOK_FLAG_ON");
         Log.i(TAG, "status: installed=" + installed + " rebootRequired=" + reboot
-                + " takeoverEnabled=" + enabled + " zygiskProvider=" + zygisk);
-        return new Status(true, installed, reboot, enabled, zygisk);
+                + " takeoverEnabled=" + enabled + " zygiskProvider=" + zygisk
+                + " experimentalHook=" + hookFlag);
+        return new Status(true, installed, reboot, enabled, zygisk, hookFlag);
     }
 
     @NonNull
