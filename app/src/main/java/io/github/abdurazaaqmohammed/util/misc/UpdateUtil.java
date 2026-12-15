@@ -22,6 +22,7 @@ import androidx.preference.PreferenceManager;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textview.MaterialTextView;
+import io.github.codehasan.colorpicker.extensions.Extensions;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -44,8 +45,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
-import io.github.codehasan.colorpicker.extensions.Extensions;
 import io.noties.markwon.Markwon;
 
 public class UpdateUtil {
@@ -98,6 +101,28 @@ public class UpdateUtil {
         }
     }
 
+    private static void feedback(android.app.Activity activity, CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
+    private static void feedback(android.app.Activity activity,
+                                 @androidx.annotation.StringRes int resId) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        feedback(activity, activity.getString(resId));
+    }
+
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
     public static void checkForUpdates(boolean toast, AppCompatActivity context) {
         Resources rss = context.getResources();
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
@@ -113,11 +138,11 @@ public class UpdateUtil {
                 }
                 AppRelease release = latestAppRelease(json);
                 if (release == null) {
-                    if (toast) Extensions.showMessage(context, R.string.no_update_found);
+                    if (toast) feedback(context, R.string.no_update_found);
                     return;
                 }
                 if (!isNewerVersion(currentVer, release.version)) {
-                    if (toast) Extensions.showMessage(context, R.string.no_update_found);
+                    if (toast) feedback(context, R.string.no_update_found);
                     return;
                 }
                 if (!toast && !TextUtils.isEmpty(lastVerChecked) && lastVerChecked.equals(release.version)) {
@@ -128,14 +153,15 @@ public class UpdateUtil {
                 Markwon markwon = Markwon.create(context);
 
                 DisplayMetrics dm = rss.getDisplayMetrics();
-                MaterialTextView tv = new MaterialTextView(context);
+                MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+                MaterialTextView tv = new MaterialTextView(builder.getContext());
                 tv.setMaxHeight(dm.heightPixels / 2);
                 markwon.setMarkdown(tv, release.changelog);
                 int p = (int) (16 * dm.density + 0.5f);
                 tv.setPadding(p, p, p, p);
 
                 MAIN_HANDLER.post(() -> {
-                    AlertDialog alertDialog = new MaterialAlertDialogBuilder(context)
+                    AlertDialog alertDialog = builder
                             .setTitle(rss.getString(R.string.new_ver, release.version)).setView(tv)
                             .setPositiveButton(rss.getString(R.string.download), (dialog, which) -> {
                                 Extensions.showMessage(context, "正在测速选择最佳下载线路...");
@@ -169,13 +195,14 @@ public class UpdateUtil {
                             .putString(PREF_LAST_VER_CHECKED, release.version).apply());
                     alertDialog.show();
                     DialogUtil.keepButtonsHorizontal(alertDialog);
+                    applyDialogChrome(alertDialog);
                     alertDialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnLongClickListener(v -> {
-                        Extensions.showMessage(context, link);
+                        feedback(context, link);
                         return false;
                     });
                 });
             } catch (Exception e) {
-                if (toast) Extensions.showMessage(context, R.string.failed_to_check_for_update);
+                if (toast) feedback(context, R.string.failed_to_check_for_update);
             }
         });
     }

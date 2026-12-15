@@ -27,7 +27,6 @@ import android.widget.TextView;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.ContextCompat;
 
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import io.github.abdurazaaqmohammed.feature.files.network.SftpServerConfig;
@@ -44,6 +43,9 @@ import com.lilincpp.github.libezftp.IEZFtpServer;
 import com.lilincpp.github.libezftp.callback.OnEZFtpCallBack;
 import com.lilincpp.github.libezftp.EZFtpServer.Builder;
 
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.ftp.FTPFileWrapper;
@@ -52,7 +54,7 @@ import io.github.abdurazaaqmohammed.feature.ftp.FtpsCertificateUtil;
 import io.github.abdurazaaqmohammed.feature.ftp.ProfileHelper;
 import io.github.abdurazaaqmohammed.data.prefs.SidebarPins;
 import io.github.abdurazaaqmohammed.feature.files.network.RemoteSpace;
-import io.github.codehasan.colorpicker.extensions.Extensions;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 
 import java.io.File;
 import java.net.URI;
@@ -83,6 +85,11 @@ public class FtpController {
         this.activity = activity;
     }
 
+    private void feedback(CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
     public void showFtpServerDialog() {
         View view = LayoutInflater.from(activity).inflate(R.layout.dialog_ftp_server, null);
         FrameLayout container = view.findViewById(R.id.container);
@@ -97,12 +104,12 @@ public class FtpController {
         ipTv.setText(activity.rss.getString(R.string.ip, ipString));
         ipTv.setOnLongClickListener(v -> {
             ((ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE)).setText(ipString);
-            Extensions.showMessage(activity, activity.rss.getString(R.string.copied));
+            feedback(activity.rss.getString(R.string.copied));
             return false;
         });
         view.findViewById(R.id.copy).setOnClickListener(v -> {
             ((ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE)).setText(ipString);
-            Extensions.showMessage(activity, activity.rss.getString(R.string.copied));
+            feedback(activity.rss.getString(R.string.copied));
         });
         view.findViewById(R.id.share).setOnClickListener(v -> {
             try {
@@ -136,7 +143,7 @@ public class FtpController {
         boolean serverNotStarted = ftpServer == null && !SftpServerService.isActive();
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) {
-            Extensions.showMessage(activity, "Please allow notifications to show FTP server running");
+            feedback(activity.getString(R.string.ftp_notifications_hint));
             activity.permissionLauncher().launch(Manifest.permission.POST_NOTIFICATIONS);
         }
 
@@ -185,7 +192,7 @@ public class FtpController {
             if (sftpOption.contentEquals(securityInput.getText())) {
                 if (stop.equals(tv.getText().toString())) {
                     activity.stopService(new Intent(activity, SftpServerService.class));
-                    Extensions.showMessage(activity, activity.rss.getString(R.string.sftp_server_stopped_toast));
+                    feedback(activity.rss.getString(R.string.sftp_server_stopped_toast));
                 } else {
                     startSftpFromDialog(portInput, userInput, passInput, tv);
                 }
@@ -201,7 +208,7 @@ public class FtpController {
                 if (ftpServer != null) ftpServer.stop();
                 ftpServer = null;
                 activity.stopService(serviceIntent);
-                Extensions.showMessage(activity, activity.rss.getString(R.string.ftp_server_stopped));
+                feedback(activity.rss.getString(R.string.ftp_server_stopped));
             } else {
                 String user = userInput.getText().toString();
                 String pass = passInput.getText().toString();
@@ -224,7 +231,7 @@ public class FtpController {
                     } else {
                         activity.startService(serviceIntent);
                     }
-                    Extensions.showMessage(activity, activity.rss.getString(R.string.ftp_server_started, port));
+                    feedback(activity.rss.getString(R.string.ftp_server_started, port));
                 } catch (Exception e) {
                     activity.stopService(serviceIntent);
                     portInput.setEnabled(true);
@@ -286,7 +293,7 @@ public class FtpController {
         // The FTP server in this dialog shares device storage, so SFTP exposes the same root.
         File root = Environment.getExternalStorageDirectory();
         if (!SftpServerConfig.isValidRoot(root)) {
-            Extensions.showMessage(activity, activity.rss.getString(R.string.sftp_server_root_invalid));
+            feedback(activity.rss.getString(R.string.sftp_server_root_invalid));
             return;
         }
         if (Build.VERSION.SDK_INT >= 37 && ContextCompat.checkSelfPermission(activity,
@@ -297,21 +304,32 @@ public class FtpController {
         try {
             config = new SftpServerConfig(port, username, password, root);
         } catch (IllegalArgumentException e) {
-            Extensions.showMessage(activity, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            feedback(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
             return;
         }
         if (SftpServerService.needsSharedRootConfirmation(activity, config.root)) {
-            new MaterialAlertDialogBuilder(activity)
+            applyChrome(DialogUtil.showHorizontal(BaseDialog.builder(activity)
                     .setTitle(R.string.sftp_server_share_all_title)
                     .setMessage(R.string.sftp_server_share_all_message)
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(R.string.sftp_server_continue, (dialog, which) -> {
                         SftpServerService.markSharedRootConfirmed(activity, config.root);
                         startSftp(config, toggleButton);
-                    }).show();
+                    })));
             return;
         }
         startSftp(config, toggleButton);
+    }
+
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
     }
 
     private void startSftp(SftpServerConfig config, TextView toggleButton) {
@@ -319,7 +337,7 @@ public class FtpController {
         // Startup is asynchronous: the button and fields reconcile through refreshPoll
         // once the service reports active, and failures flip back to Start.
         toggleButton.setText(activity.rss.getString(R.string.stop));
-        Extensions.showMessage(activity, activity.rss.getString(R.string.sftp_server_status_starting));
+        feedback(activity.rss.getString(R.string.sftp_server_status_starting));
     }
 
     public void showFtpClientDialog() {
@@ -400,14 +418,14 @@ public class FtpController {
         } catch (Exception ignored) {
         }
         if (profile == null) {
-            Extensions.showMessage(activity, activity.rss.getString(R.string.ftp_connect_failed, name));
+            feedback(activity.rss.getString(R.string.ftp_connect_failed, name));
             return;
         }
         connect(profile, pane1);
     }
 
     private void connectReady(FtpProfile profile, boolean pane1) {
-        Extensions.showMessage(activity, activity.rss.getString(R.string.connecting_to, profile.getName()));
+        feedback(activity.rss.getString(R.string.connecting_to, profile.getName()));
         if (closed) return;
         IEZFtpClient client = new EZFtpClient();
         ftpClient = client;
@@ -419,7 +437,7 @@ public class FtpController {
                     public void onSuccess(Void response) {
                         AppExecutors.runOnUiIfAlive(activity, () -> {
                             if (closed || activity.isDestroyed()) { client.release(); return; }
-                            Extensions.showMessage(activity, activity.rss.getString(R.string.connected_to_ftp));
+                            feedback(activity.rss.getString(R.string.connected_to_ftp));
                             String scheme = profile.getSecurityType() == 0 ? "ftp" : "ftps";
                             String address;
                             try { address = new URI(scheme, null, profile.getIp(), profile.getPort(), null, null, null).toString(); }
@@ -435,7 +453,7 @@ public class FtpController {
                         clients.remove(client);
                         sessionProfiles.remove(client);
                         AppExecutors.runOnUiIfAlive(activity, () -> {
-                            if (!closed && !activity.isDestroyed()) Extensions.showMessage(activity, activity.rss.getString(R.string.ftp_connect_failed, msg));
+                            if (!closed && !activity.isDestroyed()) feedback(activity.rss.getString(R.string.ftp_connect_failed, msg));
                         });
                     }
                 });
@@ -472,8 +490,9 @@ public class FtpController {
     public void fetchFtpDirAndLoad(String path, boolean pane1) {
         File folder = pane1 ? activity.pane1Folder : activity.pane2Folder;
         FTPFileWrapper ftp = folder instanceof FTPFileWrapper ? (FTPFileWrapper) folder : null;
-        fetchFtpDirAndLoad(ftp != null && ftp.client != null ? ftp.client : ftpClient,
-                path, ftp != null ? ftp.connectionAddress() : "ftp://", pane1, false);
+        activity.guardPaneArchiveExit(pane1, null, () ->
+                fetchFtpDirAndLoad(ftp != null && ftp.client != null ? ftp.client : ftpClient,
+                        path, ftp != null ? ftp.connectionAddress() : "ftp://", pane1, false));
     }
 
     private void fetchFtpDirAndLoad(IEZFtpClient client, String path, String address, boolean pane1, boolean history) {
@@ -498,7 +517,7 @@ public class FtpController {
             }
             @Override public void onFail(int code, String message) {
                 if (!closed && activity.isNetworkPaneLoadCurrent(pane1, generation))
-                    Extensions.showMessage(activity, activity.getString(R.string.ftp_connect_failed, message));
+                    feedback(activity.getString(R.string.ftp_connect_failed, message));
             }
         });
     }
@@ -520,9 +539,11 @@ public class FtpController {
         if (folder.getName().equals("..")) {
             ftpParent(pane1);
         } else if (folder.isDirectory()) {
-            fetchFtpDirAndLoad(folder.client != null ? folder.client : ftpClient, folder.remotePath(), folder.connectionAddress(), pane1, history);
+            activity.guardPaneArchiveExit(pane1, null, () ->
+                    fetchFtpDirAndLoad(folder.client != null ? folder.client : ftpClient,
+                            folder.remotePath(), folder.connectionAddress(), pane1, history));
         } else {
-            Extensions.showMessage(activity, "FTP File Download coming soon");
+            feedback(activity.getString(R.string.ftp_download_coming_soon));
         }
     }
 

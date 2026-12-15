@@ -1,11 +1,20 @@
 package io.github.abdurazaaqmohammed.feature.apk;
 
-import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
-import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
-import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
+import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.apk.OverlayInjectorUtil;
 import io.github.abdurazaaqmohammed.feature.apk.OverlayProfiles;
-import io.github.abdurazaaqmohammed.feature.apk.SignWrapper;
+import io.github.abdurazaaqmohammed.re.apk.SignWrapper;
+import io.github.abdurazaaqmohammed.ui.UiFields;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
+import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
+import io.github.abdurazaaqmohammed.ui.main.ColorWheelView;
+import io.github.abdurazaaqmohammed.ui.main.MainActivity;
+import io.github.abdurazaaqmohammed.ui.main.UIHelper;
+import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.util.misc.ToastInjectorUtil;
 
 import android.content.ClipData;
@@ -45,8 +54,7 @@ import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
-import io.github.abdurazaaqmohammed.ui.main.ColorWheelView;
-import io.github.codehasan.colorpicker.extensions.Extensions;
+
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.text.HtmlCompat;
@@ -74,13 +82,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-import io.github.abdurazaaqmohammed.ui.main.MainActivity;
-import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.ui.main.UIHelper;
-import io.github.abdurazaaqmohammed.ui.UiFields;
-import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
-import io.github.abdurazaaqmohammed.util.io.ProgressManager;
-import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
  * Toast/dialog overlay injection UI extracted from ApkToolsHandler.
@@ -106,9 +107,20 @@ public class ApkOverlayTools {
         return (int) (dp * context.getResources().getDisplayMetrics().density + 0.5f);
     }
 
+    private void feedback(CharSequence message) {
+        if (context == null || context.isFinishing() || context.isDestroyed()) return;
+        MpFeedback.show(context, message, context.findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(context.getString(resId));
+    }
+
     private ImageView overlayImagePreviewView;
     private String overlayImageBase64;
     private String overlayVideoPath;
+    private String overlayAudioPath;
+    private android.media.MediaPlayer audioPreviewPlayer;
     private OverlayForm activeOverlayForm;
     private Runnable activeAdvRender;
     private static OverlayInjectorUtil.AdvWidget styleClipboard;
@@ -143,6 +155,13 @@ public class ApkOverlayTools {
         if (activeAdvRender != null) activeAdvRender.run();
     }
 
+    // Missing-image placeholder in the advanced-widget preview canvas
+    // resolves the surface-variant token; gray is only the fallback.
+    static int imagePlaceholderColor(android.content.Context context) {
+        return MaterialColors.getColor(context,
+                com.google.android.material.R.attr.colorSurfaceVariant, 0xFF9E9E9E);
+    }
+
     private interface ImagePicked {
         void onImage(Bitmap thumb, String base64);
     }
@@ -157,7 +176,7 @@ public class ApkOverlayTools {
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), 9021);
         } catch (Exception e) {
             pendingImagePick = null;
-            Extensions.showMessage(context, context.getString(R.string.image_picker_unavailable));
+            feedback(context.getString(R.string.image_picker_unavailable));
         }
     }
 
@@ -187,10 +206,10 @@ public class ApkOverlayTools {
                 final int kb = bytes.length / 1024;
                 context.handler.post(() -> {
                     cb.onImage(thumb, b64);
-                    Extensions.showMessage(context, "Image attached (" + kb + " KB)");
+                    feedback(context.getString(R.string.overlay_image_attached, kb));
                 });
             } catch (Exception e) {
-                context.handler.post(() -> Extensions.showMessage(context, "Image failed: " + e.getMessage()));
+                context.handler.post(() -> feedback(context.getString(R.string.overlay_image_failed, e.getMessage())));
             }
         });
     }
@@ -223,7 +242,7 @@ public class ApkOverlayTools {
     public void showAddToastDialog(File file, String filePath) {
         List<ActivityInfo> activities = ToastInjectorUtil.getActivities(context, filePath);
         if (activities.isEmpty()) {
-            Extensions.showMessage(context, "No activities found in this APK");
+            feedback(context.getString(R.string.overlay_no_activities));
             return;
         }
         PackageInfo packageInfo = context.getPackageManager().getPackageArchiveInfo(filePath, 0);
@@ -294,6 +313,19 @@ public class ApkOverlayTools {
         MaterialButton pickMediaBtn;
         TextView videoSummaryTv;
         TextView videoWarnTv;
+        LinearLayout audioSection;
+        MaterialButton previewAudioBtn;
+        MaterialButton clearAudioBtn;
+        TextView audioSummaryTv;
+        TextView audioWarnTv;
+        MaterialSwitch audioLoopSwitch;
+        MaterialButton advPickAudioBtn;
+        MaterialButton advPreviewAudioBtn;
+        MaterialButton advClearAudioBtn;
+        TextView advAudioSummaryTv;
+        TextView advAudioWarnTv;
+        MaterialSwitch advAudioLoopSwitch;
+        TextView dlgPreviewAudioTv;
         MaterialSwitch dlgHtml;
         MaterialSwitch dlgB64;
         LinearLayout toastSection;
@@ -381,6 +413,19 @@ public class ApkOverlayTools {
         f.pickMediaBtn = view.findViewById(R.id.overlayDlgPickMediaBtn);
         f.videoSummaryTv = view.findViewById(R.id.overlayDlgVideoSummary);
         f.videoWarnTv = view.findViewById(R.id.overlayDlgVideoWarn);
+        f.audioSection = view.findViewById(R.id.overlayAudioSection);
+        f.previewAudioBtn = view.findViewById(R.id.overlayDlgPreviewAudioBtn);
+        f.clearAudioBtn = view.findViewById(R.id.overlayDlgClearAudioBtn);
+        f.audioSummaryTv = view.findViewById(R.id.overlayDlgAudioSummary);
+        f.audioWarnTv = view.findViewById(R.id.overlayDlgAudioWarn);
+        f.audioLoopSwitch = view.findViewById(R.id.overlayDlgAudioLoop);
+        f.advPickAudioBtn = view.findViewById(R.id.overlayAdvPickAudioBtn);
+        f.advPreviewAudioBtn = view.findViewById(R.id.overlayAdvPreviewAudioBtn);
+        f.advClearAudioBtn = view.findViewById(R.id.overlayAdvClearAudioBtn);
+        f.advAudioSummaryTv = view.findViewById(R.id.overlayAdvAudioSummary);
+        f.advAudioWarnTv = view.findViewById(R.id.overlayAdvAudioWarn);
+        f.advAudioLoopSwitch = view.findViewById(R.id.overlayAdvAudioLoop);
+        f.dlgPreviewAudioTv = view.findViewById(R.id.overlayDlgPreviewAudioTv);
         f.dlgHtml = view.findViewById(R.id.overlayDlgHtml);
         f.dlgB64 = view.findViewById(R.id.overlayDlgB64);
         f.hookMethodTv = view.findViewById(R.id.overlayHookMethod);
@@ -449,7 +494,7 @@ public class ApkOverlayTools {
         toast.hookMethod = selectedHookMethod(f);
         toast.protectCode = f.protectCodeSwitch != null && f.protectCodeSwitch.isChecked();
         if (toast.message.isEmpty()) {
-            Extensions.showMessage(context, "Enter a message");
+            feedback(context.getString(R.string.overlay_enter_message));
             return null;
         }
         return toast;
@@ -489,19 +534,53 @@ public class ApkOverlayTools {
         String mediaMode = textOf(f.mediaTv);
         String videoLabel = context.rss.getString(R.string.media_video);
         String picLabel = context.rss.getString(R.string.media_picture);
+        String audioLabel = context.rss.getString(R.string.media_audio);
         if (videoLabel.equals(mediaMode)) {
             if (overlayVideoPath == null || overlayVideoPath.isEmpty()) {
-                Extensions.showMessage(context, R.string.choose_video_required);
+                feedback(R.string.choose_video_required);
+                return null;
+            }
+            File vid = new File(overlayVideoPath);
+            if (!vid.isFile() || vid.length() <= 0) {
+                feedback(R.string.choose_video_required);
+                return null;
+            }
+            if (vid.length() > OverlayInjectorUtil.MAX_VIDEO_BYTES) {
+                feedback(R.string.video_too_large);
                 return null;
             }
             dlg.videoPath = overlayVideoPath;
             dlg.imageBase64 = null;
-        } else if (picLabel.equals(mediaMode)) {
-            dlg.imageBase64 = overlayImageBase64;
-            dlg.videoPath = null;
-        } else {
+            dlg.audioPath = null;
+            dlg.audioLoop = false;
+        } else if (audioLabel.equals(mediaMode)) {
+            if (overlayAudioPath == null || overlayAudioPath.isEmpty()) {
+                feedback(R.string.choose_audio_required);
+                return null;
+            }
+            File aud = new File(overlayAudioPath);
+            if (!aud.isFile() || aud.length() <= 0) {
+                feedback(R.string.choose_audio_required);
+                return null;
+            }
+            if (aud.length() > OverlayInjectorUtil.MAX_AUDIO_BYTES) {
+                feedback(R.string.audio_too_large);
+                return null;
+            }
+            dlg.audioPath = overlayAudioPath;
+            dlg.audioLoop = f.audioLoopSwitch != null && f.audioLoopSwitch.isChecked();
             dlg.imageBase64 = null;
             dlg.videoPath = null;
+        } else {
+            dlg.audioPath = null;
+            dlg.audioLoop = false;
+            if (picLabel.equals(mediaMode)) {
+                dlg.imageBase64 = overlayImageBase64;
+                dlg.videoPath = null;
+            } else {
+                dlg.imageBase64 = null;
+                dlg.videoPath = null;
+            }
         }
         dlg.html = f.dlgHtml.isChecked();
         dlg.base64 = f.dlgB64.isChecked();
@@ -510,9 +589,10 @@ public class ApkOverlayTools {
         dlg.dlgFont = f.dlgFont;
         dlg.dlgFontPath = f.dlgFontPath;
         boolean hasMedia = (dlg.imageBase64 != null && !dlg.imageBase64.isEmpty())
-                || (dlg.videoPath != null && !dlg.videoPath.isEmpty());
+                || (dlg.videoPath != null && !dlg.videoPath.isEmpty())
+                || (dlg.audioPath != null && !dlg.audioPath.isEmpty());
         if (dlg.message.isEmpty() && dlg.title.isEmpty() && !hasMedia) {
-            Extensions.showMessage(context, "Enter a title or message");
+            feedback(context.getString(R.string.overlay_enter_title_or_message));
             return null;
         }
         if (!dlg.countdown && dlg.positive.isEmpty() && dlg.negative.isEmpty() && dlg.neutral.isEmpty()) {
@@ -524,7 +604,7 @@ public class ApkOverlayTools {
     private OverlayInjectorUtil.DialogOptions collectAdvanced(OverlayForm f,
                                                               List<OverlayInjectorUtil.AdvWidget> widgets) {
         if (widgets == null || widgets.isEmpty()) {
-            Extensions.showMessage(context, "Add at least one widget");
+            feedback(context.getString(R.string.overlay_add_widget_first));
             return null;
         }
         OverlayInjectorUtil.DialogOptions dlg = new OverlayInjectorUtil.DialogOptions();
@@ -535,7 +615,7 @@ public class ApkOverlayTools {
             if (copy != null) dlg.widgets.add(copy);
         }
         if (dlg.widgets.isEmpty()) {
-            Extensions.showMessage(context, "Add at least one widget");
+            feedback(context.getString(R.string.overlay_add_widget_first));
             return null;
         }
         collectStyle(f, dlg);
@@ -551,6 +631,19 @@ public class ApkOverlayTools {
         }
         if (!hasButton) dlg.cancelable = true;
         applyBehaviorToOptions(f, dlg);
+        if (overlayAudioPath != null && !overlayAudioPath.isEmpty()) {
+            File aud = new File(overlayAudioPath);
+            if (!aud.isFile() || aud.length() <= 0) {
+                feedback(R.string.choose_audio_required);
+                return null;
+            }
+            if (aud.length() > OverlayInjectorUtil.MAX_AUDIO_BYTES) {
+                feedback(R.string.audio_too_large);
+                return null;
+            }
+            dlg.audioPath = overlayAudioPath;
+            dlg.audioLoop = f.audioLoopSwitch != null && f.audioLoopSwitch.isChecked();
+        }
         dlg.html = f.dlgHtml.isChecked();
         dlg.base64 = f.dlgB64.isChecked();
         return dlg;
@@ -673,18 +766,25 @@ public class ApkOverlayTools {
         f.radiusDp = o.cornerRadiusDp;
         f.borderDp = o.borderWidthDp;
         f.orient = o.bgOrientation;
+        stopAudioPreview(f);
         overlayImageBase64 = o.imageBase64;
         overlayVideoPath = o.videoPath;
+        overlayAudioPath = o.audioPath;
+        if (f.audioLoopSwitch != null) f.audioLoopSwitch.setChecked(o.audioLoop);
+        if (f.advAudioLoopSwitch != null) f.advAudioLoopSwitch.setChecked(o.audioLoop);
         String mediaLabel = (o.videoPath != null && !o.videoPath.isEmpty())
                 ? context.rss.getString(R.string.media_video)
-                : (o.imageBase64 != null && !o.imageBase64.isEmpty())
-                        ? context.rss.getString(R.string.media_picture)
-                        : context.rss.getString(R.string.media_none);
+                : (o.audioPath != null && !o.audioPath.isEmpty())
+                        ? context.rss.getString(R.string.media_audio)
+                        : (o.imageBase64 != null && !o.imageBase64.isEmpty())
+                                ? context.rss.getString(R.string.media_picture)
+                                : context.rss.getString(R.string.media_none);
         if (f.mediaTv != null) f.mediaTv.setText(mediaLabel, false);
         refreshStyleLabels(f);
         refreshFontLabels(f);
         syncMediaUi(f);
         updatePreviewImage(f);
+        syncAudioUi(f);
         syncUrlBoxes(f);
     }
 
@@ -792,7 +892,7 @@ public class ApkOverlayTools {
                     ClipboardManager cm = (ClipboardManager)
                             context.getSystemService(Context.CLIPBOARD_SERVICE);
                     cm.setPrimaryClip(ClipData.newPlainText("text", text));
-                    Extensions.showMessage(context, context.getString(R.string.copied_style));
+                    feedback(context.getString(R.string.copied_style));
                 } catch (Exception ignored) {
                 }
             }
@@ -849,11 +949,14 @@ public class ApkOverlayTools {
         String mode = textOf(f.mediaTv);
         String picLabel = context.rss.getString(R.string.media_picture);
         String vidLabel = context.rss.getString(R.string.media_video);
+        String audLabel = context.rss.getString(R.string.media_audio);
         boolean isPic = picLabel.equals(mode);
         boolean isVid = vidLabel.equals(mode);
-        if (f.mediaBox != null) f.mediaBox.setVisibility((isPic || isVid) ? View.VISIBLE : View.GONE);
+        boolean isAud = audLabel.equals(mode);
+        if (f.mediaBox != null) f.mediaBox.setVisibility((isPic || isVid || isAud) ? View.VISIBLE : View.GONE);
         if (f.pickMediaBtn != null) {
-            f.pickMediaBtn.setText(isVid ? R.string.choose_video : R.string.dialog_image);
+            f.pickMediaBtn.setText(isVid ? R.string.choose_video
+                    : isAud ? R.string.choose_audio : R.string.dialog_image);
         }
         if (f.videoWarnTv != null) f.videoWarnTv.setVisibility(isVid ? View.VISIBLE : View.GONE);
         if (f.videoSummaryTv != null) {
@@ -864,6 +967,139 @@ public class ApkOverlayTools {
         if (overlayImagePreviewView != null && !isPic) {
             overlayImagePreviewView.setImageBitmap(null);
             overlayImagePreviewView.setVisibility(View.GONE);
+        }
+        syncAudioUi(f);
+    }
+
+    private String formatAudioSummary(String path) {
+        if (path == null || path.isEmpty()) return "";
+        File f = new File(path);
+        String size = Formatter.formatShortFileSize(context, f.isFile() ? f.length() : 0L);
+        return context.rss.getString(R.string.audio_selected_format, f.getName(), size);
+    }
+
+    private void stopAudioPreview(OverlayForm f) {
+        android.media.MediaPlayer p = audioPreviewPlayer;
+        audioPreviewPlayer = null;
+        if (p != null) {
+            try {
+                p.stop();
+            } catch (Exception ignored) {
+            }
+            try {
+                p.release();
+            } catch (Exception ignored) {
+            }
+        }
+        if (f != null && f.previewAudioBtn != null) {
+            f.previewAudioBtn.setText(R.string.preview);
+        }
+        if (f != null && f.advPreviewAudioBtn != null) {
+            f.advPreviewAudioBtn.setText(R.string.preview);
+        }
+    }
+
+    private void toggleAudioPreview(OverlayForm f) {
+        if (audioPreviewPlayer != null) {
+            stopAudioPreview(f);
+            return;
+        }
+        if (overlayAudioPath == null || overlayAudioPath.isEmpty()) return;
+        File src = new File(overlayAudioPath);
+        if (!src.isFile() || src.length() <= 0) {
+            feedback(R.string.choose_audio_required);
+            return;
+        }
+        android.media.MediaPlayer mp = new android.media.MediaPlayer();
+        audioPreviewPlayer = mp;
+        if (f != null && f.previewAudioBtn != null) {
+            f.previewAudioBtn.setText(R.string.stop);
+        }
+        if (f != null && f.advPreviewAudioBtn != null) {
+            f.advPreviewAudioBtn.setText(R.string.stop);
+        }
+        try {
+            mp.setDataSource(src.getAbsolutePath());
+            mp.setLooping(f != null && f.audioLoopSwitch != null && f.audioLoopSwitch.isChecked());
+            mp.setOnPreparedListener(player -> {
+                if (audioPreviewPlayer != player) {
+                    try {
+                        player.release();
+                    } catch (Exception ignored) {
+                    }
+                    return;
+                }
+                try {
+                    player.start();
+                } catch (Exception e) {
+                    stopAudioPreview(f);
+                }
+            });
+            mp.setOnCompletionListener(player -> {
+                if (!player.isLooping()) {
+                    context.handler.post(() -> stopAudioPreview(f));
+                }
+            });
+            mp.setOnErrorListener((player, what, extra) -> {
+                context.handler.post(() -> {
+                    stopAudioPreview(f);
+                    feedback(R.string.choose_audio_required);
+                });
+                return true;
+            });
+            mp.prepareAsync();
+        } catch (Exception e) {
+            stopAudioPreview(f);
+            feedback(R.string.choose_audio_required);
+        }
+    }
+
+    private void syncAudioUi(OverlayForm f) {
+        if (f == null) return;
+        boolean isClassicDialog = f.dialogSection != null && f.dialogSection.getVisibility() == View.VISIBLE;
+        String mode = f.mediaTv != null ? textOf(f.mediaTv) : "";
+        boolean isVid = isClassicDialog
+                && context.rss.getString(R.string.media_video).equals(mode);
+        boolean isAud = isClassicDialog
+                && context.rss.getString(R.string.media_audio).equals(mode);
+        boolean hasAud = overlayAudioPath != null && !overlayAudioPath.isEmpty();
+        String summary = hasAud ? formatAudioSummary(overlayAudioPath) : "";
+        if (isVid) stopAudioPreview(f);
+        // Classic dialog: audio controls live in the media box and follow
+        // the media dropdown (Audio mode only). Advanced dialog: the same
+        // controls live in the advanced audio section.
+        boolean showClassic = isAud && hasAud;
+        boolean showAdvanced = !isClassicDialog && hasAud;
+        if (f.previewAudioBtn != null) f.previewAudioBtn.setVisibility(showClassic ? View.VISIBLE : View.GONE);
+        if (f.clearAudioBtn != null) f.clearAudioBtn.setVisibility(showClassic ? View.VISIBLE : View.GONE);
+        if (f.audioSummaryTv != null) {
+            f.audioSummaryTv.setText(summary);
+            f.audioSummaryTv.setVisibility(showClassic ? View.VISIBLE : View.GONE);
+        }
+        if (f.audioLoopSwitch != null) f.audioLoopSwitch.setVisibility(showClassic ? View.VISIBLE : View.GONE);
+        if (f.audioWarnTv != null) {
+            f.audioWarnTv.setText(isVid ? R.string.audio_disabled_with_video : R.string.audio_size_warning);
+            f.audioWarnTv.setVisibility(isVid || showClassic ? View.VISIBLE : View.GONE);
+        }
+        if (f.advPreviewAudioBtn != null) f.advPreviewAudioBtn.setVisibility(showAdvanced ? View.VISIBLE : View.GONE);
+        if (f.advClearAudioBtn != null) f.advClearAudioBtn.setVisibility(showAdvanced ? View.VISIBLE : View.GONE);
+        if (f.advAudioSummaryTv != null) {
+            f.advAudioSummaryTv.setText(summary);
+            f.advAudioSummaryTv.setVisibility(showAdvanced ? View.VISIBLE : View.GONE);
+        }
+        if (f.advAudioLoopSwitch != null) {
+            f.advAudioLoopSwitch.setVisibility(showAdvanced ? View.VISIBLE : View.GONE);
+            if (f.audioLoopSwitch != null && f.advAudioLoopSwitch.isChecked() != f.audioLoopSwitch.isChecked()) {
+                f.advAudioLoopSwitch.setChecked(f.audioLoopSwitch.isChecked());
+            }
+        }
+        if (f.advAudioWarnTv != null) {
+            f.advAudioWarnTv.setText(R.string.audio_size_warning);
+            f.advAudioWarnTv.setVisibility(showAdvanced ? View.VISIBLE : View.GONE);
+        }
+        if (f.dlgPreviewAudioTv != null) {
+            f.dlgPreviewAudioTv.setText(summary);
+            f.dlgPreviewAudioTv.setVisibility(showClassic ? View.VISIBLE : View.GONE);
         }
     }
 
@@ -924,7 +1160,7 @@ public class ApkOverlayTools {
             f.bgC2set = false;
             refreshStyleLabels(f);
             updatePreview.run();
-            Extensions.showMessage(context, "Gradient cleared (long-press clears)");
+            feedback(context.getString(R.string.overlay_gradient_cleared));
             return true;
         });
         f.borderColorBtn.setOnClickListener(v -> showColorWheel(f.borderC, (argb, hex) -> {
@@ -963,7 +1199,7 @@ public class ApkOverlayTools {
                         f.renderAnimChips.run();
                         updatePreview.run();
                     } else {
-                        Extensions.showMessage(context, "Need at least 2 colors");
+                        feedback(context.getString(R.string.overlay_need_two_colors));
                     }
                     return true;
                 });
@@ -1261,6 +1497,38 @@ public class ApkOverlayTools {
         void onVideo(String path);
     }
 
+    private interface AudioPicked {
+        void onAudio(String path);
+    }
+
+    private void pickAudioFile(AudioPicked cb) {
+        try {
+            FilePickerDialog.Properties props = new FilePickerDialog.Properties();
+            props.selection_mode = FilePickerDialog.SINGLE_MODE;
+            props.selection_type = FilePickerDialog.FILE_SELECT;
+            props.extensions = new String[]{"mp3", "m4a", "ogg", "wav", "aac"};
+            props.preferenceKey = "overlay_audio";
+            FilePickerDialog dlg = new FilePickerDialog(context, props);
+            dlg.setTitle(context.getString(R.string.choose_audio));
+            dlg.setDialogSelectionListener(files -> {
+                if (files == null || files.length == 0 || files[0] == null) return;
+                File src = new File(files[0]);
+                if (!src.isFile() || src.length() <= 0) {
+                    feedback(R.string.choose_audio_required);
+                    return;
+                }
+                if (src.length() > OverlayInjectorUtil.MAX_AUDIO_BYTES) {
+                    feedback(R.string.audio_too_large);
+                    return;
+                }
+                if (cb != null) cb.onAudio(src.getAbsolutePath());
+            });
+            dlg.show();
+        } catch (Exception e) {
+            feedback(R.string.choose_audio_required);
+        }
+    }
+
     private void pickVideoFile(VideoPicked cb) {
         try {
             FilePickerDialog.Properties props = new FilePickerDialog.Properties();
@@ -1274,18 +1542,18 @@ public class ApkOverlayTools {
                 if (files == null || files.length == 0 || files[0] == null) return;
                 File src = new File(files[0]);
                 if (!src.isFile() || src.length() <= 0) {
-                    Extensions.showMessage(context, R.string.choose_video_required);
+                    feedback(R.string.choose_video_required);
                     return;
                 }
                 if (src.length() > OverlayInjectorUtil.MAX_VIDEO_BYTES) {
-                    Extensions.showMessage(context, R.string.video_too_large);
+                    feedback(R.string.video_too_large);
                     return;
                 }
                 if (cb != null) cb.onVideo(src.getAbsolutePath());
             });
             dlg.show();
         } catch (Exception e) {
-            Extensions.showMessage(context, R.string.choose_video_required);
+            feedback(R.string.choose_video_required);
         }
     }
 
@@ -1304,7 +1572,7 @@ public class ApkOverlayTools {
             });
             dlg.show();
         } catch (Exception e) {
-            Extensions.showMessage(context, "Font picker unavailable");
+            feedback(context.getString(R.string.overlay_font_picker_unavailable));
         }
     }
 
@@ -1314,7 +1582,7 @@ public class ApkOverlayTools {
                 if (src == null || !src.isFile()) throw new IOException("Not a file");
                 String lower = src.getName().toLowerCase(Locale.ROOT);
                 if (!lower.endsWith(".ttf") && !lower.endsWith(".otf")) {
-                    context.handler.post(() -> Extensions.showMessage(context, "Please pick a .ttf or .otf file"));
+                    context.handler.post(() -> feedback(context.getString(R.string.overlay_pick_font_file)));
                     return;
                 }
                 File dir = context.getExternalFilesDir("Fonts");
@@ -1329,16 +1597,16 @@ public class ApkOverlayTools {
                     while ((n = is.read(buf)) != -1) os.write(buf, 0, n);
                 }
                 if (!dst.exists() || dst.length() == 0) {
-                    context.handler.post(() -> Extensions.showMessage(context, "Font copy failed"));
+                    context.handler.post(() -> feedback(context.getString(R.string.overlay_font_copy_failed)));
                     return;
                 }
                 String path = dst.getAbsolutePath();
                 context.handler.post(() -> {
                     if (cb != null) cb.onFont(path);
-                    Extensions.showMessage(context, "Font loaded: " + dst.getName());
+                    feedback(context.getString(R.string.overlay_font_loaded, dst.getName()));
                 });
             } catch (Exception e) {
-                context.handler.post(() -> Extensions.showMessage(context, "Font failed: " + e.getMessage()));
+                context.handler.post(() -> feedback(context.getString(R.string.overlay_font_failed, e.getMessage())));
             }
         });
     }
@@ -1503,7 +1771,7 @@ public class ApkOverlayTools {
             UiButtons.configureCompactPill(copyBtn);
             copyBtn.setOnClickListener(x -> {
                 styleClipboard = OverlayInjectorUtil.copyWidget(w);
-                Extensions.showMessage(context, context.getString(R.string.style_copied_format, w.kind));
+                feedback(context.getString(R.string.style_copied_format, w.kind));
                 showAdvProps[0].run();
             });
             styleRow2.addView(copyBtn);
@@ -1518,7 +1786,7 @@ public class ApkOverlayTools {
                 pasteStyle(w, styleClipboard);
                 renderAdv[0].run();
                 showAdvProps[0].run();
-                Extensions.showMessage(context, context.getString(R.string.style_pasted));
+                feedback(context.getString(R.string.style_pasted));
             });
             styleRow2.addView(pasteBtn);
             advProps.addView(styleRow2, new LinearLayout.LayoutParams(
@@ -1644,7 +1912,7 @@ public class ApkOverlayTools {
                 w.fontPath = "";
                 fontBtn.setText(widgetFontLabel(w));
                 renderAdv[0].run();
-                Extensions.showMessage(context, "Using dialog font");
+                feedback(context.getString(R.string.overlay_using_dialog_font));
             });
             styleRow.addView(inheritBtn);
             advProps.addView(styleRow, new LinearLayout.LayoutParams(
@@ -1685,7 +1953,7 @@ public class ApkOverlayTools {
                     w.btnBg2 = 0;
                     gradBtn.setText(context.getString(R.string.gradient_label));
                     renderAdv[0].run();
-                    Extensions.showMessage(context, "Gradient cleared (long-press clears)");
+                    feedback(context.getString(R.string.overlay_gradient_cleared));
                     return true;
                 });
                 btnBgRow.addView(gradBtn);
@@ -1824,7 +2092,7 @@ public class ApkOverlayTools {
                                 renderBtnAnim[0].run();
                                 renderAdv[0].run();
                             } else {
-                                Extensions.showMessage(context, "Need at least 2 colors");
+                                feedback(context.getString(R.string.overlay_need_two_colors));
                             }
                             return true;
                         });
@@ -1931,7 +2199,7 @@ public class ApkOverlayTools {
                         } catch (Exception ignored) {
                         }
                     } else {
-                        iv.setBackgroundColor(0xFF9E9E9E);
+                        iv.setBackgroundColor(imagePlaceholderColor(context));
                     }
                     vw = iv;
                 } else if (w.kind.equals("button")) {
@@ -2227,7 +2495,10 @@ public class ApkOverlayTools {
             dialogSection.setVisibility(isDialog ? View.VISIBLE : View.GONE);
             if (dialogSection2 != null) dialogSection2.setVisibility(isDialog ? View.VISIBLE : View.GONE);
             if (styleSection != null) styleSection.setVisibility(isToast ? View.GONE : View.VISIBLE);
+            if (form.audioSection != null) form.audioSection.setVisibility(isAdvanced ? View.VISIBLE : View.GONE);
+            if (isToast) stopAudioPreview(form);
             advancedSection.setVisibility(isAdvanced ? View.VISIBLE : View.GONE);
+            syncAudioUi(form);
         };
         modeTv.setOnItemClickListener((p, v, pos, id) -> {
             profileTv.setText("", false);
@@ -2266,7 +2537,7 @@ public class ApkOverlayTools {
                 }
                 renderAdv[0].run();
                 showAdvProps[0].run();
-                Extensions.showMessage(context, R.string.dialog_font_applied_to_all_widgets);
+                feedback(R.string.dialog_font_applied_to_all_widgets);
             });
         }
         updatePreview.run();
@@ -2308,7 +2579,7 @@ public class ApkOverlayTools {
                         String profileName = nameInput.getText() == null ? ""
                                 : nameInput.getText().toString().trim();
                         if (profileName.isEmpty()) {
-                            Extensions.showMessage(context, R.string.enter_a_name);
+                            feedback(R.string.enter_a_name);
                             return;
                         }
                         if (isToast) {
@@ -2326,7 +2597,7 @@ public class ApkOverlayTools {
                         }
                         refreshProfiles(form, isToast);
                         profileTv.setText(profileName, false);
-                        Extensions.showMessage(context, R.string.profile_saved);
+                        feedback(R.string.profile_saved);
                     }).show();
         });
         view.findViewById(R.id.overlayProfileDelete).setOnClickListener(v -> {
@@ -2341,6 +2612,8 @@ public class ApkOverlayTools {
 
         overlayImageBase64 = null;
         overlayVideoPath = null;
+        overlayAudioPath = null;
+        stopAudioPreview(form);
         overlayImagePreviewView = view.findViewById(R.id.overlayDlgImagePreview);
         overlayImagePreviewView.setVisibility(View.GONE);
         overlayImagePreviewView.setImageBitmap(null);
@@ -2358,7 +2631,8 @@ public class ApkOverlayTools {
         String mediaNoneLabel = context.rss.getString(R.string.media_none);
         String mediaPicLabel = context.rss.getString(R.string.media_picture);
         String mediaVidLabel = context.rss.getString(R.string.media_video);
-        String[] mediaModes = {mediaNoneLabel, mediaPicLabel, mediaVidLabel};
+        String mediaAudLabel = context.rss.getString(R.string.media_audio);
+        String[] mediaModes = {mediaNoneLabel, mediaPicLabel, mediaVidLabel, mediaAudLabel};
         if (form.mediaTv != null) {
             form.mediaTv.setAdapter(new ArrayAdapter<>(context,
                     android.R.layout.simple_dropdown_item_1line, mediaModes));
@@ -2367,10 +2641,17 @@ public class ApkOverlayTools {
                 if (pos == 0) {
                     overlayImageBase64 = null;
                     overlayVideoPath = null;
+                    overlayAudioPath = null;
+                    stopAudioPreview(form);
                 } else if (pos == 1) {
                     overlayVideoPath = null;
+                    stopAudioPreview(form);
+                } else if (pos == 2) {
+                    overlayImageBase64 = null;
+                    stopAudioPreview(form);
                 } else {
                     overlayImageBase64 = null;
+                    overlayVideoPath = null;
                 }
                 syncMediaUi(form);
                 updatePreview.run();
@@ -2387,6 +2668,14 @@ public class ApkOverlayTools {
                         syncMediaUi(form);
                         updatePreview.run();
                     });
+                } else if (mediaAudLabel.equals(sel)) {
+                    pickAudioFile(path -> {
+                        stopAudioPreview(form);
+                        overlayAudioPath = path;
+                        syncMediaUi(form);
+                        syncAudioUi(form);
+                        updatePreview.run();
+                    });
                 } else {
                     pickImage((thumb, b64) -> {
                         overlayImageBase64 = b64;
@@ -2401,6 +2690,53 @@ public class ApkOverlayTools {
                 }
             });
         }
+        if (form.previewAudioBtn != null) {
+            form.previewAudioBtn.setOnClickListener(v -> toggleAudioPreview(form));
+        }
+        if (form.clearAudioBtn != null) {
+            form.clearAudioBtn.setOnClickListener(v -> {
+                stopAudioPreview(form);
+                overlayAudioPath = null;
+                if (form.audioLoopSwitch != null) form.audioLoopSwitch.setChecked(false);
+                syncAudioUi(form);
+            });
+        }
+        if (form.audioLoopSwitch != null) {
+            form.audioLoopSwitch.setOnCheckedChangeListener((btn, checked) -> {
+                if (form.advAudioLoopSwitch != null) form.advAudioLoopSwitch.setChecked(checked);
+                if (audioPreviewPlayer != null) {
+                    try {
+                        audioPreviewPlayer.setLooping(checked);
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+        }
+        if (form.advPickAudioBtn != null) {
+            form.advPickAudioBtn.setOnClickListener(v -> pickAudioFile(path -> {
+                stopAudioPreview(form);
+                overlayAudioPath = path;
+                syncAudioUi(form);
+            }));
+        }
+        if (form.advPreviewAudioBtn != null) {
+            form.advPreviewAudioBtn.setOnClickListener(v -> toggleAudioPreview(form));
+        }
+        if (form.advClearAudioBtn != null) {
+            form.advClearAudioBtn.setOnClickListener(v -> {
+                stopAudioPreview(form);
+                overlayAudioPath = null;
+                if (form.audioLoopSwitch != null) form.audioLoopSwitch.setChecked(false);
+                if (form.advAudioLoopSwitch != null) form.advAudioLoopSwitch.setChecked(false);
+                syncAudioUi(form);
+            });
+        }
+        if (form.advAudioLoopSwitch != null) {
+            form.advAudioLoopSwitch.setOnCheckedChangeListener((btn, checked) -> {
+                if (form.audioLoopSwitch != null) form.audioLoopSwitch.setChecked(checked);
+            });
+        }
+        syncAudioUi(form);
 
         LinearLayout posBox = view.findViewById(R.id.overlayPosBox);
         LinearLayout negBox = view.findViewById(R.id.overlayNegBox);
@@ -2459,15 +2795,20 @@ public class ApkOverlayTools {
                         dlg = collectDialog(form);
                         if (dlg == null) return;
                     }
+                    stopAudioPreview(form);
                     runAddOverlay(file, selectedActivities, to, dlg, sign[0]);
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .create();
         overlayDialog.setOnDismissListener(d -> {
+            stopAudioPreview(form);
+            MainActivity.overlayImageCallback = null;
+            pendingImagePick = null;
             activeOverlayForm = null;
             activeAdvRender = null;
             overlayImageBase64 = null;
             overlayVideoPath = null;
+            overlayAudioPath = null;
         });
         overlayDialog.show();
     }
@@ -2499,7 +2840,7 @@ public class ApkOverlayTools {
             if (isActionOpenUrl(actionTv.getText())) {
                 String url = urlInput.getText() == null ? "" : urlInput.getText().toString().trim();
                 if (url.isEmpty() || url.equals("https://") || url.equals("http://")) {
-                    Extensions.showMessage(context, R.string.enter_a_url_or_set_the_button_to_dismiss);
+                    feedback(R.string.enter_a_url_or_set_the_button_to_dismiss);
                     badUrl[0] = true;
                     return null;
                 }
@@ -2701,7 +3042,7 @@ public class ApkOverlayTools {
                     String hex = hexInput.getText() == null ? "" : hexInput.getText().toString().trim();
                     if (!hex.startsWith("#")) hex = "#" + hex;
                     if (!hex.matches("#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?")) {
-                        Extensions.showMessage(context, R.string.invalid_hex_color);
+                        feedback(R.string.invalid_hex_color);
                         return;
                     }
                     hex = hex.toUpperCase();
@@ -2710,7 +3051,7 @@ public class ApkOverlayTools {
                         argb = (int) Long.parseLong(hex.substring(1), 16)
                                 | (hex.length() == 7 ? 0xFF000000 : 0);
                     } catch (Exception e) {
-                        Extensions.showMessage(context, R.string.invalid_hex_color);
+                        feedback(R.string.invalid_hex_color);
                         return;
                     }
                     onApply.onColor(argb, hex);

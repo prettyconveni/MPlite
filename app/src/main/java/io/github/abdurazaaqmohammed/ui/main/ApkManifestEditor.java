@@ -1,14 +1,24 @@
 package io.github.abdurazaaqmohammed.ui.main;
 
 
-import io.github.abdurazaaqmohammed.util.misc.ColorUtil;
-import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
-import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
+import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
 import io.github.abdurazaaqmohammed.feature.apk.ApkPermissionAnalyzer;
 import io.github.abdurazaaqmohammed.feature.apk.MergeUtil;
+import io.github.abdurazaaqmohammed.re.apk.SignWrapper;
+import io.github.abdurazaaqmohammed.ui.UiFields;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
+import io.github.abdurazaaqmohammed.ui.main.MainActivity;
+import io.github.abdurazaaqmohammed.ui.main.UIHelper;
+import io.github.abdurazaaqmohammed.util.io.FileUtils;
+import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.util.misc.ColorUtil;
+import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.util.misc.RunUtil;
-import io.github.abdurazaaqmohammed.feature.apk.SignWrapper;
-import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
+import io.github.abdurazaaqmohammed.utils.ApkZipAlignUtil;
 
 import android.annotation.SuppressLint;
 import android.content.SharedPreferences;
@@ -33,7 +43,6 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 
-import io.github.abdurazaaqmohammed.ui.UiFields;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 
 import androidx.annotation.NonNull;
@@ -46,7 +55,6 @@ import com.apk.axml.aXMLEncoder;
 import com.apk.axml.aXMLUtils.StringPoolChunk;
 import com.apk.axml.serializableItems.ResEntry;
 import com.apk.axml.serializableItems.XMLEntry;
-import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
 
 import android.os.Environment;
 import com.google.android.material.checkbox.MaterialCheckBox;
@@ -71,13 +79,6 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import io.github.abdurazaaqmohammed.ui.main.MainActivity;
-import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.ui.main.UIHelper;
-import io.github.abdurazaaqmohammed.util.io.FileUtils;
-import io.github.abdurazaaqmohammed.util.io.ProgressManager;
-import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
-import io.github.abdurazaaqmohammed.utils.ApkZipAlignUtil;
 
 public class ApkManifestEditor {
 
@@ -93,6 +94,15 @@ public class ApkManifestEditor {
         this.dialogUtil = dialogUtil;
         this.uiHelper = uiHelper;
         rss = context.rss;
+    }
+
+    private void feedback(CharSequence message) {
+        if (context == null || context.isFinishing() || context.isDestroyed()) return;
+        MpFeedback.show(context, message, context.findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(context.getString(resId));
     }
 
     private static class ManifestData {
@@ -383,7 +393,7 @@ public class ApkManifestEditor {
             final List<XMLEntry> finalEntries = loadedEntries;
             pm.dismiss();
             if (finalEntries == null) {
-                context.handler.post(() -> Extensions.showMessage(context, R.string.could_not_decode_am));
+                context.handler.post(() -> feedback( R.string.could_not_decode_am));
                 return;
             }
             context.handler.post(() -> showQuickEditDialog(apkFile, finalEntries, data));
@@ -554,7 +564,7 @@ public class ApkManifestEditor {
                     String pkgNameSelected = TextUtils.isEmpty(pkgNameInputText) ? "" : pkgNameInputText.toString().trim();
                     boolean pkgNameChanged = !pkgNameSelected.isEmpty() && (!finalPkgName.equals(pkgNameSelected));
                     if (pkgNameChanged && !pkgNameSelected.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")) {
-                        Extensions.showMessage(context, rss.getString(R.string.invalid_pkg_name));
+                        feedback( rss.getString(R.string.invalid_pkg_name));
                         return;
                     }
                     CharSequence appNameInputText = appNameInput.getText();
@@ -752,7 +762,7 @@ public class ApkManifestEditor {
 
                     if (targets.isEmpty()) {
                         pm.dismiss();
-                        context.handler.post(() -> Extensions.showMessage(context, R.string.icon_not_found));
+                        context.handler.post(() -> feedback( R.string.icon_not_found));
                         return;
                     }
 
@@ -771,9 +781,9 @@ public class ApkManifestEditor {
                         String msg = failure;
                         context.handler.post(() -> {
                             if (msg != null) {
-                                Extensions.showMessage(context, msg);
+                                feedback( msg);
                             } else {
-                                Extensions.showMessage(context, R.string.icon_changed);
+                                feedback( R.string.icon_changed);
                                 try {
                                     context.refreshAllPanes();
                                 } catch (Exception ignored) {
@@ -1165,7 +1175,7 @@ public class ApkManifestEditor {
                 List<ResEntry> resEntries = data != null ? data.res : null;
                 if (entries == null) entries = decodeManifest(apkFile);
                 if (entries == null) {
-                    context.handler.post(() -> Extensions.showMessage(context, R.string.could_not_decode_am));
+                    context.handler.post(() -> feedback( R.string.could_not_decode_am));
                     return;
                 }
                 List<XMLEntry> finalEntries = entries;
@@ -1205,7 +1215,7 @@ public class ApkManifestEditor {
 
                     disableChk = new CheckBox(context);
                     disableChk.setTag("chk");
-                    disableChk.setPadding(0, 0, 8, 0);
+                    disableChk.setPaddingRelative(0, 0, 8, 0);
 
                     label = new TextView(context);
                     label.setTag("lbl");
@@ -1219,7 +1229,7 @@ public class ApkManifestEditor {
                     editBtn = new ImageView(context);
                     editBtn.setTag("btn");
                     editBtn.setImageResource(android.R.drawable.ic_menu_edit);
-                    editBtn.setPadding(8, 0, 0, 0);
+                    editBtn.setPaddingRelative(8, 0, 0, 0);
 
                     row.addView(disableChk);
                     row.addView(label);
@@ -1602,7 +1612,7 @@ public class ApkManifestEditor {
                     pm2.dismiss();
                     int done = changed;
                     context.handler.post(() -> {
-                        Extensions.showMessage(context, rss.getString(doneMsgRes, done));
+                        feedback( rss.getString(doneMsgRes, done));
                         try { context.refreshAllPanes(); }
                         catch (Exception ignored) {
                             context.loadFolderInPane(apkFile.getParentFile(), true);
@@ -1835,7 +1845,7 @@ public class ApkManifestEditor {
                                         pm2.dismiss();
                                         int done = changed;
                                         context.handler.post(() -> {
-                                            Extensions.showMessage(context, rss.getString(R.string.me_toggles_applied, done));
+                                            feedback( rss.getString(R.string.me_toggles_applied, done));
                                             try { context.refreshAllPanes(); }
                                             catch (Exception ignored) {
                                                 context.loadFolderInPane(apkFile.getParentFile(), true);

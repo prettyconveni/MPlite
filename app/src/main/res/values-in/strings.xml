@@ -514,7 +514,6 @@
     <string name="decompile_options">Opsi Dekompilasi</string>
     <string name="decompile">Dekompilasi</string>
     <string name="decompiled_to">Didekompilasi ke %1$s</string>
-    <string name="arsc_differences">Perbedaan ARSC</string>
     <string name="navigation">Navigasi</string>
     <string name="show_strings">Tampilkan String</string>
     <string name="show_methods">Tampilkan Metode</string>
@@ -800,7 +799,6 @@
     <string name="descending">Menurun</string>
     <string name="select_none">Batal pilih semua</string>
     <string name="new_key">Kunci Baru</string>
-    <string name="access_mode">Mode akses</string>
     <string name="shizuku_mode">Shizuku</string>
     <string name="shizuku_not_running">Shizuku tidak berjalan</string>
     <string name="shizuku_running_no_perm">Shizuku berjalan, izin tidak ada</string>
@@ -976,31 +974,18 @@
     <string name="show_plugin_groups_sidebar">Tampilkan plug-in di bilah sisi</string>
 
     <string name="plugin_create_shortcut">Buat pintasan</string>
-    <string name="plugin_expand">Bentangkan</string>
     <string name="plugin_shortcut_done">Permintaan pintasan dikirim</string>
     <string name="plugin_shortcut_unsupported">Peluncur tidak mengizinkan pintasan</string>
     <string name="plugin_shortcut_old_android">Pintasan memerlukan Android 8 atau lebih baru</string>
     <string name="tools_hub_loading">Memuatkan</string>
     <string name="tools_hub_theme">Tema</string>
-    <string name="tools_hub_refresh_packs">Segarkan paket</string>
-    <string name="tools_hub_refreshing">Menyegarkan katalog paket…</string>
-    <string name="tools_hub_updated">Katalog diperbarui</string>
-    <string name="tools_hub_refresh_failed">Tidak dapat menyegarkan, memakai katalog tembolok</string>
     <string name="tools_hub_status">Status:</string>
     <string name="tools_hub_trusted">Dipercaya</string>
     <string name="tools_hub_not_trusted">Tidak dipercaya</string>
     <string name="tools_hub_app_info">Info aplikasi</string>
     <string name="tools_hub_disable">Nonaktifkan</string>
     <string name="tools_hub_trust">Percayai</string>
-    <string name="tools_hub_tool_packs">Paket alat</string>
-    <string name="tools_hub_remove_msg">Hapus paket ini dan %1$d alatnya?</string>
     <string name="tools_hub_remove">Hapus</string>
-    <string name="tools_hub_update">Perbarui</string>
-    <string name="tools_hub_open">Buka</string>
-    <string name="tools_hub_get">Dapatkan</string>
-    <string name="tools_hub_pick_apk">Pilih %1$s.apk</string>
-    <string name="tools_hub_not_apk">Bukan berkas APK</string>
-    <string name="tools_hub_installed_toast">%1$s terpasang</string>
     <string name="tools_hub_certificate">Sertifikat (SHA-256):</string>
     <string name="tools_hub_cert_unavailable">(tidak tersedia)</string>
     <string name="tool_default_title">Alat</string>
@@ -2390,7 +2375,6 @@
     <string name="run_script">Jalankan skrip</string>
     <string name="run_script_confirm">Apakah Anda ingin menjalankan skrip ini?\n\n%s</string>
     <string name="safety_warning_title">⚠️ Peringatan Keamanan</string>
-    <string name="same_pane_copy_hint">Salin: navigasikan ke folder tujuan di panel ini, lalu ketuk Tempel</string>
     <string name="same_pane_invalid_target">Tidak dapat memindahkan folder ke dalam subfoldernya sendiri</string>
     <string name="same_pane_move_hint">Pindah: navigasikan ke folder tujuan di panel ini, lalu ketuk Tempel</string>
     <string name="same_pane_target_gone">Folder tujuan tidak lagi tersedia</string>

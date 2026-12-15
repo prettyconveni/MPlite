@@ -40,12 +40,12 @@ import java.util.concurrent.Executors;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
-import io.github.codehasan.colorpicker.extensions.Extensions;
 
 /** Statement console for one database file. Reports changes back to the viewer. */
 public class SqliteQueryActivity extends BaseActivity {
@@ -57,12 +57,14 @@ public class SqliteQueryActivity extends BaseActivity {
     public static final String EXTRA_PASSPHRASE = "extra_passphrase";
 
     private static final String PREFS = "sqlite_query_history";
+    private static final String KEY_QUERY_DRAFT = "sqlite_query_draft";
     private static final int MAX_HISTORY = 40;
     private static final int MAX_CELL_WIDTH_DP = 220;
 
     private final ExecutorService dbExecutor = Executors.newSingleThreadExecutor();
 
     private File dbFile;
+    private String pendingQueryDraft;
     private String historyKey = "history";
     private volatile SqliteEditor editor;
     private boolean changed;
@@ -80,10 +82,13 @@ public class SqliteQueryActivity extends BaseActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            pendingQueryDraft = savedInstanceState.getString(KEY_QUERY_DRAFT);
+        }
 
         String path = getIntent().getStringExtra(EXTRA_DB_PATH);
         if (TextUtils.isEmpty(path) || !new File(path).isFile()) {
-            Extensions.showMessage(this, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             finish();
             return;
         }
@@ -116,6 +121,14 @@ public class SqliteQueryActivity extends BaseActivity {
                 });
             }
         });
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (input != null && input.getText() != null) {
+            outState.putString(KEY_QUERY_DRAFT, input.getText().toString());
+        }
     }
 
     private View buildUi() {
@@ -157,6 +170,11 @@ public class SqliteQueryActivity extends BaseActivity {
                 | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setText(mostRecentHistory());
+        if (pendingQueryDraft != null) {
+            input.setText(pendingQueryDraft);
+            input.setSelection(pendingQueryDraft.length());
+            pendingQueryDraft = null;
+        }
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
@@ -245,7 +263,7 @@ public class SqliteQueryActivity extends BaseActivity {
         if (sql.isEmpty()) return;
         SqliteEditor active = editor;
         if (active == null) {
-            Extensions.showMessage(this, R.string.sqlite_viewer);
+            feedback(R.string.sqlite_viewer);
             return;
         }
         setBusy(true);
@@ -357,7 +375,7 @@ public class SqliteQueryActivity extends BaseActivity {
     private void showHistory() {
         List<String> entries = readHistory();
         if (entries.isEmpty()) {
-            Extensions.showMessage(this, R.string.sqlite_history_empty);
+            feedback(R.string.sqlite_history_empty);
             return;
         }
         String[] labels = new String[entries.size()];
@@ -413,6 +431,15 @@ public class SqliteQueryActivity extends BaseActivity {
             setResult(Activity.RESULT_OK, new android.content.Intent().putExtra(EXTRA_CHANGED, true));
         }
         finish();
+    }
+
+    private void feedback(CharSequence message) {
+        if (isFinishing() || isDestroyed()) return;
+        MpFeedback.show(this, message, findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(getString(resId));
     }
 
     private void setBusy(boolean value) {

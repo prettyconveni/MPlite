@@ -1,24 +1,39 @@
 package io.github.abdurazaaqmohammed.feature.apk;
 
-import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
-
+import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.data.prefs.ExtractorCache;
+import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
 import io.github.abdurazaaqmohammed.feature.apk.AppDetailsConfig;
 import io.github.abdurazaaqmohammed.feature.apk.AppDetailsDialog;
 import io.github.abdurazaaqmohammed.feature.apk.AppInfo;
 import io.github.abdurazaaqmohammed.feature.apk.ExtractedApksIndex;
 import io.github.abdurazaaqmohammed.feature.apk.ExtractorIconCache;
-
-import io.github.abdurazaaqmohammed.feature.apk.ApkSignatureInfo;
-import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.feature.apk.MergeUtil;
-import io.github.abdurazaaqmohammed.feature.apk.SignWrapper;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
+import io.github.abdurazaaqmohammed.re.apk.ApkSignatureInfo;
+import io.github.abdurazaaqmohammed.re.apk.SignWrapper;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.main.AppRecyclerViewAdapter;
+import io.github.abdurazaaqmohammed.ui.main.ExtractOptionAdapter;
 import io.github.abdurazaaqmohammed.ui.main.SignatureKeyDialog;
-import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
+import io.github.abdurazaaqmohammed.util.io.FileUtils;
+import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
+import io.github.abdurazaaqmohammed.util.text.CompareUtils;
+import io.github.abdurazaaqmohammed.util.text.PackageGuards;
+import io.github.abdurazaaqmohammed.util.text.ShellQuote;
+import io.github.abdurazaaqmohammed.utils.LegacyUtils;
+
+
 
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AlertDialog;
 
-import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 
 import android.content.ComponentName;
 import android.content.Context;
@@ -59,10 +74,7 @@ import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.EditText;
 
-import io.github.abdurazaaqmohammed.data.prefs.ExtractorCache;
-import io.github.abdurazaaqmohammed.util.io.ProgressManager;
-import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
-import io.github.codehasan.colorpicker.extensions.Extensions;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.DividerItemDecoration;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -110,15 +122,6 @@ import net.lingala.zip4j.model.enums.CompressionLevel;
 
 import org.apache.commons.collections4.Predicate;
 
-import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.ui.main.AppRecyclerViewAdapter;
-import io.github.abdurazaaqmohammed.ui.main.ExtractOptionAdapter;
-import io.github.abdurazaaqmohammed.util.text.CompareUtils;
-import io.github.abdurazaaqmohammed.util.io.FileUtils;
-import io.github.abdurazaaqmohammed.utils.LegacyUtils;
-import io.github.abdurazaaqmohammed.util.text.PackageGuards;
-import io.github.abdurazaaqmohammed.util.text.ShellQuote;
-import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 public class APKExtractorActivity extends BaseActivity {
     private final AppRecyclerViewAdapter[] appAdapter = new AppRecyclerViewAdapter[2];
@@ -248,7 +251,7 @@ public class APKExtractorActivity extends BaseActivity {
         return () -> {
             if(pm != null) pm.dismiss();
             if (!errorOccurred && AppExecutors.isActivityAlive(this))
-                styleAlertDialog(new MaterialAlertDialogBuilder(this)
+                styleAlertDialog(BaseDialog.builder(this)
                         .setTitle(R.string.info)
                         .setMessage(rss.getString(R.string.success_saved, outputPath))
                         .setNegativeButton(R.string.locate, (dialog, which) -> {
@@ -314,13 +317,15 @@ public class APKExtractorActivity extends BaseActivity {
         }
 
         findViewById(R.id.settingsButton).setOnClickListener(v -> {
-            ScrollView settingsMenu = (ScrollView) LayoutInflater.from(this).inflate(R.layout.extractor_settings, null);
+            MaterialAlertDialogBuilder settingsBuilder = BaseDialog.builder(this);
+            android.content.Context settingsDialogContext = settingsBuilder.getContext();
+            ScrollView settingsMenu = (ScrollView) LayoutInflater.from(settingsDialogContext).inflate(R.layout.extractor_settings, null);
 
             CompoundButton signToggle = settingsMenu.findViewById(R.id.signToggle);
             signToggle.setChecked(signApk);
             signToggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 if (isChecked) {
-                    styleAlertDialog(new MaterialAlertDialogBuilder(this)
+                    styleAlertDialog(BaseDialog.builder(this)
                             .setTitle(rss.getString(R.string.warning))
                             .setMessage(rss.getString(R.string.warn_sign))
                             .setNegativeButton(rss.getString(android.R.string.cancel), (dialog, which) -> {
@@ -409,11 +414,12 @@ public class APKExtractorActivity extends BaseActivity {
                 }
             } catch (Exception ignored) { }
 
-            TextView title = new TextView(this);
+            TextView title = new TextView(settingsDialogContext);
+            AppFont.applyTo(title);
             title.setText(rss.getString(R.string.settings));
             title.setTextSize(25);
             styleAlertDialog(
-                    new MaterialAlertDialogBuilder(this)
+                    settingsBuilder
                             .setCustomTitle(title)
                             .setView(settingsMenu)
                             .setPositiveButton(rss.getString(R.string.close), (dialog, which) -> dialog.dismiss())
@@ -687,15 +693,17 @@ public class APKExtractorActivity extends BaseActivity {
                 idList.add(12);
             }
 
-            View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_extract_options, null);
+            MaterialAlertDialogBuilder optionsBuilder = BaseDialog.builder(this);
+            android.content.Context optionsDialogContext = optionsBuilder.getContext();
+            View dialogView = LayoutInflater.from(optionsDialogContext).inflate(R.layout.dialog_extract_options, null);
             RecyclerView gridView = dialogView.findViewById(R.id.extractOptionsGrid);
-            gridView.setLayoutManager(new LinearLayoutManager(this));
+            gridView.setLayoutManager(new LinearLayoutManager(optionsDialogContext));
 
-            AlertDialog alertDialog = new MaterialAlertDialogBuilder(this)
+            AlertDialog alertDialog = optionsBuilder
                     .setView(dialogView)
                     .setNegativeButton(rss.getString(android.R.string.cancel), (d, w) -> cur.clearSelection())
                     .create();
-            gridView.setAdapter(new ExtractOptionAdapter(this,
+            gridView.setAdapter(new ExtractOptionAdapter(optionsDialogContext,
                     displayList.toArray(new String[0]),
                     iconList.stream().mapToInt(Integer::intValue).toArray(),
                     which -> {
@@ -743,7 +751,7 @@ public class APKExtractorActivity extends BaseActivity {
 
         findViewById(R.id.filterButton).setOnClickListener(v -> {
             String[] display = new String[] { getString(R.string.name), getString(R.string.last_updated_date), getString(R.string.first_install_date) };
-            AlertDialog ad = new MaterialAlertDialogBuilder(this)
+            AlertDialog ad = BaseDialog.builder(this)
                     .setSingleChoiceItems(display, sortMode, (dialog, which) -> {
                         sortMode = which;
                         Comparator<AppInfo> comparator = buildComparator();
@@ -924,7 +932,7 @@ public class APKExtractorActivity extends BaseActivity {
                     case 100: // Launch
                         Intent launchIntent = getPackageManager().getLaunchIntentForPackage(packageName);
                         if (launchIntent == null)
-                            Extensions.showMessage(this, getString(R.string.cannot_launch_app));
+                            feedback(getString(R.string.cannot_launch_app));
                         else startActivity(launchIntent);
                         break;
                     case 111: // Open in Play Store
@@ -959,7 +967,7 @@ public class APKExtractorActivity extends BaseActivity {
                             }
                         }
                         CharSequence[] displayArr = new CharSequence[splitties.size()];
-                        styleAlertDialog(new MaterialAlertDialogBuilder(this)
+                        styleAlertDialog(BaseDialog.builder(this)
                                 .setSingleChoiceItems(splitties.toArray(displayArr), -1, (dialog, which) -> {
                                     if (ask) {
                                         File f = superSplit = splitting.get(which);
@@ -992,7 +1000,7 @@ public class APKExtractorActivity extends BaseActivity {
                         PackageManager pm = getPackageManager();
                         try {
                             ActivityInfo[] activities = pm.getPackageInfo(ai.packageName, PackageManager.GET_ACTIVITIES).activities;
-                            if(activities == null) Extensions.showMessage(this, getString(R.string.no_launch_activities));
+                            if(activities == null) feedback(getString(R.string.no_launch_activities));
 
                             else {
                                 String[] labels = new String[activities.length];
@@ -1010,7 +1018,7 @@ public class APKExtractorActivity extends BaseActivity {
                                 }*/ //why this not working
                                 List<String> labelsList = Arrays.asList(labels);
 
-                                MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this);
+                                MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
 
                                 View dialogView = getLayoutInflater().inflate(R.layout.dialog_label_search, null);
                                 EditText searchEt = dialogView.findViewById(R.id.searchEt);
@@ -1074,60 +1082,63 @@ public class APKExtractorActivity extends BaseActivity {
                                 });
 
                                 dialog.show();
+                                DialogUtil.keepButtonsHorizontal(dialog);
+                                applyDialogChrome(dialog);
                             }
                         } catch (Exception e) { new ErrorUtil(APKExtractorActivity.this).showError(e); }
                         break;
                     case 200: // Clear app data (root)
-                        new MaterialAlertDialogBuilder(this)
+                        applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this)
                                 .setTitle(R.string.clear_app_data)
                                 .setMessage(getString(R.string.clear_all_data_for, ai.name))
                                 .setPositiveButton(R.string.clear_app_data, (d, w) -> executeRootAction("Clear data", () -> PrivilegeManager.Root.clearAppData(this, packageName), packageName))
-                                .setNegativeButton(android.R.string.cancel, null)
-                                .show();
+                                .setNegativeButton(android.R.string.cancel, null)));
                         break;
                     case 201: // Force stop (root)
-                        new MaterialAlertDialogBuilder(this)
+                        applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this)
                                 .setTitle(R.string.force_stop)
                                 .setMessage(getString(R.string.force_stop_x, ai.name))
                                 .setPositiveButton(R.string.force_stop, (d, w) -> executeRootAction("Force stop", () -> PrivilegeManager.Root.forceStopApp(this, packageName), packageName))
-                                .setNegativeButton(android.R.string.cancel, null)
-                                .show();
+                                .setNegativeButton(android.R.string.cancel, null)));
                         break;
                     case 202: // Enable app (root)
                         executeRootAction("Enable app", () -> PrivilegeManager.Root.enableApp(this, packageName), packageName);
                         break;
                     case 203: // Disable app (root)
-                        new MaterialAlertDialogBuilder(this)
+                        applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this)
                                 .setTitle(R.string.disable_app)
                                 .setMessage(getString(R.string.disable_x, ai.name))
                                 .setPositiveButton(R.string.disable, (d, w) -> executeRootAction("Disable app", () -> PrivilegeManager.Root.disableApp(this, packageName), packageName))
-                                .setNegativeButton(android.R.string.cancel, null)
-                                .show();
+                                .setNegativeButton(android.R.string.cancel, null)));
                         break;
                     case 204: // uninstall (root)
-                        new MaterialAlertDialogBuilder(this)
+                        applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this)
                                 .setTitle(R.string.root_uninstall)
                                 .setMessage(rss.getString(R.string.uninstall_root, ai.name))
                                 .setPositiveButton(rss.getString(R.string.uninstall), (d, w) -> executeRootAction("Uninstall", () -> PrivilegeManager.Root.uninstallSilent(this, packageName), packageName))
-                                .setNegativeButton(android.R.string.cancel, null)
-                                .show();
+                                .setNegativeButton(android.R.string.cancel, null)));
                         break;
             }
         }
     }
 
+    private void feedback(CharSequence message) {
+        if (isFinishing() || isDestroyed()) return;
+        MpFeedback.show(this, message, findViewById(R.id.bottomBar));
+    }
+
     private void executeRootAction(String actionName, RootRunnable action, String packageName) {
         if (!PrivilegeManager.Root.isRootMode(this) || !PrivilegeManager.Root.isRootAvailable(this)) {
-            Extensions.showMessage(this, getString(R.string.root_not_available));
+            feedback(getString(R.string.root_not_available));
             return;
         }
         AppExecutors.io().execute(() -> {
             try {
                 action.run();
-                //runOnUiThread(() -> Extensions.showMessage(this, actionName + " done"));
+                //runOnUiThread(() -> feedback(actionName + " done"));
             } catch (Exception e) {
                 new ErrorUtil(this).showError(e);
-                //runOnUiThread(() -> Extensions.showMessage(this, actionName + " failed: " + e.getMessage()));
+                //runOnUiThread(() -> feedback(actionName + " failed: " + e.getMessage()));
             }
         });
     }
@@ -1201,7 +1212,7 @@ public class APKExtractorActivity extends BaseActivity {
         boolean elevated = hasElevatedShell();
         String msg = (elevated ? getString(R.string.uninstall_batch_elevated, targets.size())
                 : getString(R.string.uninstall_batch_normal, targets.size())) + "\n\n" + batchNames(targets);
-        styleAlertDialog(new MaterialAlertDialogBuilder(this)
+        styleAlertDialog(BaseDialog.builder(this)
                 .setTitle(R.string.uninstall)
                 .setMessage(msg)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -1225,7 +1236,7 @@ public class APKExtractorActivity extends BaseActivity {
 
     private void confirmElevatedBatch(int titleId, int msgId, List<AppInfo> targets, ElevatedOp op) {
         if (targets.isEmpty()) return;
-        styleAlertDialog(new MaterialAlertDialogBuilder(this)
+        styleAlertDialog(BaseDialog.builder(this)
                 .setTitle(titleId)
                 .setMessage(getString(msgId, targets.size()) + "\n\n" + batchNames(targets))
                 .setNegativeButton(android.R.string.cancel, null)
@@ -1250,8 +1261,8 @@ public class APKExtractorActivity extends BaseActivity {
             bpm.dismiss();
             int total = targets.size();
             AppExecutors.runOnUiIfAlive(this, () -> {
-                if (failed.isEmpty()) Extensions.showMessage(this, getString(R.string.batch_done_x, total));
-                else Extensions.showMessage(this, getString(R.string.batch_failed_x, failed.size(), TextUtils.join(", ", failed)));
+                if (failed.isEmpty()) feedback(getString(R.string.batch_done_x, total));
+                else feedback(getString(R.string.batch_failed_x, failed.size(), TextUtils.join(", ", failed)));
                 refreshApps();
             });
         });
@@ -1387,14 +1398,13 @@ public class APKExtractorActivity extends BaseActivity {
                                 if (batchSingle) {
                                     File single = singleOutput.get();
                                     showFinishedDialog(single != null ? single.getPath() : batchPath, null).run();
-                                } else Extensions.showMessage(this,
-                                        getString(R.string.batch_done_x, total));
+                                } else feedback(getString(R.string.batch_done_x, total));
                             } else {
                                 if (failed > 0) new ErrorUtil(this).showError(firstError.get());
                                 // Report cancellations honestly alongside any
                                 // failure dialog: an all-cancelled batch must not
                                 // claim "Done: <total>".
-                                if (cancelledCount > 0) Extensions.showMessage(this,
+                                if (cancelledCount > 0) feedback(
                                         getString(R.string.batch_done_failed_cancelled,
                                                 succeeded.get(), failed, cancelledCount));
                             }
@@ -1442,7 +1452,7 @@ public class APKExtractorActivity extends BaseActivity {
                         }, () -> {
                             // Abandoned auth: outputs stay unsigned; say so
                             // instead of silently reporting plain success.
-                            Extensions.showMessage(this, getString(R.string.log_inject_unsigned));
+                            feedback(getString(R.string.log_inject_unsigned));
                             report.run();
                         });
                     });
@@ -1703,16 +1713,15 @@ public class APKExtractorActivity extends BaseActivity {
         if (LegacyUtils.aboveSdk20 && ai.isSplit && antisplit && ai.filePath != null) {
             File baseApk = new File(ai.filePath);
             File apkDirectory = baseApk.getParentFile();
-            ApkProtectionDetector.Result prot = ApkProtectionDetector.detect(apkDirectory);
+            io.github.abdurazaaqmohammed.re.apk.ApkProtectionDetector.Result prot = io.github.abdurazaaqmohammed.re.apk.ApkProtectionDetector.detect(apkDirectory);
             if (prot.isProtected) {
-                new MaterialAlertDialogBuilder(this)
+                applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this)
                         .setTitle(R.string.protected_app_warning_title)
                         .setMessage(getString(R.string.antisplit_protected_warning_msg, prot.getSummary()))
                         .setIcon(R.drawable.ic_circle_exclamation_24)
                         .setNegativeButton(R.string.cancel, null)
                         .setPositiveButton(R.string.proceed_anyway, (dialog, which) ->
-                                performExtract(ai, true, showFinishedDialog))
-                        .show();
+                                performExtract(ai, true, showFinishedDialog))));
                 return;
             }
         }
@@ -2115,8 +2124,23 @@ public class APKExtractorActivity extends BaseActivity {
         startActivity(Intent.createChooser(intent, rss.getString(R.string.share_apk)));
     }
 
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
     public void styleAlertDialog(AlertDialog ad) {
-        AppExecutors.runOnUiIfAlive(APKExtractorActivity.this, ad::show);
+        AppExecutors.runOnUiIfAlive(APKExtractorActivity.this, () -> {
+            ad.show();
+            DialogUtil.keepButtonsHorizontal(ad);
+            applyDialogChrome(ad);
+        });
     }
 
     @Override

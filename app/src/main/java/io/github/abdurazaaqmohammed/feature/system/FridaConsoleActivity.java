@@ -1,6 +1,22 @@
 package io.github.abdurazaaqmohammed.feature.system;
 
+import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.re.apk.frida.FridaConfig;
+import io.github.abdurazaaqmohammed.re.apk.frida.FridaGadgetPatcher;
+import io.github.abdurazaaqmohammed.re.apk.frida.FridaModuleDialog;
+import io.github.abdurazaaqmohammed.ui.UiFields;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
+import io.github.abdurazaaqmohammed.ui.common.views.ResponsiveButtonBar;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
+import io.github.abdurazaaqmohammed.util.misc.PackageMetaCache;
+import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -44,20 +60,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.ui.UiFields;
-import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
-import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
-import io.github.abdurazaaqmohammed.ui.common.views.ResponsiveButtonBar;
-import io.github.abdurazaaqmohammed.feature.apk.frida.FridaConfig;
-import io.github.abdurazaaqmohammed.feature.apk.frida.FridaGadgetPatcher;
-import io.github.abdurazaaqmohammed.feature.apk.frida.FridaModuleDialog;
-import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
-import io.github.abdurazaaqmohammed.util.text.ShellQuote;
-import io.github.codehasan.colorpicker.extensions.Extensions;
-import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
-import io.github.abdurazaaqmohammed.util.misc.PackageMetaCache;
-
 /**
  * Frida console for rooted devices (frida-hook-engine Path C): injects the
  * engine into a running (or freshly launched) app with the official
@@ -72,6 +74,14 @@ import io.github.abdurazaaqmohammed.util.misc.PackageMetaCache;
 public class FridaConsoleActivity extends BaseActivity {
 
     private static final String REMOTE_DIR = "/data/local/tmp/.mpfrida";
+    private static final String KEY_PACKAGE_TEXT = "frida_console_package";
+    private static final String KEY_LAUNCH = "frida_console_launch";
+    private static final String KEY_ETERNAL = "frida_console_eternal";
+    private static final String KEY_CONSOLE_TEXT = "frida_console_text";
+    private static final String KEY_CONSOLE_SCROLL_Y = "frida_console_scroll_y";
+    // Cap the saved scrollback well under the binder transaction limit; the
+    // tail is what matters on restore (the stream keeps appending to it).
+    private static final int MAX_SAVED_CONSOLE_CHARS = 65536;
 
     private MaterialAutoCompleteTextView packageView;
     private TextView moduleSummary;
@@ -84,13 +94,29 @@ public class FridaConsoleActivity extends BaseActivity {
 
     private FridaConfig config;
     private Process process;
+    private String pendingPackageText;
+    private Boolean pendingLaunch;
+    private Boolean pendingEternal;
+    private String pendingConsoleText;
+    private int pendingConsoleScrollY = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            pendingPackageText = savedInstanceState.getString(KEY_PACKAGE_TEXT);
+            if (savedInstanceState.containsKey(KEY_LAUNCH)) {
+                pendingLaunch = savedInstanceState.getBoolean(KEY_LAUNCH);
+            }
+            if (savedInstanceState.containsKey(KEY_ETERNAL)) {
+                pendingEternal = savedInstanceState.getBoolean(KEY_ETERNAL);
+            }
+            pendingConsoleText = savedInstanceState.getString(KEY_CONSOLE_TEXT);
+            pendingConsoleScrollY = savedInstanceState.getInt(KEY_CONSOLE_SCROLL_Y, -1);
+        }
         Boolean cachedRoot = PrivilegeManager.Root.peekRootAvailable(this);
         if (Boolean.FALSE.equals(cachedRoot)) {
-            Extensions.showMessage(this, getString(R.string.frida_root_required));
+            feedback(getString(R.string.frida_root_required));
             finish();
             return;
         }
@@ -109,6 +135,10 @@ public class FridaConsoleActivity extends BaseActivity {
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         packageLayout.addView(packageView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (pendingPackageText != null) {
+            packageView.setText(pendingPackageText);
+            pendingPackageText = null;
+        }
         root.addView(packageLayout, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -139,10 +169,18 @@ public class FridaConsoleActivity extends BaseActivity {
         launchSwitch = new MaterialSwitch(this);
         launchSwitch.setText(R.string.frida_console_launch);
         launchSwitch.setChecked(true);
+        if (pendingLaunch != null) {
+            launchSwitch.setChecked(pendingLaunch);
+            pendingLaunch = null;
+        }
         root.addView(launchSwitch, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         eternalSwitch = new MaterialSwitch(this);
         eternalSwitch.setText(R.string.frida_console_eternalize);
+        if (pendingEternal != null) {
+            eternalSwitch.setChecked(pendingEternal);
+            pendingEternal = null;
+        }
         root.addView(eternalSwitch, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView eternalHint = new TextView(this);
@@ -174,6 +212,26 @@ public class FridaConsoleActivity extends BaseActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         consoleLp.setMargins(0, pad, 0, 0);
         root.addView(consoleScroll, consoleLp);
+        if (pendingConsoleText != null) {
+            console.setText(pendingConsoleText);
+            pendingConsoleText = null;
+            if (pendingConsoleScrollY > 0) {
+                int restoreY = pendingConsoleScrollY;
+                pendingConsoleScrollY = -1;
+                // The console has no height until the first layout, so the
+                // offset can only land after that pass; scrollTo before it
+                // would be clamped away against the not-yet-measured content.
+                consoleScroll.getViewTreeObserver().addOnGlobalLayoutListener(
+                        new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                            @Override
+                            public void onGlobalLayout() {
+                                consoleScroll.getViewTreeObserver()
+                                        .removeOnGlobalLayoutListener(this);
+                                consoleScroll.scrollTo(0, restoreY);
+                            }
+                        });
+            }
+        }
 
         setContentView(root);
         if (cachedRoot == null) {
@@ -183,7 +241,7 @@ public class FridaConsoleActivity extends BaseActivity {
                 boolean hasRoot = PrivilegeManager.Root.isRootAvailable(appCtx);
                 AppExecutors.runOnUiIfAlive(FridaConsoleActivity.this, () -> {
                     if (!hasRoot) {
-                        Extensions.showMessage(FridaConsoleActivity.this, getString(R.string.frida_root_required));
+                        feedback(getString(R.string.frida_root_required));
                         finish();
                     } else {
                         startButton.setEnabled(true);
@@ -191,6 +249,46 @@ public class FridaConsoleActivity extends BaseActivity {
                 });
             });
         }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (packageView != null && packageView.getText() != null) {
+            outState.putString(KEY_PACKAGE_TEXT, packageView.getText().toString());
+        }
+        if (launchSwitch != null) {
+            outState.putBoolean(KEY_LAUNCH, launchSwitch.isChecked());
+        }
+        if (eternalSwitch != null) {
+            outState.putBoolean(KEY_ETERNAL, eternalSwitch.isChecked());
+        }
+        if (console != null && console.getText() != null && console.getText().length() > 0) {
+            String text = console.getText().toString();
+            if (text.length() > MAX_SAVED_CONSOLE_CHARS) {
+                text = text.substring(text.length() - MAX_SAVED_CONSOLE_CHARS);
+            }
+            outState.putString(KEY_CONSOLE_TEXT, text);
+        }
+        if (consoleScroll != null) {
+            outState.putInt(KEY_CONSOLE_SCROLL_Y, consoleScroll.getScrollY());
+        }
+    }
+
+    private void feedback(CharSequence message) {
+        if (isFinishing() || isDestroyed()) return;
+        MpFeedback.show(this, message, null);
+    }
+
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
     }
 
     private void updateSummary() {
@@ -222,18 +320,21 @@ public class FridaConsoleActivity extends BaseActivity {
         final List<PackageInfo> visible = new ArrayList<>();
         Map<String, Drawable> icons = new HashMap<>();
 
-        LinearLayout root = new LinearLayout(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        android.content.Context dialogContext = builder.getContext();
+        LinearLayout root = new LinearLayout(dialogContext);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (16 * getResources().getDisplayMetrics().density + 0.5f);
         root.setPadding(pad, 0, pad, 0);
 
-        EditText search = new EditText(this);
+        EditText search = new EditText(dialogContext);
         search.setHint(R.string.frida_console_search);
         search.setSingleLine(true);
+        AppFont.applyTo(search);
         root.addView(search, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        MaterialButton sortButton = UiButtons.create(this, sortLabel(appSortMode()), UiButtons.Variant.OUTLINED);
+        MaterialButton sortButton = UiButtons.create(dialogContext, sortLabel(appSortMode()), UiButtons.Variant.OUTLINED);
         UiButtons.configureCompactPill(sortButton);
         LinearLayout.LayoutParams sortLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -265,24 +366,27 @@ public class FridaConsoleActivity extends BaseActivity {
                     holder = (IconHolder) convertView.getTag();
                 } else {
                     int rpad = (int) (12 * getResources().getDisplayMetrics().density + 0.5f);
-                    row = new LinearLayout(FridaConsoleActivity.this);
+                    row = new LinearLayout(dialogContext);
                     row.setOrientation(LinearLayout.HORIZONTAL);
                     row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setMinimumHeight((int) (48 * getResources().getDisplayMetrics().density + 0.5f));
                     row.setPadding(rpad, rpad / 2, rpad, rpad / 2);
                     row.setBackgroundResource(android.R.drawable.list_selector_background);
                     holder = new IconHolder();
-                    holder.icon = new TextView(FridaConsoleActivity.this);
+                    holder.icon = new TextView(dialogContext);
                     row.addView(holder.icon, new LinearLayout.LayoutParams(
                             (int) (36 * getResources().getDisplayMetrics().density + 0.5f),
                             (int) (36 * getResources().getDisplayMetrics().density + 0.5f)));
-                    LinearLayout col = new LinearLayout(FridaConsoleActivity.this);
+                    LinearLayout col = new LinearLayout(dialogContext);
                     col.setOrientation(LinearLayout.VERTICAL);
-                    holder.label = new TextView(FridaConsoleActivity.this);
+                    holder.label = new TextView(dialogContext);
                     holder.label.setTypeface(null, Typeface.BOLD);
                     holder.label.setTextSize(15f);
+                    AppFont.applyTo(holder.label);
                     col.addView(holder.label);
-                    holder.sub = new TextView(FridaConsoleActivity.this);
+                    holder.sub = new TextView(dialogContext);
                     holder.sub.setTextSize(12f);
+                    AppFont.applyTo(holder.sub);
                     holder.sub.setAlpha(0.7f);
                     col.addView(holder.sub);
                     LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0,
@@ -322,7 +426,7 @@ public class FridaConsoleActivity extends BaseActivity {
             }
         };
 
-        ListView list = new ListView(this);
+        ListView list = new ListView(dialogContext);
         list.setAdapter(adapter);
         root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 (int) (getResources().getDisplayMetrics().heightPixels * 0.6)));
@@ -370,7 +474,8 @@ public class FridaConsoleActivity extends BaseActivity {
             String[] options = {getString(R.string.frida_console_sort_name),
                     getString(R.string.frida_console_sort_updated),
                     getString(R.string.frida_console_sort_installed)};
-            new MaterialAlertDialogBuilder(this)
+            AlertDialog sortDialog = DialogUtil.showHorizontal(
+                    BaseDialog.builder(FridaConsoleActivity.this)
                     .setTitle(R.string.frida_console_sort)
                     .setSingleChoiceItems(options, mode, (d, which) -> {
                         getPreferences(MODE_PRIVATE).edit()
@@ -379,11 +484,11 @@ public class FridaConsoleActivity extends BaseActivity {
                         d.dismiss();
                         resort.run();
                     })
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show();
+                    .setNegativeButton(android.R.string.cancel, null));
+            applyChrome(sortDialog);
         });
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = builder
                 .setTitle(R.string.frida_console_pick_app)
                 .setView(root)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -392,7 +497,9 @@ public class FridaConsoleActivity extends BaseActivity {
             packageView.setText(visible.get(position).packageName);
             dialog.dismiss();
         });
+        dialog.setOnShowListener(d -> DialogUtil.keepButtonsHorizontal(dialog));
         dialog.show();
+        applyChrome(dialog);
     }
 
     private static final class IconHolder {
@@ -431,7 +538,7 @@ public class FridaConsoleActivity extends BaseActivity {
     private void startInjection() {
         String pkg = selectedPackage();
         if (pkg == null || pkg.isEmpty() || !pkg.matches("[A-Za-z0-9_.]+")) {
-            Extensions.showMessage(this, getString(R.string.frida_console_pick_package));
+            feedback(getString(R.string.frida_console_pick_package));
             return;
         }
         FridaGadgetPatcher.ensureInject(this, () -> {

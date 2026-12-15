@@ -38,11 +38,11 @@ import io.github.abdurazaaqmohammed.feature.sqlite.SqliteEditor.IndexInfo;
 import io.github.abdurazaaqmohammed.feature.sqlite.SqliteEditor.SchemaObject;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
-import io.github.codehasan.colorpicker.extensions.Extensions;
 
 /**
  * Full-screen schema browser.
@@ -60,6 +60,9 @@ public class SqliteSchemaActivity extends BaseActivity {
     public static final String EXTRA_PASSPHRASE = "extra_passphrase";
     /** Name of the table or view the user asked to open, returned as a result. */
     public static final String EXTRA_OPEN_OBJECT = "extra_open_object";
+
+    private static final String KEY_QUERY = "sqlite_schema_query";
+    private static final String KEY_TAB = "sqlite_schema_tab";
 
     private static final String[] TYPES = {"table", "view", "index", "trigger"};
     private static final int[] LABELS = {
@@ -88,10 +91,16 @@ public class SqliteSchemaActivity extends BaseActivity {
     private TextView status;
 
     private String query = "";
+    private String pendingQuery;
+    private int pendingTab = -1;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            pendingQuery = savedInstanceState.getString(KEY_QUERY);
+            pendingTab = savedInstanceState.getInt(KEY_TAB, -1);
+        }
 
         dbPath = getIntent().getStringExtra(EXTRA_DB_PATH);
         passphrase = getIntent().getStringExtra(EXTRA_PASSPHRASE);
@@ -99,7 +108,7 @@ public class SqliteSchemaActivity extends BaseActivity {
         if (TextUtils.isEmpty(name)) name = dbPath == null ? "" : new File(dbPath).getName();
 
         if (TextUtils.isEmpty(dbPath)) {
-            Extensions.showMessage(this, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             finish();
             return;
         }
@@ -154,6 +163,10 @@ public class SqliteSchemaActivity extends BaseActivity {
             }
         });
         root.addView(tabs, matchWrap());
+        if (pendingTab > 0 && pendingTab < tabs.getTabCount()) {
+            tabs.getTabAt(pendingTab).select();
+            pendingTab = -1;
+        }
 
         searchLayout = MpFields.outlinedText(this,
                 getString(R.string.sqlite_schema_search), null, false);
@@ -181,6 +194,10 @@ public class SqliteSchemaActivity extends BaseActivity {
                 render();
             }
         });
+        if (pendingQuery != null && !pendingQuery.isEmpty()) {
+            searchInput.setText(pendingQuery);
+            pendingQuery = null;
+        }
         status = new TextView(this);
         status.setText(R.string.sqlite_schema_loading);
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -196,6 +213,13 @@ public class SqliteSchemaActivity extends BaseActivity {
         scroll.addView(list, matchWrap());
         root.addView(scroll, new LinearLayout.LayoutParams(match(), 0, 1f));
         return root;
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString(KEY_QUERY, query);
+        outState.putInt(KEY_TAB, tabs != null ? tabs.getSelectedTabPosition() : 0);
     }
 
     private void load() {
@@ -224,7 +248,7 @@ public class SqliteSchemaActivity extends BaseActivity {
             final SqliteEditor opened = active;
             AppExecutors.runOnUiIfAlive(this, () -> {
                 if (error != null) {
-                    Extensions.showMessage(this, getString(R.string.sqlite_query_error, error));
+                    feedback(getString(R.string.sqlite_query_error, error));
                     finish();
                     return;
                 }
@@ -493,7 +517,16 @@ public class SqliteSchemaActivity extends BaseActivity {
     private void copySql(String sql) {
         ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("SQL", sql));
-        Extensions.showMessage(this, R.string.copied);
+        feedback(R.string.copied);
+    }
+
+    private void feedback(CharSequence message) {
+        if (isFinishing() || isDestroyed()) return;
+        MpFeedback.show(this, message, findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(getString(resId));
     }
 
     // --------------------------------------------------------------- helpers

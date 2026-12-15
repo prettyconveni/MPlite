@@ -12,15 +12,13 @@ import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ImageButton;
 import android.widget.ImageView;
-import android.widget.Toast;
-
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.widget.ImageViewCompat;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.color.MaterialColors;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.File;
 import java.io.InputStream;
@@ -40,6 +38,11 @@ import io.github.abdurazaaqmohammed.feature.webpreview.tools.ErudaDevToolsContro
 import io.github.abdurazaaqmohammed.feature.webpreview.ui.LiveReloadActivity;
 import io.github.abdurazaaqmohammed.feature.webpreview.ui.WebPreviewUiHelper;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import androidx.appcompat.app.AlertDialog;
+
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.abdurazaaqmohammed.util.io.SafFile;
 import io.github.abdurazaaqmohammed.util.io.SafFs;
@@ -180,7 +183,7 @@ public final class LiveCodingWorkspace {
         }
         if (stateManager.hasUnsavedChanges() && !stateManager.isReadOnlyProject()) {
             int dirtyCount = stateManager.getUnsavedCount();
-            DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(activity)
+            AlertDialog unsavedDialog = DialogUtil.showHorizontal(BaseDialog.builder(activity)
                     .setTitle(R.string.wp_lc_unsaved_dialog_title)
                     .setMessage(activity.getString(R.string.wp_lc_unsaved_dialog_msg, dirtyCount))
                     .setPositiveButton(R.string.wp_lc_save_all, (d, w) -> {
@@ -189,6 +192,7 @@ public final class LiveCodingWorkspace {
                     })
                     .setNegativeButton(R.string.wp_lc_discard, (d, w) -> activity.finish())
                     .setNeutralButton(android.R.string.cancel, null));
+            applyChrome(unsavedDialog);
             return true;
         }
         return false;
@@ -242,9 +246,7 @@ public final class LiveCodingWorkspace {
             boolean next = !stateManager.isLiveSyncEnabled();
             syncEngine.setLiveSyncEnabled(next);
             syncToggleVisuals();
-            Toast.makeText(activity,
-                    next ? R.string.wp_lc_live_sync_on : R.string.wp_lc_live_sync_off,
-                    Toast.LENGTH_SHORT).show();
+            feedback(next ? R.string.wp_lc_live_sync_on : R.string.wp_lc_live_sync_off);
         });
 
         trackCodeBtn.setOnClickListener(v -> {
@@ -257,9 +259,7 @@ public final class LiveCodingWorkspace {
                 webPreview.getHighlighter().clearHighlight();
                 webPreview.updateTrackingBadge("");
             }
-            Toast.makeText(activity,
-                    next ? R.string.wp_lc_track_code_on : R.string.wp_lc_track_code_off,
-                    Toast.LENGTH_SHORT).show();
+            feedback(next ? R.string.wp_lc_track_code_on : R.string.wp_lc_track_code_off);
         });
     }
 
@@ -294,7 +294,7 @@ public final class LiveCodingWorkspace {
             @Override
             public void onInspectTapToggled(boolean enabled) {
                 if (enabled) {
-                    Toast.makeText(activity, R.string.wp_lc_inspect_tap, Toast.LENGTH_SHORT).show();
+                    feedback(R.string.wp_lc_inspect_tap);
                 }
             }
 
@@ -350,7 +350,7 @@ public final class LiveCodingWorkspace {
             public void onTabCloseRequested(String relPath) {
                 WorkspaceStateManager.FileBufferState buf = stateManager.getBuffer(relPath);
                 if (buf != null && buf.dirty && !stateManager.isReadOnlyProject()) {
-                    DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(activity)
+                    AlertDialog tabDialog = DialogUtil.showHorizontal(BaseDialog.builder(activity)
                             .setTitle(R.string.wp_lc_unsaved_dialog_title)
                             .setMessage(activity.getString(R.string.wp_lc_close_tab_unsaved, buf.displayName))
                             .setPositiveButton(R.string.wp_lc_save_file, (d, w) -> {
@@ -362,6 +362,7 @@ public final class LiveCodingWorkspace {
                                 closeTabNow(relPath);
                             })
                             .setNeutralButton(android.R.string.cancel, null));
+                    applyChrome(tabDialog);
                 } else {
                     closeTabNow(relPath);
                 }
@@ -544,9 +545,7 @@ public final class LiveCodingWorkspace {
                 });
             } catch (Exception e) {
                 activity.runOnUiThread(() -> {
-                    if (!activity.isFinishing() && !activity.isDestroyed()) {
-                        Toast.makeText(activity, e.getMessage(), Toast.LENGTH_LONG).show();
-                    }
+                    feedback(e.getMessage());
                 });
             }
         }).start();
@@ -570,7 +569,7 @@ public final class LiveCodingWorkspace {
             activity.runOnUiThread(() -> {
                 if (activity.isFinishing() || activity.isDestroyed()) return;
                 if (text == null) {
-                    Toast.makeText(activity, R.string.shared_entry_web_preview_permission_error, Toast.LENGTH_SHORT).show();
+                    feedback(R.string.shared_entry_web_preview_permission_error);
                     return;
                 }
                 WorkspaceStateManager.FileBufferState opened = stateManager.openTab(relPath, text, true);
@@ -612,15 +611,14 @@ public final class LiveCodingWorkspace {
                     syncEngine.forceRefreshPreview();
                 });
             } catch (Exception e) {
-                activity.runOnUiThread(() -> Toast.makeText(
-                        activity, R.string.wp_lc_new_file_error, Toast.LENGTH_SHORT).show());
+                activity.runOnUiThread(() -> feedback(R.string.wp_lc_new_file_error));
             }
         }).start();
     }
 
     private void saveBuffer(String relPath) {
         if (stateManager.isReadOnlyProject()) {
-            Toast.makeText(activity, R.string.wp_lc_readonly_notice, Toast.LENGTH_SHORT).show();
+            feedback(R.string.wp_lc_readonly_notice);
             return;
         }
         try {
@@ -629,19 +627,16 @@ public final class LiveCodingWorkspace {
             codeEditor.refreshTabs();
             codeEditor.refreshSaveIconTint();
             fileExplorer.notifyBufferDirtyChanged();
-            Toast.makeText(activity,
-                    activity.getString(R.string.wp_lc_saved_toast, buf != null ? buf.displayName : relPath),
-                    Toast.LENGTH_SHORT).show();
+            feedback(activity.getString(R.string.wp_lc_saved_toast,
+                    buf != null ? buf.displayName : relPath));
         } catch (Exception e) {
-            Toast.makeText(activity,
-                    activity.getString(R.string.wp_lc_save_failed, relPath, e.getMessage()),
-                    Toast.LENGTH_LONG).show();
+            feedback(activity.getString(R.string.wp_lc_save_failed, relPath, e.getMessage()));
         }
     }
 
     private void saveAllBuffers() {
         if (stateManager.isReadOnlyProject()) {
-            Toast.makeText(activity, R.string.wp_lc_readonly_notice, Toast.LENGTH_SHORT).show();
+            feedback(R.string.wp_lc_readonly_notice);
             return;
         }
         try {
@@ -649,11 +644,9 @@ public final class LiveCodingWorkspace {
             codeEditor.refreshTabs();
             codeEditor.refreshSaveIconTint();
             fileExplorer.notifyBufferDirtyChanged();
-            Toast.makeText(activity,
-                    activity.getString(R.string.wp_lc_saved_all_toast, count),
-                    Toast.LENGTH_SHORT).show();
+            feedback(activity.getString(R.string.wp_lc_saved_all_toast, count));
         } catch (Exception e) {
-            Toast.makeText(activity, e.getMessage(), Toast.LENGTH_LONG).show();
+            feedback(e.getMessage());
         }
     }
 
@@ -731,9 +724,8 @@ public final class LiveCodingWorkspace {
                 codeEditor.jumpToLocation(loc.line1Based, loc.column0Based);
                 String pill = "<" + loc.tagName + ">";
                 webPreview.updateTrackingBadge(pill);
-                Toast.makeText(activity,
-                        activity.getString(R.string.wp_lc_tracking_source_jumped, buf.displayName, loc.line1Based),
-                        Toast.LENGTH_SHORT).show();
+                feedback(activity.getString(R.string.wp_lc_tracking_source_jumped,
+                        buf.displayName, loc.line1Based));
             }
         });
     }
@@ -755,7 +747,7 @@ public final class LiveCodingWorkspace {
 
     private void runWithUnsavedGuard(Runnable proceedAction) {
         if (stateManager.hasUnsavedChanges() && !stateManager.isReadOnlyProject()) {
-            DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(activity)
+            AlertDialog guardDialog = DialogUtil.showHorizontal(BaseDialog.builder(activity)
                     .setTitle(R.string.wp_lc_unsaved_dialog_title)
                     .setMessage(activity.getString(R.string.wp_lc_unsaved_dialog_msg, stateManager.getUnsavedCount()))
                     .setPositiveButton(R.string.wp_lc_save_all, (d, w) -> {
@@ -764,6 +756,7 @@ public final class LiveCodingWorkspace {
                     })
                     .setNegativeButton(R.string.wp_lc_discard, (d, w) -> proceedAction.run())
                     .setNeutralButton(android.R.string.cancel, null));
+            applyChrome(guardDialog);
         } else {
             proceedAction.run();
         }
@@ -772,7 +765,7 @@ public final class LiveCodingWorkspace {
     private void showActiveProjectInfo() {
         WebProject project = stateManager.getProject();
         if (project == null) {
-            Toast.makeText(activity, R.string.wp_no_project_selected, Toast.LENGTH_SHORT).show();
+            feedback(R.string.wp_no_project_selected);
             return;
         }
         File diskRoot = stateManager.getDiskRoot();
@@ -796,22 +789,45 @@ public final class LiveCodingWorkspace {
                 } else {
                     String info = project.displayName + "\n"
                             + (project.originalPath != null ? project.originalPath : project.safeEntryPath());
-                    new MaterialAlertDialogBuilder(activity)
+                    AlertDialog infoDialog = DialogUtil.showHorizontal(BaseDialog.builder(activity)
                             .setTitle(R.string.wp_lc_project_info)
                             .setMessage(info)
-                            .setPositiveButton(android.R.string.ok, null)
-                            .show();
+                            .setPositiveButton(android.R.string.ok, null));
+                    applyChrome(infoDialog);
                 }
             });
         }).start();
     }
 
     private void showWorkspaceHelp() {
-        new MaterialAlertDialogBuilder(activity)
+        AlertDialog helpDialog = DialogUtil.showHorizontal(BaseDialog.builder(activity)
                 .setTitle(R.string.wp_lc_workspace_help)
                 .setMessage(R.string.wp_lc_workspace_help_msg)
-                .setPositiveButton(android.R.string.ok, null)
-                .show();
+                .setPositiveButton(android.R.string.ok, null));
+        applyChrome(helpDialog);
+    }
+
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
+    // This layout has no bottom bar, so feedback is unanchored. A null
+    // message (exception without one) shows nothing, matching the former
+    // blank-Toast outcome without a null-text Snackbar.
+    private void feedback(@Nullable CharSequence message) {
+        if (message == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, null);
+    }
+
+    private void feedback(@StringRes int messageRes) {
+        feedback(activity.getString(messageRes));
     }
 
     private void syncToggleVisuals() {
@@ -844,7 +860,7 @@ public final class LiveCodingWorkspace {
 
     private void toggleEruda() {
         if (stateManager.getProject() == null) {
-            Toast.makeText(activity, R.string.wp_no_project_selected, Toast.LENGTH_SHORT).show();
+            feedback(R.string.wp_no_project_selected);
             return;
         }
         if (!erudaController.isOpen()) {

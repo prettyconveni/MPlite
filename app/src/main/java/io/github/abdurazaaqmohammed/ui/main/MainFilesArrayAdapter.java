@@ -1,17 +1,59 @@
 package io.github.abdurazaaqmohammed.ui.main;
 
+import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.data.prefs.FolderPins;
+import io.github.abdurazaaqmohammed.data.prefs.ListPrefs;
+import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
+import io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper;
+import io.github.abdurazaaqmohammed.feature.apk.InstallUtil;
+import io.github.abdurazaaqmohammed.feature.boot.BootInspectManager;
 import io.github.abdurazaaqmohammed.feature.database.DatabaseFormat;
 import io.github.abdurazaaqmohammed.feature.database.DatabaseOpen;
 import io.github.abdurazaaqmohammed.feature.files.BackupOpenPolicy;
+import io.github.abdurazaaqmohammed.feature.files.BatchPermissionsDialog;
+import io.github.abdurazaaqmohammed.feature.files.EntryDialogs;
+import io.github.abdurazaaqmohammed.feature.files.FileOpener;
+import io.github.abdurazaaqmohammed.feature.files.SplitDialog;
+import io.github.abdurazaaqmohammed.feature.media.BatchImageTools;
 import io.github.abdurazaaqmohammed.feature.system.SystemImageMountManager;
-
-
-import io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper;
+import io.github.abdurazaaqmohammed.feature.webpreview.WebPreviewManager;
+import io.github.abdurazaaqmohammed.feature.webpreview.detector.WebProjectDetector;
+import io.github.abdurazaaqmohammed.feature.webpreview.integration.WebPreviewActionHandler;
+import io.github.abdurazaaqmohammed.feature.webpreview.model.ProjectStructureReport;
+import io.github.abdurazaaqmohammed.plugins.ext.ExtensionRegistry;
+import io.github.abdurazaaqmohammed.plugins.ext.FileMenuAction;
+import io.github.abdurazaaqmohammed.plugins.ipc.ExternalActions;
+import io.github.abdurazaaqmohammed.plugins.ipc.PluginContracts;
+import io.github.abdurazaaqmohammed.plugins.ipc.PluginThemeRequests;
+import io.github.abdurazaaqmohammed.plugins.ipc.PluginTrust;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.privilege.internal.RootFile;
+import io.github.abdurazaaqmohammed.privilege.internal.ShizukuFile;
+import io.github.abdurazaaqmohammed.re.compare.CompareArscDialog;
+import io.github.abdurazaaqmohammed.re.compare.CompareAxmlActivity;
+import io.github.abdurazaaqmohammed.re.compare.CompareDexOptionsDialog;
+import io.github.abdurazaaqmohammed.re.compare.CompareHexActivity;
+import io.github.abdurazaaqmohammed.re.compare.CompareTextActivity;
+import io.github.abdurazaaqmohammed.re.compare.CompareZipDialog;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
-import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
-import io.github.abdurazaaqmohammed.data.prefs.FolderPins;
 import io.github.abdurazaaqmohammed.ui.common.util.Haptics;
-import io.github.abdurazaaqmohammed.feature.apk.InstallUtil;
+import io.github.abdurazaaqmohammed.ui.editor.ChecksumDialogs;
+import io.github.abdurazaaqmohammed.ui.main.MainActivity;
+import io.github.abdurazaaqmohammed.ui.main.SwipeTouchListener;
+import io.github.abdurazaaqmohammed.ui.main.UIHelper;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveBrowseUtil;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveUtil;
+import io.github.abdurazaaqmohammed.util.archive.SplitArchiveUtil;
+import io.github.abdurazaaqmohammed.util.io.FileUtils;
+import io.github.abdurazaaqmohammed.util.io.PathGuards;
+import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.io.SafFile;
+import io.github.abdurazaaqmohammed.util.io.SafFs;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
+import io.github.abdurazaaqmohammed.util.text.MimeUtil;
+
+
 
 import android.app.Activity;
 import android.content.ClipData;
@@ -49,47 +91,16 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
-import io.github.abdurazaaqmohammed.ui.main.MainActivity;
-import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.privilege.internal.ShizukuFile;
-import io.github.abdurazaaqmohammed.feature.boot.BootInspectManager;
-import io.github.abdurazaaqmohammed.data.prefs.ListPrefs;
-import io.github.abdurazaaqmohammed.plugins.ext.ExtensionRegistry;
-import io.github.abdurazaaqmohammed.plugins.ext.FileMenuAction;
-import io.github.abdurazaaqmohammed.plugins.ipc.ExternalActions;
-import io.github.abdurazaaqmohammed.plugins.ipc.PluginContracts;
-import io.github.abdurazaaqmohammed.plugins.ipc.PluginThemeRequests;
-import io.github.abdurazaaqmohammed.plugins.ipc.PluginTrust;
-import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
-import io.github.abdurazaaqmohammed.ui.main.SwipeTouchListener;
-import io.github.abdurazaaqmohammed.ui.main.UIHelper;
-import io.github.abdurazaaqmohammed.ui.editor.CompareTextActivity;
-import io.github.abdurazaaqmohammed.ui.editor.CompareArscDialog;
-import io.github.abdurazaaqmohammed.ui.editor.CompareAxmlActivity;
-import io.github.abdurazaaqmohammed.ui.editor.CompareHexActivity;
-import io.github.abdurazaaqmohammed.ui.editor.CompareDexOptionsDialog;
-import io.github.abdurazaaqmohammed.ui.editor.CompareZipDialog;
-import io.github.abdurazaaqmohammed.util.archive.ArchiveBrowseUtil;
-import io.github.abdurazaaqmohammed.util.archive.ArchiveUtil;
-import io.github.abdurazaaqmohammed.util.io.SafFile;
-import io.github.abdurazaaqmohammed.util.io.SafFs;
-import io.github.abdurazaaqmohammed.privilege.internal.RootFile;
-import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
-import io.github.abdurazaaqmohammed.feature.files.BatchPermissionsDialog;
-import io.github.abdurazaaqmohammed.feature.files.EntryDialogs;
-import io.github.abdurazaaqmohammed.feature.files.FileOpener;
-import io.github.abdurazaaqmohammed.feature.files.SplitDialog;
-import io.github.abdurazaaqmohammed.util.archive.SplitArchiveUtil;
-import io.github.abdurazaaqmohammed.feature.media.BatchImageTools;
-import io.github.abdurazaaqmohammed.util.io.FileUtils;
-import io.github.abdurazaaqmohammed.util.text.MimeUtil;
-import io.github.abdurazaaqmohammed.util.io.PathGuards;
-import io.github.abdurazaaqmohammed.feature.webpreview.WebPreviewManager;
-import io.github.abdurazaaqmohammed.feature.webpreview.integration.WebPreviewActionHandler;
-import io.github.abdurazaaqmohammed.feature.webpreview.model.ProjectStructureReport;
-import io.github.abdurazaaqmohammed.feature.webpreview.detector.WebProjectDetector;
+import io.github.abdurazaaqmohammed.feature.files.BookmarkShortcutDialog;
+import io.github.abdurazaaqmohammed.feature.files.FileEncryptionDialog;
+import io.github.abdurazaaqmohammed.feature.files.FileEncryptionTool;
+import io.github.abdurazaaqmohammed.feature.files.FileToolsActions;
+import io.github.abdurazaaqmohammed.feature.files.FileToolsDialog;
+import io.github.abdurazaaqmohammed.feature.files.network.RemoteFile;
+import io.github.abdurazaaqmohammed.feature.ftp.FTPFileWrapper;
+import io.github.abdurazaaqmohammed.feature.lan.QuickTransferDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.codehasan.colorpicker.extensions.Extensions;
-import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAdapter.ViewHolder> {
 
@@ -234,8 +245,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
             Haptics.perform(context.getWindow().getDecorView(), Haptics.Event.NAVIGATION);
             if (upZipPath == null) {
                 final String exitedName = upZipFile.getName();
-                context.leaveArchive(upZipFile, pane1);
-                if (blink) context.focusAndBlinkItem(pane1, exitedName);
+                context.leaveArchive(upZipFile, pane1, blink ? exitedName : null);
             } else {
                 String currentPath = currentZipPath != null ? currentZipPath : "";
                 String clean = currentPath.endsWith("/") ? currentPath.substring(0, currentPath.length() - 1) : currentPath;
@@ -560,7 +570,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
                 doneText -> {
                     clearSelection();
                     context.loadFolderInPane(pane1 ? context.pane1Folder : context.pane2Folder, pane1);
-                    Extensions.showMessage(context, doneText);
+                    feedback( doneText);
                 });
         fileOpener = new FileOpener(context, dialogUtil, pane1, apkTools, checksumDialogs, fileOps);
         entryDialogs = new EntryDialogs(context, dialogUtil, pane1, fileOps,
@@ -591,6 +601,15 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
                         MainFilesArrayAdapter.this.clearSelection();
                     }
                 });
+    }
+
+    private void feedback(CharSequence message) {
+        if (context == null || context.isFinishing() || context.isDestroyed()) return;
+        MpFeedback.show(context, message, context.findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(context.getString(resId));
     }
 
     /** Reloads cached row metrics, date format, and permission display after Settings changes. */
@@ -755,7 +774,10 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
                                         && result.getResultCode() == Activity.RESULT_OK
                                         ? "Done" : "Cancelled";
                             }
-                            Extensions.showMessage(context, boundedPluginMessage(msg));
+                            if (!context.isFinishing() && !context.isDestroyed()) {
+                                MpFeedback.show(context, boundedPluginMessage(msg),
+                                        context.findViewById(R.id.bottomBar));
+                            }
                         } catch (Exception ignored) {
                         } finally {
                             cleanup.run();
@@ -983,6 +1005,7 @@ final View.OnClickListener originalClickListener;
         final boolean multi;
         final List<FileMenuOrder.MenuItem> visibleMenu;
         final Set<String> disabledIds;
+        final Set<String> longPressIds;
         final List<String> targetPaths;
         final boolean finalAllAlreadyHidden;
         final List<File> foldersToPin;
@@ -999,6 +1022,7 @@ final View.OnClickListener originalClickListener;
 
         RowMenuState(int finalPosition, File file, ZipEntryInfo entry, String fileName, Object item,
                      boolean multi, List<FileMenuOrder.MenuItem> visibleMenu, Set<String> disabledIds,
+                     Set<String> longPressIds,
                      List<String> targetPaths, boolean finalAllAlreadyHidden,
                      List<File> foldersToPin, boolean removePin,
                      List<File> pluginFiles, List<ExternalActions.Entry> externalFileEntries,
@@ -1014,6 +1038,7 @@ final View.OnClickListener originalClickListener;
             this.multi = multi;
             this.visibleMenu = visibleMenu;
             this.disabledIds = disabledIds;
+            this.longPressIds = longPressIds;
             this.targetPaths = targetPaths;
             this.finalAllAlreadyHidden = finalAllAlreadyHidden;
             this.foldersToPin = foldersToPin;
@@ -1048,6 +1073,11 @@ final View.OnClickListener originalClickListener;
             }
             visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.RENAME, FileMenuOrder.labelFor(context, FileMenuOrder.RENAME, direction)));
             visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.DELETE, FileMenuOrder.labelFor(context, FileMenuOrder.DELETE, direction)));
+            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.RENAME, FileMenuOrder.labelFor(context, FileMenuOrder.RENAME, direction)));
+            if (!isInZip) {
+                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.TOOLS,
+                        FileMenuOrder.labelFor(context, FileMenuOrder.TOOLS, direction)));
+            }
         }
         if (isInZip && entry != null) {
             // Already shown here rather than at the archive-only block below,
@@ -1085,19 +1115,12 @@ final View.OnClickListener originalClickListener;
         final boolean removePin = unpin;
         if (!foldersToPin.isEmpty()) visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.PIN_FOLDER,
                 context.getString(removePin ? R.string.unpin_folder : R.string.pin_folder)));
-        if (FilePropertiesDialog.canCreateSymlinkForTarget(context, file, pane1, multi, isInZip)) {
-            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.SYMLINK,
-                    FileMenuOrder.labelFor(context, FileMenuOrder.SYMLINK, direction)));
-        }
         if (!isInZip && ((multi && !selectedPositions.isEmpty()) || file != null)) {
             visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.BATCH_CHMOD,
                     FileMenuOrder.labelFor(context, FileMenuOrder.BATCH_CHMOD, direction)));
         }
-        if (isTargetFolder) {
+        if (isTargetFolder || (multi && selectedTextFiles().size() < 2)) {
             disabledIds.add(FileMenuOrder.OPEN_WITH);
-        }
-        if (context.arePanesInSameFolder()) {
-            disabledIds.add(FileMenuOrder.MOVE);
         }
         if (!isInZip && isSafTarget(multi, file)) {
             disabledIds.add(FileMenuOrder.BATCH_SIGN);
@@ -1161,6 +1184,32 @@ final View.OnClickListener originalClickListener;
             if (canRestore) {
                 visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.RESTORE, FileMenuOrder.labelFor(context, FileMenuOrder.RESTORE, direction)));
             }
+            if (!multi && file != null
+                    && FilePropertiesDialog.canCreateSymlinkForTarget(context, file, pane1, false, false)) {
+                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.SYMLINK,
+                        FileMenuOrder.labelFor(context, FileMenuOrder.SYMLINK, direction)));
+            }
+            if (!multi && file != null && isPlainLocal(file)
+                    && ((file.isFile() && file.length() > 0) || file.isDirectory())) {
+                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.SPLIT,
+                        FileMenuOrder.labelFor(context, FileMenuOrder.SPLIT, direction)));
+            }
+            if (multi && selectedPositions.size() >= 2) {
+                List<File> mergeCandidates = new ArrayList<>(selectedPositions.size());
+                boolean allLocalRegular = true;
+                for (int bp : selectedPositions) {
+                    if (bp < 0 || bp >= values.length || !(values[bp] instanceof File candidate)
+                            || !candidate.isFile() || !isPlainLocal(candidate)) {
+                        allLocalRegular = false;
+                        break;
+                    }
+                    mergeCandidates.add(candidate);
+                }
+                if (allLocalRegular && SplitArchiveUtil.areMergeableParts(mergeCandidates)) {
+                    visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.MERGE_SPLIT,
+                            FileMenuOrder.labelFor(context, FileMenuOrder.MERGE_SPLIT, direction)));
+                }
+            }
         }
 
         if (multi && !isInZip) {
@@ -1201,36 +1250,6 @@ final View.OnClickListener originalClickListener;
 
         if (!multi && !isInZip && file != null && !file.isDirectory() && (ArchiveUtil.isSupportedArchive(fileName) || ArchiveBrowseUtil.isBrowsable(file) || ArchiveUtil.isMiuiOrAndroidBackup(file))) {
             visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.EXTRACT, FileMenuOrder.labelFor(context, FileMenuOrder.EXTRACT, direction)));
-        }
-
-        if (!multi && !isInZip && file != null && !file.isDirectory() && !ApkIconHelper.isApkLikeFile(fileName)
-                && (ArchiveUtil.isSupportedArchive(fileName)
-                    || ArchiveBrowseUtil.isBrowsable(file)
-                    || ArchiveUtil.isMiuiOrAndroidBackup(file)
-                    || SplitArchiveUtil.isSplitArchive(file)
-                    || SplitArchiveUtil.detectMergedExtension(file) != null)) {
-            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.SPLIT, FileMenuOrder.labelFor(context, FileMenuOrder.SPLIT, direction)));
-        }
-
-        if (multi && !isInZip && selectedPositions.size() >= 2) {
-            List<File> selectedFiles = new ArrayList<>();
-            boolean allValidFiles = true;
-            for (int pos : selectedPositions) {
-                if (pos >= 0 && pos < values.length && values[pos] instanceof File f) {
-                    if (f.isFile() && !ApkIconHelper.isApkLikeFile(f.getName())) {
-                        selectedFiles.add(f);
-                    } else {
-                        allValidFiles = false;
-                        break;
-                    }
-                } else {
-                    allValidFiles = false;
-                    break;
-                }
-            }
-            if (allValidFiles && selectedFiles.size() >= 2 && SplitArchiveUtil.areMergeableParts(selectedFiles)) {
-                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.MERGE_SPLIT, FileMenuOrder.labelFor(context, FileMenuOrder.MERGE_SPLIT, direction)));
-            }
         }
 
         RecyclerView.Adapter a = ((RecyclerView) context.findViewById(pane1 ? R.id.listViewPane2 : R.id.listViewPane1)).getAdapter();
@@ -1385,8 +1404,26 @@ final View.OnClickListener originalClickListener;
             }
         }
 
+        Set<String> longPressIds = new HashSet<>();
+        if (!isInZip && !pluginFiles.isEmpty()) {
+            longPressIds.add(FileMenuOrder.COPY);
+            longPressIds.add(FileMenuOrder.MOVE);
+            boolean allPlainFiles = true;
+            for (File selectedFile : pluginFiles) {
+                // SAF, Shizuku, root and remote rows cannot be streamed by the
+                // LAN sender directly, so they must not advertise quick transfer.
+                if (!selectedFile.isFile() || !isPlainLocal(selectedFile)) {
+                    allPlainFiles = false;
+                    break;
+                }
+            }
+            // Share long-press is the MT Quick transfer shortcut; folders have
+            // to go through Compress/Share instead.
+            if (allPlainFiles) longPressIds.add(FileMenuOrder.SHARE);
+        }
+
         return new RowMenuState(finalPosition, file, entry, fileName, item, multi, visibleMenu, disabledIds,
-                targetPaths, allAlreadyHidden, foldersToPin, removePin, pluginFiles,
+                longPressIds, targetPaths, allAlreadyHidden, foldersToPin, removePin, pluginFiles,
                 externalFileEntries, externalFileUris, compareFile1, compareFile2,
                 dexCompareItems1, dexCompareItems2, webPreviewReport, decompiledApkBuildType);
     }
@@ -1472,19 +1509,58 @@ final View.OnClickListener originalClickListener;
                     });
                     return;
                 }
-                case FileMenuOrder.CMP_ZIP:
-                    new CompareZipDialog(context,
-                            s.finalCompareFile1 instanceof File ? (File) s.finalCompareFile1 : ((ZipEntryInfo) s.finalCompareFile1).getZipFile(),
-                            s.finalCompareFile2 instanceof File ? (File) s.finalCompareFile2 : ((ZipEntryInfo) s.finalCompareFile2).getZipFile()
-                    ).show();
-                    return;
-                case FileMenuOrder.CMP_ARSC:
+                case FileMenuOrder.CMP_ZIP: {
+                    Object zipObj1 = s.finalCompareFile1;
+                    Object zipObj2 = s.finalCompareFile2;
+                    String label1 = zipObj1 instanceof File f1
+                            ? f1.getName()
+                            : ((ZipEntryInfo) zipObj1).getZipFile().getName() + "/" + ((ZipEntryInfo) zipObj1).getName();
+                    String label2 = zipObj2 instanceof File f2
+                            ? f2.getName()
+                            : ((ZipEntryInfo) zipObj2).getZipFile().getName() + "/" + ((ZipEntryInfo) zipObj2).getName();
+                    if (zipObj1 instanceof File f1 && zipObj2 instanceof File f2) {
+                        new CompareZipDialog(context, f1, f2, label1, label2).show();
+                        return;
+                    }
+                    ProgressManager zipStageProgress = new ProgressManager(context, true).show();
+                    zipStageProgress.setText(context.getString(R.string.loading));
                     AppExecutors.io().execute(() -> {
                         try {
-                            File f1 = resolveCompareFile(s.finalCompareFile1);
-                            File f2 = resolveCompareFile(s.finalCompareFile2);
+                            File f1 = resolveCompareFile(zipObj1);
+                            File f2 = resolveCompareFile(zipObj2);
+                            AppExecutors.runOnUiIfAlive(context, () -> {
+                                zipStageProgress.dismiss();
+                                if (f1 != null && f2 != null) {
+                                    new CompareZipDialog(context, f1, f2, label1, label2).show();
+                                }
+                            });
+                        } catch (Exception e) {
+                            AppExecutors.runOnUiIfAlive(context, () -> {
+                                zipStageProgress.dismiss();
+                                if (!io.github.abdurazaaqmohammed.util.io.TransferCancelledException.isCancellation(e)) {
+                                    new ErrorUtil(context).showError(e);
+                                }
+                            });
+                        }
+                    });
+                    return;
+                }
+                case FileMenuOrder.CMP_ARSC: {
+                    Object arscObj1 = s.finalCompareFile1;
+                    Object arscObj2 = s.finalCompareFile2;
+                    String label1 = arscObj1 instanceof File
+                            ? ((File) arscObj1).getName()
+                            : ((ZipEntryInfo) arscObj1).getZipFile().getName() + "/" + ((ZipEntryInfo) arscObj1).getName();
+                    String label2 = arscObj2 instanceof File
+                            ? ((File) arscObj2).getName()
+                            : ((ZipEntryInfo) arscObj2).getZipFile().getName() + "/" + ((ZipEntryInfo) arscObj2).getName();
+                    AppExecutors.io().execute(() -> {
+                        try {
+                            File f1 = resolveCompareFile(arscObj1);
+                            File f2 = resolveCompareFile(arscObj2);
                             if (f1 != null && f2 != null) {
-                                AppExecutors.runOnUiIfAlive(context, () -> new CompareArscDialog(context, f1.getAbsolutePath(), f2.getAbsolutePath()).show());
+                                AppExecutors.runOnUiIfAlive(context, () ->
+                                        new CompareArscDialog(context, f1.getAbsolutePath(), f2.getAbsolutePath(), label1, label2).show());
                             }
                         } catch (Exception e) {
                             if (!io.github.abdurazaaqmohammed.util.io.TransferCancelledException.isCancellation(e)) {
@@ -1493,6 +1569,7 @@ final View.OnClickListener originalClickListener;
                         }
                     });
                     return;
+                }
                 case FileMenuOrder.CMP_HASH:
                     checksumDialogs.showCompareHashesDialog((File) s.finalCompareFile1, (File) s.finalCompareFile2);
                     return;
@@ -1552,7 +1629,7 @@ final View.OnClickListener originalClickListener;
                 case FileMenuOrder.CHECK:
                     if (isInZip) {
                         if (multi) {
-                            Extensions.showMessage(context, R.string.checksums_for_multiple_zip_entries_not_supported);
+                            feedback( R.string.checksums_for_multiple_zip_entries_not_supported);
                         } else {
                             ZipEntryInfo zipEntry = (ZipEntryInfo) item;
                             if (!zipEntry.isDirectory()) {
@@ -1574,7 +1651,7 @@ final View.OnClickListener originalClickListener;
                         checksumFiles.add(file);
                     }
                     if (checksumFiles.isEmpty()) {
-                        Extensions.showMessage(context, R.string.no_files_found);
+                        feedback( R.string.no_files_found);
                         return;
                     }
                     checksumDialogs.showChecksumsDialog(checksumFiles);
@@ -1603,11 +1680,17 @@ final View.OnClickListener originalClickListener;
                     return;
                 }
                 case FileMenuOrder.BATCH_INSTALL: {
+                    List<File> apksToInstall = new ArrayList<>();
                     if (multi) {
-                        for (int bp : selectedPositions) InstallUtil.installApkWithDialog(context, (File) values[bp]);
+                        for (int bp : selectedPositions) {
+                            if (bp >= 0 && bp < values.length && values[bp] instanceof File apkFile) {
+                                apksToInstall.add(apkFile);
+                            }
+                        }
                     } else if (file != null) {
-                        InstallUtil.installApkWithDialog(context, file);
+                        apksToInstall.add(file);
                     }
+                    InstallUtil.installBatchApksWithDialog(context, apksToInstall);
                     return;
                 }
                 case FileMenuOrder.BATCH_CROP: {
@@ -1624,7 +1707,7 @@ final View.OnClickListener originalClickListener;
                 }
                 case FileMenuOrder.CMD:
                     if (isInZip) {
-                        Extensions.showMessage(context, R.string.command_helper_not_supported_for_zip_entries);
+                        feedback( R.string.command_helper_not_supported_for_zip_entries);
                         return;
                     }
                     ArrayList<String> cmdFilePaths = new ArrayList<>();
@@ -1662,21 +1745,21 @@ final View.OnClickListener originalClickListener;
                     fileOps.extractArchive(file);
                     return;
                 case FileMenuOrder.SPLIT:
-                    if (isInZip || multi) return;
+                    if (isInZip || multi || file == null || !isPlainLocal(file)) return;
                     SplitDialog.showSplit(context, file);
                     return;
                 case FileMenuOrder.MERGE_SPLIT:
-                    if (isInZip) return;
-                    if (multi) {
-                        List<File> partsToMerge = new ArrayList<>();
+                    if (isInZip || !multi || selectedPositions.size() < 2) return;
+                    {
+                        List<File> partsToMerge = new ArrayList<>(selectedPositions.size());
                         for (int pos : selectedPositions) {
-                            if (pos >= 0 && pos < values.length && values[pos] instanceof File f) {
-                                if (f.isFile()) partsToMerge.add(f);
+                            if (pos >= 0 && pos < values.length && values[pos] instanceof File f && f.isFile()) {
+                                partsToMerge.add(f);
                             }
                         }
-                        SplitDialog.showMerge(context, partsToMerge);
-                    } else {
-                        SplitDialog.showMerge(context, file);
+                        if (partsToMerge.size() >= 2) {
+                            SplitDialog.showMerge(context, partsToMerge);
+                        }
                     }
                     return;
                 case FileMenuOrder.WEB_PREVIEW_OPEN:
@@ -1725,7 +1808,7 @@ final View.OnClickListener originalClickListener;
                             break;
                         case FileMenuOrder.MOVE:
                             if (context.arePanesInSameFolder()) {
-                                Extensions.showMessage(context,
+                                feedback(
                                         context.getString(R.string.move) + ": "
                                                 + context.getString(R.string.same_pane_move_hint));
                                 break;
@@ -1734,6 +1817,9 @@ final View.OnClickListener originalClickListener;
                             break;
                         case FileMenuOrder.RENAME:
                             entryDialogs.showRenameDialog(finalPosition, file, entry, fileName, multi);
+                            break;
+                        case FileMenuOrder.TOOLS:
+                            showFileTools(s);
                             break;
                         case FileMenuOrder.DELETE:
                             entryDialogs.showDeleteDialog(finalPosition, file, entry, multi);
@@ -1905,6 +1991,192 @@ final View.OnClickListener originalClickListener;
         }
     }
 
+    /** MT Tools sheet for the current row/multi-selection. */
+    private void showFileTools(RowMenuState s) {
+        if (isInZip) return;
+        List<File> files = s.pluginFiles;
+        File one = files.size() == 1 ? files.get(0) : null;
+        boolean allRegular = !files.isEmpty();
+        for (File candidate : files) {
+            if (!candidate.isFile() || !isPlainLocal(candidate)) {
+                allRegular = false;
+                break;
+            }
+        }
+        boolean splittable = one != null && isPlainLocal(one)
+                && ((one.isFile() && one.length() > 0) || one.isDirectory());
+        // Merge streams two or more same-type split archive parts from the same series.
+        boolean mergeable = allRegular && files.size() >= 2 && SplitArchiveUtil.areMergeableParts(files);
+        boolean allEncrypted = allRegular;
+        if (allEncrypted) {
+            for (File candidate : files) {
+                if (!FileEncryptionTool.looksEncrypted(candidate)) {
+                    allEncrypted = false;
+                    break;
+                }
+            }
+        }
+        boolean twoSiblings = files.size() == 2 && allRegular && sameParent(files.get(0), files.get(1));
+        File folder = pane1 ? context.pane1Folder : context.pane2Folder;
+        boolean exportable = folder != null && folder.isDirectory()
+                && isPlainLocal(folder) && values.length > 1;
+        boolean extractable = one != null && !one.isDirectory()
+                && (ArchiveUtil.isSupportedArchive(one.getName())
+                    || ArchiveBrowseUtil.isBrowsable(one)
+                    || ArchiveUtil.isMiuiOrAndroidBackup(one));
+        boolean symlinkable = one != null
+                && FilePropertiesDialog.canCreateSymlinkForTarget(context, one, pane1, s.multi, false);
+
+        List<FileToolsDialog.Tool> tools = new ArrayList<>();
+        tools.add(FileToolsDialog.Tool.item(FileToolsDialog.SPLIT,
+                context.getString(R.string.split_file), R.drawable.call_split_24px, splittable));
+        tools.add(FileToolsDialog.Tool.item(FileToolsDialog.MERGE,
+                context.getString(R.string.merge_split_files), R.drawable.baseline_compress_24, mergeable));
+        tools.add(FileToolsDialog.Tool.item(FileToolsDialog.ENCRYPT,
+                context.getString(R.string.encrypt_file), R.drawable.lock_24px, allRegular));
+        tools.add(FileToolsDialog.Tool.item(FileToolsDialog.DECRYPT,
+                context.getString(R.string.decrypt_file), R.drawable.lock_open_24px, allEncrypted));
+        tools.add(FileToolsDialog.Tool.item(FileToolsDialog.SWAP_NAMES,
+                context.getString(R.string.swap_file_names), R.drawable.baseline_swap_horiz_24, twoSiblings));
+        tools.add(FileToolsDialog.Tool.item(FileToolsDialog.SYMLINK,
+                context.getString(R.string.symlink), R.drawable.ic_link_24, symlinkable));
+        tools.add(FileToolsDialog.Tool.item(FileToolsDialog.SHORTCUT,
+                context.getString(R.string.create_file_shortcut), R.drawable.add_24px, one != null));
+        tools.add(FileToolsDialog.Tool.item(FileToolsDialog.EXPORT_LIST,
+                context.getString(R.string.export_file_list), R.drawable.baseline_insert_drive_file_24, exportable));
+
+        tools.add(FileToolsDialog.Tool.section(context.getString(R.string.file_tools_more)));
+        tools.add(FileToolsDialog.Tool.item(FileToolsDialog.CHECKSUMS,
+                context.getString(R.string.file_tools_checksums), R.drawable.tag_24px, allRegular));
+        tools.add(FileToolsDialog.Tool.item(FileToolsDialog.COMPARE_TEXT,
+                context.getString(R.string.file_tools_compare), R.drawable.baseline_swap_horiz_24, twoSiblings));
+        tools.add(FileToolsDialog.Tool.item(FileToolsDialog.EXTRACT,
+                context.getString(R.string.file_tools_extract), R.drawable.baseline_compress_24, extractable));
+        tools.add(FileToolsDialog.Tool.item(FileToolsDialog.PROPERTIES,
+                context.getString(R.string.properties), R.drawable.baseline_info_24, true));
+        tools.add(FileToolsDialog.Tool.item(FileToolsDialog.BOOKMARK,
+                context.getString(R.string.bookmark), R.drawable.baseline_bookmark_24, one != null));
+
+        FileToolsDialog.show(context, tools, toolId -> dispatchToolAction(s, toolId));
+    }
+
+    private void dispatchToolAction(RowMenuState s, String toolId) {
+        List<File> files = s.pluginFiles;
+        if (toolId == null || files.isEmpty()) return;
+        switch (toolId) {
+            case FileToolsDialog.SPLIT:
+                if (files.size() == 1) SplitDialog.showSplit(context, files.get(0));
+                break;
+            case FileToolsDialog.MERGE:
+                if (files.size() >= 2) SplitDialog.showMerge(context, files);
+                break;
+            case FileToolsDialog.ENCRYPT:
+                FileEncryptionDialog.showEncrypt(context, files, this::reloadAfterToolChange);
+                break;
+            case FileToolsDialog.DECRYPT:
+                FileEncryptionDialog.showDecrypt(context, files, this::reloadAfterToolChange);
+                break;
+            case FileToolsDialog.SWAP_NAMES: {
+                if (files.size() != 2) return;
+                File first = files.get(0);
+                File second = files.get(1);
+                AppExecutors.io().execute(() -> {
+                    try {
+                        FileToolsActions.swapFileNames(first, second);
+                        AppExecutors.runOnUiIfAlive(context, () -> {
+                            clearSelection();
+                            reloadAfterToolChange();
+                            feedback( R.string.swap_names_done);
+                        });
+                    } catch (Exception e) {
+                        AppExecutors.runOnUiIfAlive(context, () -> feedback(
+                                context.getString(R.string.swap_names_failed,
+                                        e.getMessage() == null ? e.toString() : e.getMessage())));
+                    }
+                });
+                break;
+            }
+            case FileToolsDialog.SYMLINK:
+                if (files.size() == 1) propertiesDialog.showCreateSymlinkDialog(files.get(0), pane1);
+                break;
+            case FileToolsDialog.SHORTCUT:
+                if (files.size() == 1) {
+                    new BookmarkShortcutDialog(context, files.get(0), files.get(0).getName()).show();
+                }
+                break;
+            case FileToolsDialog.EXPORT_LIST: {
+                File folder = pane1 ? context.pane1Folder : context.pane2Folder;
+                List<File> entries = new ArrayList<>();
+                for (int i = 1; i < values.length; i++) {
+                    if (values[i] instanceof File entry) entries.add(entry);
+                }
+                AppExecutors.io().execute(() -> {
+                    try {
+                        File written = FileToolsActions.exportFileList(folder, entries);
+                        AppExecutors.runOnUiIfAlive(context, () -> {
+                            reloadAfterToolChange();
+                            feedback(
+                                    context.getString(R.string.export_list_done, written.getName()));
+                        });
+                    } catch (Exception e) {
+                        AppExecutors.runOnUiIfAlive(context, () -> feedback(
+                                context.getString(R.string.export_list_failed,
+                                        e.getMessage() == null ? e.toString() : e.getMessage())));
+                    }
+                });
+                break;
+            }
+            case FileToolsDialog.CHECKSUMS:
+                dispatchRowMenuAction(s, FileMenuOrder.CHECK);
+                break;
+            case FileToolsDialog.COMPARE_TEXT:
+                dispatchRowMenuAction(s, FileMenuOrder.CMP_TEXT);
+                break;
+            case FileToolsDialog.EXTRACT:
+                // The Tools sheet can open with one archive selected while the
+                // adapter is still in multi-select mode; the generic row
+                // dispatcher returns early on multi, so call the operation
+                // directly instead of losing the tap.
+                if (files.size() == 1) fileOps.extractArchive(files.get(0));
+                break;
+            case FileToolsDialog.PROPERTIES:
+                dispatchRowMenuAction(s, FileMenuOrder.PROPERTIES);
+                break;
+            case FileToolsDialog.BOOKMARK:
+                // s.file is the row the menu was opened on, which is not
+                // necessarily the only selected row in multi-select mode.
+                if (files.size() == 1) context.addBookmark(files.get(0));
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void reloadAfterToolChange() {
+        AppExecutors.runOnUiIfAlive(context, () -> {
+            context.reloadCurrentFolder();
+            if (context.isSameLocationInPanes()) context.reloadPane(!pane1, false);
+        });
+    }
+
+    private static boolean isPlainLocal(File file) {
+        return file != null && !SafFs.isSaf(file)
+                && !(file instanceof ShizukuFile)
+                && !(file instanceof RootFile)
+                && !(file instanceof RemoteFile)
+                && !(file instanceof FTPFileWrapper);
+    }
+
+    private static boolean sameParent(File first, File second) {
+        try {
+            File a = first.getAbsoluteFile().getParentFile();
+            File b = second.getAbsoluteFile().getParentFile();
+            return a != null && b != null && a.getCanonicalFile().equals(b.getCanonicalFile());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /**
      * Runs a file long-press menu action against the current selection. Used by
      * configurable bottom-bar buttons so they share the exact same dispatcher,
@@ -1923,7 +2195,7 @@ final View.OnClickListener originalClickListener;
         if (isInZip && (FileMenuOrder.COMPRESS.equals(actionId)
                 || FileMenuOrder.BOOKMARK.equals(actionId))) {
             AppExecutors.runOnUiIfAlive(context,
-                    () -> Extensions.showMessage(context, R.string.shortcut_action_unavailable));
+                    () -> feedback( R.string.shortcut_action_unavailable));
             return true;
         }
         int menuPosition = -1;
@@ -1967,7 +2239,7 @@ final View.OnClickListener originalClickListener;
                         return;
                     }
                     if (!isVisibleFileMenuAction(state, actionId)) {
-                        Extensions.showMessage(context, R.string.shortcut_action_unavailable);
+                        feedback( R.string.shortcut_action_unavailable);
                         return;
                     }
                     dispatchRowMenuAction(state, actionId);
@@ -2034,25 +2306,29 @@ final View.OnClickListener originalClickListener;
                 // Long-press Copy/Move: copy or move the selection into the
                 // SAME pane — the user navigates folders there and pastes via
                 // the floating buttons. Tap keeps the classic opposite-pane flow.
+                // Long-press Share opens MT's Quick transfer sheet.
                 Consumer<String> longPressAction = longPressId -> {
-                    if (isInZip || !(FileMenuOrder.COPY.equals(longPressId)
-                            || FileMenuOrder.MOVE.equals(longPressId))) return;
-                    List<Object> selection = new ArrayList<>();
-                    if (s.multi) {
-                        for (int sp : selectedPositions) {
-                            if (sp >= 0 && sp < values.length && values[sp] instanceof File) {
-                                selection.add(values[sp]);
+                    if (isInZip) return;
+                    if (FileMenuOrder.COPY.equals(longPressId) || FileMenuOrder.MOVE.equals(longPressId)) {
+                        List<Object> selection = new ArrayList<>();
+                        if (s.multi) {
+                            for (int sp : selectedPositions) {
+                                if (sp >= 0 && sp < values.length && values[sp] instanceof File) {
+                                    selection.add(values[sp]);
+                                }
                             }
+                        } else if (file != null) {
+                            selection.add(file);
                         }
-                    } else if (file != null) {
-                        selection.add(file);
-                    }
-                    if (!selection.isEmpty()) {
-                        context.startSamePanePaste(FileMenuOrder.MOVE.equals(longPressId), selection, pane1);
+                        if (!selection.isEmpty()) {
+                            context.startSamePanePaste(FileMenuOrder.MOVE.equals(longPressId), selection, pane1);
+                        }
+                    } else if (FileMenuOrder.SHARE.equals(longPressId)) {
+                        QuickTransferDialog.show(context, s.pluginFiles);
                     }
                 };
                 FileMenuDialog.show(context, fileName, s.visibleMenu, isInZip, s.disabledIds,
-                        actionId -> dispatchRowMenuAction(s, actionId), longPressAction);
+                        actionId -> dispatchRowMenuAction(s, actionId), longPressAction, s.longPressIds);
             } catch (Exception e) {
                 try {
                     new ErrorUtil(context).showError(e);
@@ -2164,7 +2440,11 @@ final View.OnClickListener originalClickListener;
     private File resolveCompareFile(Object o) throws Exception {
         if (o instanceof File f) return f;
         if (o instanceof ZipEntryInfo z) {
-            File tmp = File.createTempFile("cmp_entry_", "_" + z.getName(), context.getCacheDir());
+            // Same sanitization as resolveAxmlCompareFile: entry paths contain
+            // '/' separators that createTempFile would reject.
+            String ext = extensionOf(z.getName());
+            String suffix = ext.matches("[a-z0-9]{1,8}") ? "." + ext : ".tmp";
+            File tmp = File.createTempFile("cmp_entry_", suffix, context.getCacheDir());
             io.github.abdurazaaqmohammed.ui.common.ArchivePasswordPrompt.extractEntry(
                     context, z.getZipFile(), z.getFullPath(), tmp);
             return tmp;
@@ -2280,6 +2560,14 @@ final View.OnClickListener originalClickListener;
      * entries are text files, so single-file Open With keeps its chooser.
      */
     private boolean openSelectedTextEditors() {
+        List<File> textFiles = selectedTextFiles();
+        if (textFiles.size() < 2) return false;
+        fileOpener.openTextEditors(textFiles);
+        return true;
+    }
+
+    /** Selected plain text files, in position order; used for menu enable state too. */
+    private List<File> selectedTextFiles() {
         List<Integer> sorted = new ArrayList<>(selectedPositions);
         Collections.sort(sorted);
         List<File> textFiles = new ArrayList<>();
@@ -2289,9 +2577,7 @@ final View.OnClickListener originalClickListener;
                 textFiles.add(f);
             }
         }
-        if (textFiles.size() < 2) return false;
-        fileOpener.openTextEditors(textFiles);
-        return true;
+        return textFiles;
     }
 
     private static boolean isTextLikeName(String name) {

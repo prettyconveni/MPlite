@@ -37,6 +37,7 @@ public class OverlaySmaliAuditTest {
     private static final String FONTWALK = "Lcom/abdurazaagmohammed/AntiSplit/main/MainActivity$mpFontWalk;";
     private static final String DRAG = "Lcom/abdurazaagmohammed/AntiSplit/main/MainActivity$mpDrag;";
     private static final String VIDEO = "Lcom/abdurazaagmohammed/AntiSplit/main/MainActivity$mpVideo;";
+    private static final String AUDIO = "Lcom/abdurazaagmohammed/AntiSplit/main/MainActivity$mpAudio;";
 
     @Test
     public void regularDialogAnimatedBorder() {
@@ -364,6 +365,124 @@ public class OverlaySmaliAuditTest {
         auditMethod(OverlayInjectorUtil.fontWalkSmali(FONTWALK), "fontWalk");
         auditMethod(OverlayInjectorUtil.dragListenerSmali(DRAG), "dragListener");
         auditMethod(OverlayInjectorUtil.videoViewSmali(VIDEO), "videoView");
+        auditMethod(OverlayInjectorUtil.audioPlayerSmali(AUDIO), "audioPlayer");
+    }
+
+    @Test
+    public void videoViewSmaliGuardsErrorsAndAvoidsDoubleStart() {
+        String smali = OverlayInjectorUtil.videoViewSmali(VIDEO);
+        auditMethod(smali, "videoViewSmaliGuardsErrorsAndAvoidsDoubleStart");
+        assertTrue(smali, smali.contains(".catch Ljava/lang/Throwable;"));
+        assertTrue(smali, smali.contains("MediaPlayer$OnErrorListener"));
+        assertTrue(smali, smali.contains("setOnErrorListener"));
+        assertTrue(smali, smali.contains("VideoView;->start()V"));
+        assertFalse(smali, smali.contains("MediaPlayer;->start()V"));
+    }
+
+    @Test
+    public void audioPlayerSmaliPassesAudit() {
+        String smali = OverlayInjectorUtil.audioPlayerSmali(AUDIO);
+        auditMethod(smali, "audioPlayerSmaliPassesAudit");
+        assertTrue(smali, smali.contains("setAudioStreamType(I)V"));
+        assertTrue(smali, smali.contains("setVolume(FF)V"));
+        assertTrue(smali, smali.contains("openFd(Ljava/lang/String;)Landroid/content/res/AssetFileDescriptor;"));
+        assertTrue(smali, smali.contains("setDataSource(Ljava/io/FileDescriptor;JJ)V"));
+        assertTrue(smali, smali.contains("prepareAsync()V"));
+        assertTrue(smali, smali.contains("setOnDismissListener(Landroid/content/DialogInterface$OnDismissListener;)V"));
+        assertTrue(smali, smali.contains("MediaPlayer$OnCompletionListener"));
+        assertTrue(smali, smali.contains("MediaPlayer$OnErrorListener"));
+        assertTrue(smali, smali.contains("->stop()V"));
+        assertTrue(smali, smali.contains("->release()V"));
+    }
+
+    @Test
+    public void regularDialogWithAudioAndPicture() {
+        OverlayInjectorUtil.DialogOptions o = new OverlayInjectorUtil.DialogOptions();
+        o.title = "T";
+        o.message = "M";
+        o.positive = "OK";
+        o.imageBase64 = "aGk=";
+        o.audioPath = "/tmp/intro.mp3";
+        o.audioLoop = true;
+        String smali = OverlayInjectorUtil.dialogHelperSmali(
+                CLS, o, null, null, null, null, null, new HashMap<>(), null);
+        auditMethod(smali, "regularDialogWithAudioAndPicture");
+        assertTrue(smali, smali.contains(AUDIO));
+        assertTrue(smali, smali.contains("mpaud.mp3"));
+        assertTrue(smali, smali.contains("BitmapFactory"));
+        assertTrue(smali, smali.contains("const/4 v2, 0x1"));
+    }
+
+    @Test
+    public void regularDialogAudioSupportsMultipleExtensions() {
+        for (String ext : new String[]{"mp3", "m4a", "ogg", "wav", "aac"}) {
+            OverlayInjectorUtil.DialogOptions o = new OverlayInjectorUtil.DialogOptions();
+            o.title = "T";
+            o.message = "M";
+            o.positive = "OK";
+            o.audioPath = "/tmp/sound." + ext;
+            String smali = OverlayInjectorUtil.dialogHelperSmali(
+                    CLS, o, null, null, null, null, null, new HashMap<>(), null);
+            auditMethod(smali, "audioExt_" + ext);
+            assertTrue(ext, smali.contains("mpaud." + ext));
+        }
+    }
+
+    @Test
+    public void regularDialogCountdownAndBgWithAudio() {
+        OverlayInjectorUtil.DialogOptions o = new OverlayInjectorUtil.DialogOptions();
+        o.title = "T";
+        o.message = "M";
+        o.countdown = true;
+        o.countdownSeconds = 4;
+        o.bgEnabled = true;
+        o.bgColor1 = 0xFF101010;
+        o.audioPath = "/tmp/s.m4a";
+        String smali = OverlayInjectorUtil.dialogHelperSmali(
+                CLS, o, null, null, null, null, null, new HashMap<>(), null);
+        auditMethod(smali, "regularDialogCountdownAndBgWithAudio");
+        int audioIdx = smali.indexOf(AUDIO + "->start");
+        int winIdx = smali.indexOf("getWindow()Landroid/view/Window;");
+        assertTrue("audio start present", audioIdx > 0);
+        assertTrue("bg getWindow present", winIdx > audioIdx);
+    }
+
+    @Test
+    public void regularDialogVideoSuppressesAudio() {
+        OverlayInjectorUtil.DialogOptions o = new OverlayInjectorUtil.DialogOptions();
+        o.title = "T";
+        o.message = "M";
+        o.positive = "OK";
+        o.videoPath = "/tmp/sample.mp4";
+        o.audioPath = "/tmp/intro.mp3";
+        String smali = OverlayInjectorUtil.dialogHelperSmali(
+                CLS, o, null, null, null, null, null, new HashMap<>(), null);
+        auditMethod(smali, "regularDialogVideoSuppressesAudio");
+        assertTrue(smali, smali.contains(VIDEO));
+        assertFalse(smali, smali.contains(AUDIO));
+    }
+
+    @Test
+    public void advancedDialogWithAudioAndProtectCode() {
+        OverlayInjectorUtil.DialogOptions o = new OverlayInjectorUtil.DialogOptions();
+        o.advanced = true;
+        o.audioPath = "/tmp/intro.ogg";
+        o.widgets = new ArrayList<>();
+        OverlayInjectorUtil.AdvWidget btn = new OverlayInjectorUtil.AdvWidget();
+        btn.kind = "button";
+        btn.text = "OK";
+        btn.leftDp = 12;
+        btn.topDp = 12;
+        o.widgets.add(btn);
+        OverlayInjectorUtil.ProtectSpec ps = OverlayInjectorUtil.ProtectSpec.createStandalone();
+        String audioHelper = ps.nextType();
+        String smali = OverlayInjectorUtil.dialogHelperSmali(
+                CLS, o, null, null, null, null, DISMISS, new HashMap<>(), null,
+                null, null, null, audioHelper, ps, ps.entryMethod);
+        auditMethod(smali, "advancedDialogWithAudioAndProtectCode");
+        assertTrue(smali, smali.contains(audioHelper));
+        assertTrue(smali, smali.contains(ps.decodeMethod));
+        assertFalse(smali, smali.contains("mpaud"));
     }
 
     @Test
@@ -827,6 +946,15 @@ public class OverlaySmaliAuditTest {
                 int expected = countSlots(sig) + (kind.equals("static") ? 0 : 1);
                 List<String> regList = expandRegs(regs, name, lineNo, line);
                 int actual = regList.size();
+                if (!kind.contains("/range") && actual > 5) {
+                    // Format-35c invokes encode at most 5 registers; wider
+                    // calls (e.g. wide parameters) must use the /range form
+                    // with a contiguous register block. The real assembler
+                    // rejects the 6-register form outright.
+                    fail(name + ":" + lineNo + " invoke-" + kind + " lists " + actual
+                            + " registers; format-35c allows at most 5, use invoke-" + kind
+                            + "/range with contiguous registers: " + line);
+                }
                 if (expected != actual) {
                     fail(name + ":" + lineNo + " invoke-" + kind + " has " + actual
                             + " regs but signature needs " + expected + ": " + line);
@@ -865,6 +993,99 @@ public class OverlaySmaliAuditTest {
                 fail(name + ": undefined label :" + label + " (referenced at line " + ref + ")");
             }
         }
+        checkCatchUninitializedRegisters(lines, name);
+    }
+
+    private static void checkCatchUninitializedRegisters(String[] lines, String name) {
+        Pattern catchPat = Pattern.compile(
+                "^\\.catch\\s+\\S+\\s+\\{:([A-Za-z0-9_$]+)\\s+\\.\\.\\s+:([A-Za-z0-9_$]+)\\}\\s+:([A-Za-z0-9_$]+)\\s*$");
+        Pattern newInstPat = Pattern.compile("^new-instance\\s+([vp]\\d+),");
+        Pattern initPat = Pattern.compile("^invoke-direct\\s+\\{([vp]\\d+)(?:,|\\}).*-><init>\\(");
+        Map<String, Integer> labels = new HashMap<>();
+        int methodStart = 0;
+        for (int i = 0; i <= lines.length; i++) {
+            String line = i < lines.length ? lines[i].trim() : ".method";
+            if (line.startsWith(".method")) {
+                if (i > methodStart) {
+                    checkMethodCatchBlocks(lines, methodStart, i, labels, catchPat, newInstPat, initPat, name);
+                }
+                methodStart = i;
+                labels.clear();
+            } else if (i < lines.length) {
+                Matcher ld = LABEL_DEF.matcher(lines[i]);
+                if (ld.matches()) labels.put(ld.group(1), i);
+            }
+        }
+    }
+
+    private static void checkMethodCatchBlocks(String[] lines, int start, int end,
+                                               Map<String, Integer> labels,
+                                               Pattern catchPat, Pattern newInstPat,
+                                               Pattern initPat, String name) {
+        for (int i = start; i < end; i++) {
+            Matcher cm = catchPat.matcher(lines[i].trim());
+            if (!cm.matches()) continue;
+            Integer tryS = labels.get(cm.group(1));
+            Integer tryE = labels.get(cm.group(2));
+            Integer catchH = labels.get(cm.group(3));
+            if (tryS == null || tryE == null || catchH == null || tryE < tryS) continue;
+            Set<String> newInstRegs = new HashSet<>();
+            Set<String> unsafeRegs = new HashSet<>();
+            for (int k = tryS; k <= tryE && k < end; k++) {
+                String t = lines[k].trim();
+                Matcher nm = newInstPat.matcher(t);
+                if (nm.find()) {
+                    newInstRegs.add(nm.group(1));
+                    continue;
+                }
+                Matcher im = initPat.matcher(t);
+                if (im.find() && newInstRegs.contains(im.group(1))) {
+                    unsafeRegs.add(im.group(1));
+                }
+            }
+            if (unsafeRegs.isEmpty()) continue;
+            Set<String> remaining = new HashSet<>(unsafeRegs);
+            for (int k = catchH + 1; k < end && !remaining.isEmpty(); k++) {
+                String t = lines[k].trim();
+                if (t.isEmpty() || t.startsWith("#") || t.startsWith(":")) continue;
+                if (t.startsWith(".end method") || t.startsWith("return") || t.startsWith("throw")) break;
+                for (String reg : new ArrayList<>(remaining)) {
+                    if (isRegReadBeforeOverwrite(t, reg)) {
+                        fail(name + ":" + (k + 1) + " catch handler reads register " + reg
+                                + " initialized inside try block (" + cm.group(1) + ".." + cm.group(2) + "): " + t);
+                    }
+                    String written = writtenReg(t);
+                    if (reg.equals(written)) remaining.remove(reg);
+                }
+                if (t.startsWith("goto")) break;
+            }
+        }
+    }
+
+    private static String writtenReg(String t) {
+        if (t.startsWith("move-exception") || t.startsWith("move ") || t.startsWith("move-object")
+                || t.startsWith("move-wide") || t.startsWith("const") || t.startsWith("new-instance")
+                || t.startsWith("new-array") || t.startsWith("sget") || t.startsWith("iget")
+                || t.startsWith("aget")) {
+            return firstReg(t);
+        }
+        return null;
+    }
+
+    private static boolean isRegReadBeforeOverwrite(String t, String reg) {
+        String written = writtenReg(t);
+        String[] parts = t.split("[,\\s\\{\\}]+");
+        boolean skippedDest = written == null;
+        for (int i = 1; i < parts.length; i++) {
+            String p = parts[i];
+            if (!p.matches("[vp]\\d+")) continue;
+            if (!skippedDest && p.equals(written)) {
+                skippedDest = true;
+                continue;
+            }
+            if (p.equals(reg)) return true;
+        }
+        return false;
     }
 
     private static void checkConstLiteral(String smali, String name, int lineNo, String line) {
@@ -999,7 +1220,12 @@ public class OverlaySmaliAuditTest {
     }
 
     private static void trackOther(Map<String, Integer> types, String name, int lineNo, String line) {
-        if (line.startsWith("move-exception") || line.startsWith("move ")
+        if (line.startsWith("move-exception")) {
+            String d = firstReg(line);
+            if (d != null) types.put(d, T_REF);
+            return;
+        }
+        if (line.startsWith("move ")
                 || line.startsWith("move-object") || line.startsWith("move-wide")) {
             String[] parts = line.split("[,\\s]+");
             List<String> regs = new ArrayList<>();

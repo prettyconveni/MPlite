@@ -31,6 +31,7 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
@@ -80,6 +81,7 @@ public class ImageViewerActivity extends BaseActivity {
     private static final String PREF_COMIC_SPACING_DP = "comic_spacing_dp";
     private static final int MAX_COMIC_SPACING_DP = 32;
     private static final String STATE_CURRENT_INDEX = "comic_current_index";
+    private static final String STATE_ZOOM_STATE = "image_zoom_state";
 
     private RecyclerView pager;
     private TextView titleText, subtitleText, counterText;
@@ -97,6 +99,7 @@ public class ImageViewerActivity extends BaseActivity {
     private int pagerPage;
     // Page to restore after recreation, consumed by the async sibling scan.
     private int restoredIndex = -1;
+    private float[] restoredZoom;
     private final Set<Integer> checkedPositions = new HashSet<>();
 
     interface PageProvider {
@@ -172,7 +175,7 @@ public class ImageViewerActivity extends BaseActivity {
                 currName = currPath.substring(currPath.lastIndexOf(File.separatorChar) + 1);
                 sb.append(currName);
             }
-            new MaterialAlertDialogBuilder(this)
+            AlertDialog confirmDialog = DialogUtil.showHorizontal(BaseDialog.builder(this)
                     .setTitle(R.string.confirm)
                     .setMessage(getString(R.string.confirm_delete_f, sb))
                     .setNegativeButton(android.R.string.cancel, null)
@@ -192,7 +195,8 @@ public class ImageViewerActivity extends BaseActivity {
                             }
                             pm.dismiss();
                         });
-                    }).show();
+                    }));
+            applyChrome(confirmDialog);
         });
 
         String startPath = getIntent().getStringExtra("image_path");
@@ -212,6 +216,7 @@ public class ImageViewerActivity extends BaseActivity {
         if (savedInstanceState != null) {
             restoredIndex = savedInstanceState.getInt(STATE_CURRENT_INDEX, -1);
             if (restoredIndex >= 0) currentIndex = restoredIndex;
+            restoredZoom = savedInstanceState.getFloatArray(STATE_ZOOM_STATE);
         }
 
         btnBack.setOnClickListener(v -> finish());
@@ -245,6 +250,8 @@ public class ImageViewerActivity extends BaseActivity {
         ZoomPagerLayoutManager pagerLayout = new ZoomPagerLayoutManager(this);
         pager.setLayoutManager(pagerLayout);
         pagerAdapter = new ImagePagerAdapter(imagePaths);
+        pagerAdapter.restoredIndex = restoredIndex;
+        pagerAdapter.restoredZoom = restoredZoom;
         pager.setAdapter(pagerAdapter);
         pager.addItemDecoration(new RecyclerView.ItemDecoration() {
             @Override
@@ -265,7 +272,7 @@ public class ImageViewerActivity extends BaseActivity {
         findViewById(R.id.btnReadingMode).setOnClickListener(v -> {
             applyReadingMode(!comicMode);
             showError(getString(comicMode
-                    ? R.string.reading_mode_switched_comic
+                    ? R.string.reading_mode_comic
                     : R.string.reading_mode_switched_paged));
         });
         btnComicOptions = findViewById(R.id.btnComicOptions);
@@ -403,8 +410,23 @@ public class ImageViewerActivity extends BaseActivity {
             applyComicOptions();
         });
 
-        // AppCompat replaces custom-view LayoutParams during attachment. Bound
-        // measurement instead, respecting the space left by the title/actions.
+        NestedScrollView scroll = boundedScroll(context, body);
+
+        int backgroundInset = Extensions.dp2px(context, 24);
+        builder.setBackgroundInsetTop(backgroundInset)
+                .setBackgroundInsetBottom(backgroundInset);
+        AlertDialog dialog = DialogUtil.showHorizontal(builder.setTitle(R.string.comic_options)
+                .setView(scroll)
+                .setPositiveButton(android.R.string.ok, null));
+        applyChrome(dialog);
+    }
+
+    /**
+     * Bounded-scroll precedent (48dp minimum viewport, 55% cap): AppCompat
+     * replaces custom-view LayoutParams during attachment, so measurement
+     * is bounded instead, respecting the space left by title/actions.
+     */
+    private static NestedScrollView boundedScroll(Context context, View body) {
         NestedScrollView scroll = new NestedScrollView(context) {
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
@@ -428,14 +450,7 @@ public class ImageViewerActivity extends BaseActivity {
         scroll.setFillViewport(false);
         scroll.addView(body, new NestedScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        int backgroundInset = Extensions.dp2px(context, 24);
-        builder.setBackgroundInsetTop(backgroundInset)
-                .setBackgroundInsetBottom(backgroundInset);
-        AlertDialog dialog = DialogUtil.showHorizontal(builder.setTitle(R.string.comic_options)
-                .setView(scroll)
-                .setPositiveButton(android.R.string.ok, null));
-        applyChrome(dialog);
+        return scroll;
     }
 
     // Match AlertDialogLayout's minimum-height lookup through a one-child panel.
@@ -537,6 +552,13 @@ public class ImageViewerActivity extends BaseActivity {
         // the comic scroll position is not derivable elsewhere (§8.101).
         int page = comicMode ? getCurrentPage() : currentIndex;
         outState.putInt(STATE_CURRENT_INDEX, page >= 0 ? page : currentIndex);
+        if (!comicMode && pager != null) {
+            RecyclerView.ViewHolder holder =
+                    pager.findViewHolderForAdapterPosition(currentIndex);
+            if (holder instanceof ImagePagerAdapter.ViewHolder imageHolder) {
+                outState.putFloatArray(STATE_ZOOM_STATE, imageHolder.imageView.saveZoomState());
+            }
+        }
     }
 
     @Override
@@ -680,11 +702,11 @@ public class ImageViewerActivity extends BaseActivity {
             }
         }
 
-        new MaterialAlertDialogBuilder(this)
+        AlertDialog propertiesDialog = DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.image_properties)
                 .setMessage(sb)
-                .setPositiveButton(android.R.string.ok, null)
-                .show();
+                .setPositiveButton(android.R.string.ok, null));
+        applyChrome(propertiesDialog);
     }
 
     private String formatFileSize(long bytes) {
@@ -955,20 +977,24 @@ public class ImageViewerActivity extends BaseActivity {
             pm.dismiss();
             String report = sb.toString();
             AppExecutors.runOnUiIfAlive(ImageViewerActivity.this, () -> {
-                TextView text = new TextView(this);
+                MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+                Context dialogContext = builder.getContext();
+                // Monospace stays intentional: this is probe report data.
+                TextView text = new TextView(dialogContext);
                 text.setTextSize(13);
                 text.setTypeface(Typeface.MONOSPACE);
                 text.setTextIsSelectable(true);
                 int pad = dp(12);
                 text.setPadding(pad, pad, pad, pad);
                 text.setText(report.trim());
-                ScrollView scroll = new ScrollView(this);
-                scroll.addView(text);
-                new MaterialAlertDialogBuilder(this)
+                int backgroundInset = Extensions.dp2px(dialogContext, 24);
+                builder.setBackgroundInsetTop(backgroundInset)
+                        .setBackgroundInsetBottom(backgroundInset);
+                AlertDialog reportDialog = DialogUtil.showHorizontal(builder
                         .setTitle(getString(R.string.native_required))
-                        .setView(scroll)
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show();
+                        .setView(boundedScroll(dialogContext, text))
+                        .setPositiveButton(android.R.string.ok, null));
+                applyChrome(reportDialog);
             });
         });
     }
@@ -976,7 +1002,9 @@ public class ImageViewerActivity extends BaseActivity {
 
 
     private void showError(String message) {
-        Extensions.showMessage(this, message);
+        // Anchored at the viewer bottom bar, matching the previous
+        // Extensions lookup by R.id.bottomBar.
+        MpFeedback.show(this, message, findViewById(R.id.bottomBar));
     }
 
     private int dp(int value) {
@@ -1017,6 +1045,8 @@ public class ImageViewerActivity extends BaseActivity {
 
 
     private static class ImagePagerAdapter extends RecyclerView.Adapter<ImagePagerAdapter.ViewHolder> {
+        int restoredIndex = -1;
+        float[] restoredZoom;
         private final List<String> paths;
         private final LruCache<String, Bitmap> bitmapCache = new LruCache<>(4);
         private boolean comicMode;
@@ -1070,6 +1100,10 @@ public class ImageViewerActivity extends BaseActivity {
             }
             holder.itemView.setLayoutParams(lp);
             holder.imageView.resetZoom();
+            if (position == restoredIndex && restoredZoom != null) {
+                holder.imageView.restoreZoomState(restoredZoom);
+                restoredZoom = null;
+            }
         }
 
         private Bitmap decodeSampled(String path, int maxSize) {

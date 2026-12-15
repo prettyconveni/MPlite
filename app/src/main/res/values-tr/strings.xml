@@ -523,7 +523,6 @@
     <string name="decompile_options">Kaynak Koda Dönüştürme Seçenekleri</string>
     <string name="decompile">Kaynak Koda Dönüştür</string>
     <string name="decompiled_to">Kaynak koda dönüştürüldü: %1$s</string>
-    <string name="arsc_differences">ARSC Farkları</string>
     <string name="navigation">Gezinme</string>
     <string name="show_strings">Dizeleri Göster</string>
     <string name="show_methods">Yöntemleri Göster</string>
@@ -808,7 +807,6 @@ Layout Inspector
     <string name="minimized_close_all">Tümünü kapat</string>
     <string name="installed_successfully">%1$s başarıyla yüklendi</string>
     <string name="paste_from">Şuradan yapıştır</string>
-    <string name="same_pane_copy_hint">Kopyala: Bu bölmede hedef klasöre gidin, ardından Yapıştır\'a dokunun</string>
     <string name="same_pane_move_hint">Taşı: Bu bölmede hedef klasöre gidin, ardından Yapıştır\'a dokunun</string>
     <string name="same_pane_invalid_target">Bir klasör kendi alt klasörüne taşınamaz</string>
     <string name="same_pane_target_gone">Hedef klasör artık kullanılabilir değil</string>
@@ -840,7 +838,6 @@ Layout Inspector
     <string name="descending">Azalan</string>
     <string name="select_none">Hiçbirini seçme</string>
     <string name="new_key">Yeni Anahtar</string>
-    <string name="access_mode">Erişim modu</string>
     <string name="shizuku_mode">Shizuku</string>
     <string name="shizuku_not_running">Shizuku çalışmıyor</string>
     <string name="shizuku_running_no_perm">Shizuku çalışıyor, izin eksik</string>
@@ -1059,7 +1056,6 @@ Layout Inspector
     <string name="show_plugin_groups_sidebar">Kenar çubuğunda eklentileri göster</string>
 
     <string name="plugin_create_shortcut">Kısayol oluştur</string>
-    <string name="plugin_expand">Genişlet</string>
     <string name="plugin_shortcut_done">Kısayol isteği gönderildi</string>
     <string name="plugin_shortcut_unsupported">Başlatıcı kısayollara izin vermiyor</string>
     <string name="plugin_shortcut_old_android">Kısayollar için Android 8 veya üzeri gerekir</string>
@@ -1130,25 +1126,13 @@ Dizeler yapılandırdığınız harici hizmete gönderilir.</string>
     <string name="translation_dict_dir_failed">Sözlükler klasörü oluşturulamadı</string>
     <string name="accent_follow_material">Material rengini takip et</string>
     <string name="accent_custom_value">Özel (%1$s)</string>
-    <string name="tools_hub_refresh_packs">Paketleri yenile</string>
-    <string name="tools_hub_refreshing">Paket kataloğu yenileniyor…</string>
-    <string name="tools_hub_updated">Katalog güncellendi</string>
-    <string name="tools_hub_refresh_failed">Yenilenemedi, önbellekteki katalog korunuyor</string>
     <string name="tools_hub_status">Durum:</string>
     <string name="tools_hub_trusted">Güvenilen</string>
     <string name="tools_hub_not_trusted">Güvenilmeyen</string>
     <string name="tools_hub_app_info">Uygulama bilgisi</string>
     <string name="tools_hub_disable">Devre dışı bırak</string>
     <string name="tools_hub_trust">Güven</string>
-    <string name="tools_hub_tool_packs">Araç paketleri</string>
-    <string name="tools_hub_remove_msg">Bu paket ve %1$d aracı kaldırılsın mı?</string>
     <string name="tools_hub_remove">Kaldır</string>
-    <string name="tools_hub_update">Güncelle</string>
-    <string name="tools_hub_open">Aç</string>
-    <string name="tools_hub_get">Edin</string>
-    <string name="tools_hub_pick_apk">%1$s.apk seç</string>
-    <string name="tools_hub_not_apk">Bir APK dosyası değil</string>
-    <string name="tools_hub_installed_toast">%1$s yüklendi</string>
     <string name="tools_hub_certificate">Sertifika (SHA-256):</string>
     <string name="tools_hub_cert_unavailable">(kullanılamıyor)</string>
     <string name="tool_default_title">Araç</string>

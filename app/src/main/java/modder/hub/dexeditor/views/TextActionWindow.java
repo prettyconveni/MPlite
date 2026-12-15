@@ -79,7 +79,7 @@ import io.github.abdurazaaqmohammed.plugins.ipc.ExternalActions;
 import io.github.abdurazaaqmohammed.plugins.ipc.PluginContracts;
 import io.github.abdurazaaqmohammed.plugins.ipc.PluginThemeRequests;
 import io.github.abdurazaaqmohammed.plugins.ipc.PluginTrust;
-import io.github.codehasan.colorpicker.extensions.Extensions;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import modder.hub.dexeditor.activity.*;
 
 /*
@@ -598,9 +598,13 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 	private record ButtonConfig(int iconRes, int tooltipRes) {
 	}
 	
-	// Updated setTooltipText with null check
-	public void setTooltipText(View view, String tooltipText) {
-		if (view != null && Build.VERSION.SDK_INT >= 26) {
+	// Updated setTooltipText with null check. The content description is
+	// set explicitly on every API level: tooltips only exist on API 26+,
+	// so screen readers on API 23-25 would otherwise see unlabeled buttons.
+	public static void setTooltipText(View view, String tooltipText) {
+		if (view == null) return;
+		view.setContentDescription(tooltipText);
+		if (Build.VERSION.SDK_INT >= 26) {
 			TooltipCompat.setTooltipText(view, tooltipText);
 		}
 	}
@@ -716,6 +720,20 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 		this.externalRunner = runner;
 	}
 
+	private static void feedback(Activity activity, @androidx.annotation.StringRes int resId) {
+		if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+		MpFeedback.show(activity, activity.getString(resId), null);
+	}
+
+	private static Activity asActivity(Context context) {
+		Context current = context;
+		while (current instanceof android.content.ContextWrapper wrapper) {
+			if (current instanceof Activity activity) return activity;
+			current = wrapper.getBaseContext();
+		}
+		return current instanceof Activity activity ? activity : null;
+	}
+
 	private boolean runPluginAction(String buttonId) {
 		EditorAction ext = null;
 		try {
@@ -754,8 +772,7 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 			if (selected != null && selected.getBytes(StandardCharsets.UTF_8).length
 					> PluginContracts.MAX_FULL_TEXT_BYTES) {
 				try {
-					Extensions.showMessage(activity,
-							"Selection too large to send to the plugin");
+					feedback(activity, R.string.editor_selection_too_large);
 				} catch (Exception ignored) {
 				}
 				return true;
@@ -1177,7 +1194,12 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 			intent.setData(Uri.parse(normalizedUrl));
 			context.startActivity(intent);
 		} catch (Exception e) {
-			Toast.makeText(context, "No browser available", Toast.LENGTH_SHORT).show();
+			Activity activity = asActivity(context);
+			if (activity != null) {
+				feedback(activity, R.string.editor_no_browser_available);
+			} else {
+				Toast.makeText(context, R.string.editor_no_browser_available, Toast.LENGTH_SHORT).show();
+			}
 		}
 	}
 	

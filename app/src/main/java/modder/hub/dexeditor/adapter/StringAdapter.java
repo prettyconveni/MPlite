@@ -39,6 +39,8 @@
     import androidx.annotation.NonNull;
     import androidx.recyclerview.widget.RecyclerView;
 
+    import com.google.android.material.color.MaterialColors;
+
     import java.util.ArrayList;
     import java.util.LinkedHashMap;
     import java.util.LinkedHashSet;
@@ -65,7 +67,11 @@
      */
     public class StringAdapter extends RecyclerView.Adapter<StringAdapter.ViewHolder> {
 
-        private static final int COLOR_MODIFIED = 0xFF2E7D32; // green
+        // Pending translations use the shared diff-added token (green);
+        // the literal is only the fallback when a theme omits the attr.
+        private static final int FALLBACK_MODIFIED = 0xFF2E7D32; // green
+        private int modifiedColor;
+        private int resolvedHintColor;
         private final int COLOR_NORMAL;
         private final int COLOR_HINT;
 
@@ -120,8 +126,10 @@
             void onSelectionChanged(boolean selectionMode, int selectedCount);
         }
 
+        // Hint color 0 = no explicit hint supplied: resolve the theme's
+        // on-surface-variant token at bind time (gray only as fallback).
         public StringAdapter(List<String> strings, OnStringClickListener listener, int color) {
-            this(strings, listener, color, 0xFF9E9E9E);
+            this(strings, listener, color, 0);
         }
 
         public StringAdapter(List<String> strings, OnStringClickListener listener, int color, int hintColor) {
@@ -483,10 +491,10 @@
             holder.original.setText(original);
             if (pending != null && (!pending.isEmpty() || (hasPending && countEmptyAsTranslated))) {
                 holder.translation.setText(pending);
-                holder.translation.setTextColor(hasPending ? COLOR_MODIFIED : COLOR_NORMAL);
+                holder.translation.setTextColor(hasPending ? modifiedColor(holder.itemView) : COLOR_NORMAL);
             } else {
                 holder.translation.setText("—");
-                holder.translation.setTextColor(COLOR_HINT);
+                holder.translation.setTextColor(hintColor(holder.itemView));
             }
 
             if (selectionMode) {
@@ -512,6 +520,23 @@
                 }
                 return false;
             });
+        }
+
+        private int modifiedColor(View anchor) {
+            if (modifiedColor == 0) {
+                modifiedColor = MaterialColors.getColor(anchor.getContext(),
+                        R.attr.diffAdded, FALLBACK_MODIFIED);
+            }
+            return modifiedColor;
+        }
+
+        private int hintColor(View anchor) {
+            if (COLOR_HINT != 0) return COLOR_HINT;
+            if (resolvedHintColor == 0) {
+                resolvedHintColor = MaterialColors.getColor(anchor.getContext(),
+                        com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF9E9E9E);
+            }
+            return resolvedHintColor;
         }
 
         @Override

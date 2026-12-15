@@ -42,10 +42,14 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.ActionBar;
+import androidx.appcompat.app.AlertDialog;
 import androidx.lifecycle.ViewModelProvider;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -76,7 +80,7 @@ import io.github.abdurazaaqmohammed.ui.UiFields;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.hash.BytePatternSearch;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
-import io.github.codehasan.colorpicker.extensions.Extensions;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import modder.hub.dexeditor.views.FastScrollerRecyclerView;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
@@ -333,7 +337,7 @@ public class HexEditorActivity extends BaseActivity {
             rootOriginalPath = rop;
         }
         if (file == null || !file.isFile()) {
-            Extensions.showMessage(this, getString(R.string.hex_file_not_found));
+            feedback(getString(R.string.hex_file_not_found));
             finish();
             return;
         }
@@ -458,7 +462,7 @@ public class HexEditorActivity extends BaseActivity {
             });
         } else {
             long initialOffset = getIntent().getLongExtra("offset", -1);
-            if (readOnly && writable) Extensions.showMessage(this, R.string.editor_large_read_only);
+            if (readOnly && writable) feedback(R.string.editor_large_read_only);
             if (initialOffset >= 0) {
                 recycler.post(() -> setCursor(Math.min(initialOffset, Math.max(0, size - 1)), true));
             }
@@ -535,6 +539,24 @@ public class HexEditorActivity extends BaseActivity {
         }
     }
 
+    private void feedback(CharSequence message) {
+        if (isFinishing() || isDestroyed()) return;
+        MpFeedback.show(this, message, findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(getString(resId));
+    }
+
+    private static void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
     private interface TypeSelectedListener {
         void onTypeSelected(int index);
     }
@@ -549,15 +571,15 @@ public class HexEditorActivity extends BaseActivity {
         dropdown.setClickable(true);
         dropdown.setOnClickListener(v -> {
             int currentIdx = isReplace ? replaceTypeIndex : searchTypeIndex;
-            new MaterialAlertDialogBuilder(this)
+            AlertDialog shownDialog = DialogUtil.showHorizontal(BaseDialog.builder(this)
                     .setTitle(isReplace ? R.string.replace_data_type : R.string.data_type)
                     .setSingleChoiceItems(DATA_TYPES.toArray(new CharSequence[0]), currentIdx, (dialog, which) -> {
                         dropdown.setText(DATA_TYPES.get(which), false);
                         listener.onTypeSelected(which);
                         dialog.dismiss();
                     })
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show();
+                    .setNegativeButton(android.R.string.cancel, null));
+            applyDialogChrome(shownDialog);
         });
     }
 
@@ -1043,10 +1065,10 @@ public class HexEditorActivity extends BaseActivity {
             actions.add(this::clearSelection);
         }
         CharSequence[] labels = items.toArray(new CharSequence[0]);
-        new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(getString(R.string.select))
-                .setItems(labels, (d, w) -> actions.get(w).run())
-                .show();
+                .setItems(labels, (d, w) -> actions.get(w).run()));
+        applyDialogChrome(dialog);
     }
 
     /** Start of the byte range the cell menu operates on. */
@@ -1063,7 +1085,7 @@ public class HexEditorActivity extends BaseActivity {
         long start = menuRangeStart();
         long end = menuRangeEnd();
         if (end - start + 1 > MAX_MENU_BYTES) {
-            Extensions.showMessage(this, getString(R.string.hex_selection_too_large, MAX_MENU_BYTES / (1024 * 1024)));
+            feedback(getString(R.string.hex_selection_too_large, MAX_MENU_BYTES / (1024 * 1024)));
             return null;
         }
         byte[] out = readRange(start, end + 1);
@@ -1089,12 +1111,12 @@ public class HexEditorActivity extends BaseActivity {
                 getString(R.string.hex_copy_md5),
                 getString(R.string.hex_copy_crc32)
         };
-        new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(getString(R.string.hex_copy_as))
                 .setItems(formats, (d, w) -> {
                     copyFormatted(data, w);
-                })
-                .show();
+                }));
+        applyDialogChrome(dialog);
     }
 
     private static String formatBytesAs(byte[] data, int format) {
@@ -1154,23 +1176,23 @@ public class HexEditorActivity extends BaseActivity {
 
     private void pasteClipboardHex() {
         if (readOnly || busy) {
-            Extensions.showMessage(this, getString(R.string.hex_read_only));
+            feedback(getString(R.string.hex_read_only));
             return;
         }
         byte[] data;
         try {
             data = parsePastedBytes(0, getClipboardText());
         } catch (IllegalArgumentException e) {
-            Extensions.showMessage(this, e.getMessage());
+            feedback(e.getMessage());
             return;
         }
         if (data == null || data.length == 0) {
-            Extensions.showMessage(this, getString(R.string.hex_nothing_to_paste));
+            feedback(getString(R.string.hex_nothing_to_paste));
             return;
         }
         writeBytesAt(menuRangeStart(), data, null);
         clearSelection();
-        Extensions.showMessage(this, getString(R.string.hex_pasted_n, data.length));
+        feedback(getString(R.string.hex_pasted_n, data.length));
     }
 
     /**
@@ -1179,18 +1201,18 @@ public class HexEditorActivity extends BaseActivity {
      */
     private void deleteSelectionOrByte() {
         if (readOnly || busy) {
-            Extensions.showMessage(this, getString(R.string.hex_read_only));
+            feedback(getString(R.string.hex_read_only));
             return;
         }
         long start = menuRangeStart();
         long count = menuRangeEnd() - start + 1;
         if (count <= 0) return;
         if (count > MAX_MENU_BYTES) {
-            Extensions.showMessage(this, getString(R.string.hex_selection_too_large, MAX_MENU_BYTES / (1024 * 1024)));
+            feedback(getString(R.string.hex_selection_too_large, MAX_MENU_BYTES / (1024 * 1024)));
             return;
         }
         byte[] before = readRange(start, start + count);
-        new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(getString(R.string.delete))
                 .setMessage(getString(R.string.hex_delete_selection_msg, (int) count))
                 .setNegativeButton(android.R.string.cancel, null)
@@ -1203,8 +1225,8 @@ public class HexEditorActivity extends BaseActivity {
                     if (adapter != null) adapter.notifyDataSetChanged();
                     setCursor(Math.min(start, Math.max(0, size - 1)), false);
                     updateStatus();
-                })
-                .show();
+                }));
+        applyDialogChrome(dialog);
     }
 
     private boolean copyToClipboard(String text) {
@@ -1225,25 +1247,29 @@ public class HexEditorActivity extends BaseActivity {
      * each field interpreted in hex or decimal.
      */
     private void showSelectRangeDialog() {
-        LinearLayout container = new LinearLayout(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dc = builder.getContext();
+        LinearLayout container = new LinearLayout(dc);
         container.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(16);
         container.setPadding(pad, pad, pad, 0);
 
-        final EditText etStart = new EditText(this);
+        final EditText etStart = new EditText(dc);
         etStart.setHint(getString(R.string.hex_start_offset));
-        final EditText etLength = new EditText(this);
+        AppFont.applyTo(etStart);
+        final EditText etLength = new EditText(dc);
         etLength.setHint(getString(R.string.hex_length));
+        AppFont.applyTo(etLength);
 
-        final CheckBox cbStartLen = new CheckBox(this);
+        final CheckBox cbStartLen = new CheckBox(dc);
         cbStartLen.setText(R.string.hex_use_start_plus_length);
         cbStartLen.setChecked(true);
-        final CheckBox cbHex = new CheckBox(this);
+        final CheckBox cbHex = new CheckBox(dc);
         cbHex.setText(R.string.hex_hexadecimal);
         cbHex.setChecked(true);
 
-        container.addView(UiFields.wrap(this, etStart, null, 0));
-        container.addView(UiFields.wrap(this, etLength, null, 0));
+        container.addView(UiFields.wrap(dc, etStart, null, 0));
+        container.addView(UiFields.wrap(dc, etLength, null, 0));
         container.addView(cbStartLen);
         container.addView(cbHex);
 
@@ -1284,7 +1310,7 @@ public class HexEditorActivity extends BaseActivity {
             }
         });
 
-        new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = DialogUtil.showHorizontal(builder
                 .setTitle(getString(R.string.hex_select_range))
                 .setView(container)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -1296,16 +1322,16 @@ public class HexEditorActivity extends BaseActivity {
                                 ? start + parseOffset(etLength.getText().toString(), hex) - 1
                                 : parseOffset(etLength.getText().toString(), hex);
                         if (start < 0 || end < start) {
-                            Extensions.showMessage(this, getString(R.string.hex_invalid_range));
+                            feedback(getString(R.string.hex_invalid_range));
                             return;
                         }
                         setSelectionRange(start, end);
                         setCursor(start, true);
                     } catch (Exception e) {
-                        Extensions.showMessage(this, getString(R.string.hex_invalid_range));
+                        feedback(getString(R.string.hex_invalid_range));
                     }
-                })
-                .show();
+                }));
+        applyDialogChrome(dialog);
     }
 
     private static String formatOffset(long value, boolean hex) {
@@ -1450,7 +1476,7 @@ public class HexEditorActivity extends BaseActivity {
             lastPattern = buildPattern(searchTypeIndex, searchValue.getText().toString(), searchBigEndian.isChecked());
             return true;
         } catch (Exception e) {
-            Extensions.showMessage(this, getString(R.string.hex_invalid_search, DATA_TYPES.get(searchTypeIndex)));
+            feedback(getString(R.string.hex_invalid_search, DATA_TYPES.get(searchTypeIndex)));
             return false;
         }
     }
@@ -1496,29 +1522,29 @@ public class HexEditorActivity extends BaseActivity {
                     lastMatchPos = f;
                     setCursor(f, true);
                 } else {
-                    Extensions.showMessage(this, getString(R.string.hex_not_found));
+                    feedback(getString(R.string.hex_not_found));
                 }
             });
         });
     }
 
     private void replaceCurrentMatch() {
-        if (readOnly || busy) { Extensions.showMessage(this, R.string.hex_read_only); return; }
+        if (readOnly || busy) { feedback(R.string.hex_read_only); return; }
         if (!ensureSearchPattern()) return;
         long target = lastMatchPos >= 0 ? lastMatchPos : cursorPos;
         if (target + lastPattern.length > size) {
-            Extensions.showMessage(this, getString(R.string.hex_not_found));
+            feedback(getString(R.string.hex_not_found));
             return;
         }
         byte[] repl;
         try {
             repl = buildPattern(replaceTypeIndex, replaceValue.getText().toString(), replaceBigEndian.isChecked());
         } catch (Exception e) {
-            Extensions.showMessage(this, getString(R.string.hex_invalid_replace, DATA_TYPES.get(replaceTypeIndex)));
+            feedback(getString(R.string.hex_invalid_replace, DATA_TYPES.get(replaceTypeIndex)));
             return;
         }
         byte[] before = readRange(target, target + lastPattern.length);
-        if (!Arrays.equals(before, lastPattern)) { Extensions.showMessage(this, R.string.hex_not_found); return; }
+        if (!Arrays.equals(before, lastPattern)) { feedback(R.string.hex_not_found); return; }
         replaceBytesAt(target, lastPattern.length, repl);
         lastMatchPos = target;
         findNext();
@@ -1534,9 +1560,9 @@ public class HexEditorActivity extends BaseActivity {
     }
 
     private void replaceBytesAt(long pos, long oldLength, byte[] data) {
-        if (readOnly || busy) { Extensions.showMessage(this, R.string.hex_read_only); return; }
+        if (readOnly || busy) { feedback(R.string.hex_read_only); return; }
         if (data.length > MAX_MENU_BYTES || oldLength > MAX_MENU_BYTES) {
-            Extensions.showMessage(this, getString(R.string.hex_selection_too_large, MAX_MENU_BYTES / (1024 * 1024)));
+            feedback(getString(R.string.hex_selection_too_large, MAX_MENU_BYTES / (1024 * 1024)));
             return;
         }
         if (data.length == 0 && oldLength == 0) return;
@@ -1559,43 +1585,46 @@ public class HexEditorActivity extends BaseActivity {
 
     private void showPasteFromDialog() {
         if (readOnly) {
-            Extensions.showMessage(this, getString(R.string.hex_read_only));
+            feedback(getString(R.string.hex_read_only));
             return;
         }
         String[] options = {getString(R.string.hex_paste_hex), getString(R.string.hex_paste_dec), getString(R.string.hex_paste_bin),
                 getString(R.string.hex_paste_ascii), getString(R.string.hex_paste_b64)};
-        new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(getString(R.string.hex_paste_from))
                 .setItems(options, (d, w) -> promptPasteInput(w))
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
+        applyDialogChrome(dialog);
     }
 
     private void promptPasteInput(int formatIndex) {
         String[] formats = {"hex", "decimal", "binary", "ASCII", "Base64"};
-        EditText input = new EditText(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dc = builder.getContext();
+        EditText input = new EditText(dc);
         input.setMinLines(3);
         input.setGravity(Gravity.TOP);
         input.setText(getClipboardText());
-        new MaterialAlertDialogBuilder(this)
+        AppFont.applyTo(input);
+        AlertDialog dialog = DialogUtil.showHorizontal(builder
                 .setTitle(getString(R.string.hex_paste_from_x, formats[formatIndex]))
-                .setView(UiFields.wrap(this, input, getString(R.string.hex_paste_bytes), 16))
+                .setView(UiFields.wrap(dc, input, getString(R.string.hex_paste_bytes), 16))
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
                     try {
                         CharSequence pastedCs = input.getText();
                         byte[] data = parsePastedBytes(formatIndex, pastedCs == null ? "" : pastedCs.toString());
                         if (data == null || data.length == 0) {
-                            Extensions.showMessage(this, getString(R.string.hex_nothing_to_paste));
+                            feedback(getString(R.string.hex_nothing_to_paste));
                             return;
                         }
                         writeBytesAt(cursorPos, data, null);
-                        Extensions.showMessage(this, getString(R.string.hex_pasted_n, data.length));
+                        feedback(getString(R.string.hex_pasted_n, data.length));
                     } catch (IllegalArgumentException e) {
-                        Extensions.showMessage(this, e.getMessage());
+                        feedback(e.getMessage());
                     }
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
+        applyDialogChrome(dialog);
     }
 
     private String getClipboardText() {
@@ -1657,7 +1686,7 @@ public class HexEditorActivity extends BaseActivity {
             return;
         }
         if (readOnly) {
-            if (!finishAfterSave) Extensions.showMessage(this, getString(R.string.hex_read_only));
+            if (!finishAfterSave) feedback(getString(R.string.hex_read_only));
             else finish();
             return;
         }
@@ -1745,7 +1774,7 @@ public class HexEditorActivity extends BaseActivity {
             updateStatus();
             if (completion.error != null) new ErrorUtil(this).showError(completion.error);
             else {
-                Extensions.showMessage(this, R.string.saved);
+                feedback(R.string.saved);
                 completion.notifySaved();
                 if (completion.finishAfterSave) finish();
             }
@@ -1830,7 +1859,7 @@ public class HexEditorActivity extends BaseActivity {
     private void revertChanges() {
         if (busy) return;
         if (!hasUnsavedChanges()) return;
-        new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(getString(R.string.hex_revert))
                 .setMessage(getString(R.string.hex_revert_msg))
                 .setNegativeButton(android.R.string.cancel, null)
@@ -1843,25 +1872,30 @@ public class HexEditorActivity extends BaseActivity {
                     if (adapter != null) adapter.notifyDataSetChanged();
                     setCursor(Math.min(cursorPos, Math.max(0, size - 1)), false);
                     updateStatus();
-                }).show();
+                }));
+        applyDialogChrome(dialog);
     }
 
     private void showGotoDialog() {
-        EditText input = new EditText(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+        EditText input = new EditText(dialogContext);
         input.setHint(getString(R.string.hex_offset_hint));
         input.setText(String.format(Locale.US, "%X", cursorPos));
-        new MaterialAlertDialogBuilder(this)
+        AppFont.applyTo(input);
+        AlertDialog dialog = DialogUtil.showHorizontal(builder
                 .setTitle(getString(R.string.hex_go_offset))
-                .setView(UiFields.wrap(this, input, null, 16))
+                .setView(UiFields.wrap(dialogContext, input, null, 16))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
                     try {
                         long target = Long.parseLong(input.getText().toString().trim(), 16);
                         setCursor(Math.min(target, Math.max(0, size - 1)), true);
                     } catch (NumberFormatException ignored) {
-                        Extensions.showMessage(this, getString(R.string.hex_invalid_offset));
+                        feedback(getString(R.string.hex_invalid_offset));
                     }
-                }).show();
+                }));
+        applyDialogChrome(dialog);
     }
 
     private void confirmDiscardAndFinish() {
@@ -1870,14 +1904,14 @@ public class HexEditorActivity extends BaseActivity {
             finish();
             return;
         }
-        new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(getString(R.string.hex_unsaved))
                 .setMessage(getString(R.string.hex_discard_unsaved))
                 .setNegativeButton(R.string.minimize, (d, w) ->
                         MinimizedEditors.minimize(this, R.string.hex_editor, getHexMinimizeTitle()))
                 .setPositiveButton(R.string.save, (d, w) -> saveChanges(true))
-                .setNeutralButton(R.string.delete, (d, w) -> finish())
-                .show();
+                .setNeutralButton(R.string.delete, (d, w) -> finish()));
+        applyDialogChrome(dialog);
     }
 
     @Override
@@ -2043,8 +2077,8 @@ public class HexEditorActivity extends BaseActivity {
 
     private void enableEditing() {
         if (busy) return;
-        if (!writable) { Extensions.showMessage(this, R.string.hex_read_only); return; }
-        new MaterialAlertDialogBuilder(this)
+        if (!writable) { feedback(R.string.hex_read_only); return; }
+        AlertDialog dialog = DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.editor_enable_editing)
                 .setMessage(R.string.editor_enable_large_editing_warning)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -2054,13 +2088,14 @@ public class HexEditorActivity extends BaseActivity {
                     findViewById(R.id.hexKeypad).setVisibility(View.VISIBLE);
                     invalidateOptionsMenu();
                     updateStatus();
-                }).show();
+                }));
+        applyDialogChrome(dialog);
     }
 
     private void copyFormatted(byte[] data, int format) {
         if (data.length < 64 * 1024) {
             if (copyToClipboard(formatBytesAs(data, format))) {
-                Extensions.showMessage(this, getString(R.string.hex_copied_n, data.length));
+                feedback(getString(R.string.hex_copied_n, data.length));
             }
             return;
         }
@@ -2084,7 +2119,7 @@ public class HexEditorActivity extends BaseActivity {
                     return;
                 }
                 if (copyToClipboard(finalValue)) {
-                    Extensions.showMessage(this, getString(R.string.hex_copied_n, data.length));
+                    feedback(getString(R.string.hex_copied_n, data.length));
                 }
             });
         });

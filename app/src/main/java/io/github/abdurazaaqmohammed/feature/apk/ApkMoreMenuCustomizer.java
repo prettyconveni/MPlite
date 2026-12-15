@@ -1,8 +1,10 @@
 package io.github.abdurazaaqmohammed.feature.apk;
 
+import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.apk.ApkMoreMenuOrder;
-
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.MarqueeTextHelper;
+
 
 import android.app.Activity;
 import android.util.DisplayMetrics;
@@ -28,12 +30,21 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.codehasan.colorpicker.extensions.Extensions;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 
 public final class ApkMoreMenuCustomizer {
 
     private ApkMoreMenuCustomizer() {}
+
+    private static void feedback(Activity activity, CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
+    private static void feedback(Activity activity, @androidx.annotation.StringRes int resId) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        feedback(activity, activity.getString(resId));
+    }
 
     public static void show(Activity context, Runnable onDismiss) {
         DialogUtil dialogUtil = new DialogUtil(context);
@@ -102,10 +113,11 @@ public final class ApkMoreMenuCustomizer {
                         items.add(new ApkMoreMenuOrder.MenuItem(id, ApkMoreMenuOrder.labelFor(context, id)));
                     }
                     adapter.notifyDataSetChanged();
-                    Extensions.showMessage(context, R.string.menu_order_reset);
+                    feedback(context, R.string.menu_order_reset);
                 })
                 .create();
         dialog.setOnDismissListener(d -> {
+            adapter.setMarqueeActive(false);
             List<String> ids = new ArrayList<>();
             for (ApkMoreMenuOrder.MenuItem item : items) ids.add(item.id());
             ApkMoreMenuOrder.save(context, ids);
@@ -126,6 +138,8 @@ public final class ApkMoreMenuCustomizer {
         private final List<ApkMoreMenuOrder.MenuItem> items;
         private final Set<String> hidden;
         private ItemTouchHelper touchHelper;
+        private boolean marqueeActive = true;
+        private final Set<Holder> attachedHolders = new HashSet<>();
 
         OrderAdapter(Activity context, List<ApkMoreMenuOrder.MenuItem> items, Set<String> hidden) {
             this.context = context;
@@ -135,6 +149,14 @@ public final class ApkMoreMenuCustomizer {
 
         void setTouchHelper(ItemTouchHelper touchHelper) {
             this.touchHelper = touchHelper;
+        }
+
+        void setMarqueeActive(boolean active) {
+            if (marqueeActive == active) return;
+            marqueeActive = active;
+            for (Holder h : attachedHolders) {
+                MarqueeTextHelper.setActive(h.text, active);
+            }
         }
 
         @NonNull
@@ -147,7 +169,7 @@ public final class ApkMoreMenuCustomizer {
         @Override
         public void onBindViewHolder(@NonNull Holder holder, int position) {
             ApkMoreMenuOrder.MenuItem item = items.get(position);
-            holder.text.setText(item.label());
+            MarqueeTextHelper.setTextPreservingMarquee(holder.text, item.label(), marqueeActive);
             boolean isHidden = hidden.contains(item.id());
 
             int iconRes = ApkMoreMenuOrder.iconFor(item.id());
@@ -179,6 +201,24 @@ public final class ApkMoreMenuCustomizer {
         }
 
         @Override
+        public void onViewAttachedToWindow(@NonNull Holder holder) {
+            attachedHolders.add(holder);
+            MarqueeTextHelper.setActive(holder.text, marqueeActive);
+        }
+
+        @Override
+        public void onViewDetachedFromWindow(@NonNull Holder holder) {
+            attachedHolders.remove(holder);
+            MarqueeTextHelper.setActive(holder.text, false);
+        }
+
+        @Override
+        public void onViewRecycled(@NonNull Holder holder) {
+            attachedHolders.remove(holder);
+            MarqueeTextHelper.setActive(holder.text, false);
+        }
+
+        @Override
         public int getItemCount() {
             return items.size();
         }
@@ -195,6 +235,7 @@ public final class ApkMoreMenuCustomizer {
                 text = itemView.findViewById(R.id.optionText);
                 hideButton = itemView.findViewById(R.id.optionHideButton);
                 dragHandle = itemView.findViewById(R.id.optionDragHandle);
+                MarqueeTextHelper.configure(text);
             }
         }
     }
