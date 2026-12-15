@@ -99,6 +99,8 @@ public class UpdateUtil {
             this.label = label;
             this.latencyMs = latencyMs;
         }
+    }
+
     private static void feedback(android.app.Activity activity, CharSequence message) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
