@@ -377,7 +377,6 @@ public class FilePickerDialog {
         } catch (Exception ignored) { }
         sortButton.setOnLongClickListener(v -> { refresh(); return true; });
         dialog.show();
-        applyChrome(dialog);
     }
 
     private int resolveSurfaceColor() {
