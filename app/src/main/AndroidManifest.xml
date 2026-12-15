@@ -793,6 +793,16 @@
             android:windowSoftInputMode="adjustNothing"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|layoutDirection|fontScale|locale|colorMode"
             android:exported="false" />
+        <!-- The APK relay. This activity is the candidate the system resolver
+             offers when the user taps an APK, and it is what "Always" remembers:
+             becoming the APK handler is a resolver preference, so the app has to
+             be a candidate for the intent before anything else can happen. No
+             system component is disabled to make room for it.
+
+             priority=1000 is deliberate: on ROMs whose framework picks the
+             highest-priority handler instead of showing the resolver, the
+             platform installer (priority 0) is otherwise unbeatable. It changes
+             only ordering, never another app's state. -->
         <activity
             android:name="io.github.abdurazaaqmohammed.feature.apk.SystemPackageInstallerActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
@@ -800,7 +810,7 @@
             android:label="@string/installer_takeover_handler_label"
             android:launchMode="singleTop"
             android:excludeFromRecents="true">
-            <intent-filter>
+            <intent-filter android:priority="1000">
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.intent.action.INSTALL_PACKAGE" />
                 <category android:name="android.intent.category.DEFAULT" />

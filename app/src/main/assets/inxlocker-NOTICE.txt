@@ -1,0 +1,19 @@
+InxLocker — bundled third-party Xposed module
+=============================================
+
+File:      app/src/main/assets/inxlocker.apk
+Project:   https://github.com/Chimioo/InxLocker
+Version:   1.6 (versionCode 75), release tag 75-1.6
+License:   GNU General Public License v3.0 (see assets/GPL-3.0+.txt)
+Copyright: Chimioo and InxLocker contributors
+
+The APK is redistributed unmodified, exactly as published in the upstream
+GitHub release. MPlite only installs it on explicit user request, from the
+"Xposed fallback" card in Settings → Root; nothing is extracted, patched or
+re-signed. Corresponding source is available at the project URL above.
+
+Why it is bundled: the primary default-handler switch relies on the Android
+resolver, so it cannot work on ROMs that route APK intents inside the
+framework. InxLocker hooks that route instead. It is a fallback, never the
+default, and it stays inert until the user enables it in LSPosed and picks a
+target installer inside the module.

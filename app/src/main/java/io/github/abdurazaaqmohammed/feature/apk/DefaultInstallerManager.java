@@ -1,7 +1,9 @@
 package io.github.abdurazaaqmohammed.feature.apk;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
@@ -11,17 +13,38 @@ import androidx.annotation.NonNull;
 import androidx.core.content.FileProvider;
 
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.List;
 
 import io.github.abdurazaaqmohammed.privilege.api.ShellSession.ShellResult;
 import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
 
+/**
+ * Switches which app receives "open this APK" intents.
+ *
+ * <p><b>Nothing here disables or enables a package or a component — not ours, not
+ * the platform installer's, not a third-party installer's.</b> On Android the only
+ * supported way to become the APK handler is the resolver's default, i.e. a
+ * {@code PreferredActivity} record for the intent. So the takeover is:
+ *
+ * <ol>
+ *   <li>optionally clear a stale preference that keeps another app in front
+ *       ({@code cmd package clear-package-preferred-activities PACKAGE} — this
+ *       drops a preference record, it does not touch the app's enabled state);</li>
+ *   <li>fire a real, implicit {@code ACTION_VIEW} for an installable APK so the
+ *       system resolver shows up; the user picks this app once and taps
+ *       "Always", which is what writes the preference.</li>
+ * </ol>
+ *
+ * <p>Step 2 is the part that cannot be automated: writing a preferred activity
+ * needs {@code SET_PREFERRED_APPLICATIONS}, which is not reachable from an app
+ * process. If a ROM pins the platform installer in framework code and never shows
+ * the resolver, no user-space trick can beat it without either disabling it
+ * (forbidden here) or hooking the installer — which is what the bundled
+ * {@link XposedFallbackInstaller InxLocker module} is for.
+ */
 public final class DefaultInstallerManager {
 
-    /** logcat tag for every step of the module install / status probe. */
+    /** logcat tag for every step of the default-handler flow. */
     public static final String TAG = "MPliteInstaller";
 
     public static final class CommandResult {
@@ -40,18 +63,18 @@ public final class DefaultInstallerManager {
 
     /** Where an "open this APK" intent currently goes on this device. */
     public enum HandlerKind {
-        /** MPlite owns the APK VIEW intent: the takeover is really active. */
+        /** MPlite owns the APK VIEW intent: the switch really took effect. */
         MPLITE,
-        /** Another app owns it (InstallerX, a browser, MT Manager, ...). */
+        /** Another app owns it (a third-party installer, a browser, ...). */
         OTHER_APP,
         /** Nobody claimed it yet, or the framework resolver/system installer handles it. */
         UNSET_OR_SYSTEM
     }
 
     /**
-     * Result of {@link #queryApkHandler(Context)}. Deciding this needs no root,
-     * no Zygisk module and no reboot: it is plain PackageManager resolution of
-     * the very intent a file manager sends when a user taps an APK.
+     * Result of {@link #queryApkHandler(Context)}. Deciding this needs no root and
+     * no reboot: it is plain PackageManager resolution of the very intent a file
+     * manager sends when a user taps an APK.
      */
     public static final class HandlerState {
         public final HandlerKind kind;
@@ -61,11 +84,7 @@ public final class DefaultInstallerManager {
         public final String label;
         /** True when MPlite is at least offered as a choice for APK intents. */
         public final boolean mpliteListed;
-        /**
-         * Dotted component name ({@code pkg/cls}) that currently receives APK
-         * intents, or null. The takeover disables exactly this activity of a
-         * competing installer so the chooser appears, and records it for restore.
-         */
+        /** Dotted component ({@code pkg/cls}) currently receiving APK intents, or null. */
         public final String component;
 
         HandlerState(HandlerKind kind, String packageName, String label,
@@ -83,6 +102,9 @@ public final class DefaultInstallerManager {
     }
 
     public static final String APK_MIME = "application/vnd.android.package-archive";
+
+    /** The platform installer. Only ever used as a value to clear a preference for. */
+    public static final String INSTALLER_PKG = "com.android.packageinstaller";
 
     /**
      * Resolves the current APK VIEW owner. A synthetic content:// uri is enough:
@@ -123,9 +145,9 @@ public final class DefaultInstallerManager {
         if (context.getPackageName().equals(pkg)) {
             return new HandlerState(HandlerKind.MPLITE, pkg, null, listed, null);
         }
-        // The platform installer is what the takeover disables itself; reporting it
-        // as a "competing app" made the switch disable the same component twice and
-        // leave the real competitor (InstallerX) untouched.
+        // The platform installer is never treated as a "competing app": it is the
+        // fallback we are trying to sit in front of, and its preference is not ours
+        // to clear on behalf of a third-party installer either.
         if (INSTALLER_PKG.equals(pkg)) {
             return new HandlerState(HandlerKind.UNSET_OR_SYSTEM, null, null, listed, null);
         }
@@ -145,6 +167,25 @@ public final class DefaultInstallerManager {
                 pkg + "/" + resolved.activityInfo.name);
     }
 
+    /**
+     * Reads the resolver preference directly. {@code getPreferredActivities} is the
+     * same list the framework uses, so this answers "did the user really tap
+     * Always" without guessing from the resolved component.
+     */
+    public static boolean hasMplitePreference(@NonNull Context context) {
+        try {
+            PackageManager pm = context.getPackageManager();
+            List<IntentFilter> filters = new java.util.ArrayList<>();
+            List<ComponentName> components = new java.util.ArrayList<>();
+            pm.getPreferredActivities(filters, components, context.getPackageName());
+            return components.contains(new ComponentName(
+                    context.getPackageName(), SystemPackageInstallerActivity.class.getName()));
+        } catch (Exception e) {
+            Log.w(TAG, "getPreferredActivities failed", e);
+            return false;
+        }
+    }
+
     @NonNull
     private static Intent buildProbeIntent(@NonNull Context context) {
         Intent probe = new Intent(Intent.ACTION_VIEW);
@@ -155,13 +196,17 @@ public final class DefaultInstallerManager {
     }
 
     /**
-     * The intent used to pop the system chooser so the user can pick MPlite and
-     * "always". It points at this app's own base.apk through the FileProvider
+     * The intent that pops the system resolver so the user can pick MPlite and
+     * "Always". It points at this app's own base.apk through the FileProvider
      * (res/xml/paths.xml declares a root-path), so whichever app the user ends up
      * picking receives a genuinely installable APK instead of a bogus uri.
+     *
+     * <p>Deliberately implicit, never wrapped in a hand-built chooser: only the
+     * framework resolver offers the "Always" button, and only that button writes
+     * the preferred activity record.
      */
     @NonNull
-    public static Intent buildChooserProbeIntent(@NonNull Context context) {
+    public static Intent buildResolverIntent(@NonNull Context context) {
         Intent intent = buildProbeIntent(context);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
@@ -177,10 +222,12 @@ public final class DefaultInstallerManager {
     }
 
     /**
-     * Drops another app's "always open APKs" preference so the next APK intent
-     * shows the system chooser again. Root only: the command needs
-     * CLEAR_PACKAGE_PREFERRED_ACTIVITIES. Both the modern and the legacy spelling
-     * are attempted because ROMs ship either one.
+     * Drops an app's "always open APKs" preference so the next APK intent shows the
+     * system resolver again. Root only, and preference-only: the app keeps its
+     * enabled state, its data and its other intent filters.
+     *
+     * <p>Both the modern {@code cmd} spelling and the legacy {@code pm} one are
+     * attempted because ROMs ship either.
      */
     @NonNull
     public static CommandResult clearPreferredApkHandler(@NonNull Context context, @NonNull String pkg) {
@@ -193,157 +240,59 @@ public final class DefaultInstallerManager {
         return result;
     }
 
-    // ------------------------------------------------------ root takeover ----
-
     /**
-     * The single component the takeover disables. Only the entry activity, never
-     * the package: {@code PackageInstallerService} lives in system_server, so this
-     * cannot block installs — it only stops {@code content://} APK intents from
-     * resolving to the platform installer. ColorOS pins those intents to this
-     * activity (no preferred-activity entry is involved, which is exactly why
-     * {@code clear-package-preferred-activities} never changed anything).
-     */
-    public static final String INSTALLER_COMPONENT = "com.android.packageinstaller/.InstallStart";
-    public static final String INSTALLER_PKG = "com.android.packageinstaller";
-    public static final String INSTALLER_CLS = "com.android.packageinstaller.InstallStart";
-
-    /** State file the takeover writes and the mplite_watchdog module reads. */
-    public static final String WATCHDOG_DIR = "/data/adb/mplite_watchdog";
-    public static final String WATCHDOG_STATE_PATH = WATCHDOG_DIR + "/state";
-    public static final String WATCHDOG_PROP = "/data/adb/modules/mplite_watchdog/module.prop";
-
-    /** What the card needs to know about the root takeover channel. */
-    public static final class TakeoverState {
-        public final boolean rootAvailable;
-        /** True while .InstallStart is disabled, i.e. the takeover is active. */
-        public final boolean installerEntryDisabled;
-        /** True when the mplite_watchdog module is installed (boot-loop guard). */
-        public final boolean watchdogInstalled;
-
-        TakeoverState(boolean rootAvailable, boolean installerEntryDisabled, boolean watchdogInstalled) {
-            this.rootAvailable = rootAvailable;
-            this.installerEntryDisabled = installerEntryDisabled;
-            this.watchdogInstalled = watchdogInstalled;
-        }
-    }
-
-    @NonNull
-    public static TakeoverState queryTakeover(@NonNull Context context) {
-        // The component flag is readable without root: PackageManager exposes the
-        // same value the system keeps in package-restrictions.
-        boolean disabled = false;
-        try {
-            int state = context.getPackageManager().getComponentEnabledSetting(
-                    new android.content.ComponentName(INSTALLER_PKG, INSTALLER_CLS));
-            disabled = state == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
-        } catch (Exception e) {
-            Log.w(TAG, "component state probe failed", e);
-        }
-
-        RootManager root = RootManager.getInstance(context);
-        if (root == null || !root.isRootMode() || !root.isRootAvailable()) {
-            return new TakeoverState(false, disabled, false);
-        }
-        String script = "[ -f '" + WATCHDOG_PROP + "' ] && echo WD_ON || echo WD_OFF\n"
-                + "exit 0\n";
-        boolean watchdog = runRoot(context, script, 15).output.contains("WD_ON");
-        return new TakeoverState(true, disabled, watchdog);
-    }
-
-    /**
-     * Enables or disables the takeover. Disabling re-enables the component FIRST
-     * and clears the watchdog flag afterwards, so an interruption leaves the guard
-     * armed instead of leaving the component disabled with nobody watching.
+     * Step 1 of the takeover: clear whatever currently holds the APK intent, then
+     * let the caller pop the resolver ({@link #buildResolverIntent}).
      *
-     * <p>Note the absent output redirection: on this ROM
-     * {@code pm enable ... >> file} dies with "Failure calling service package:
-     * Failed transaction (2147483646)" while the same command piped to a reader
-     * succeeds. Every command here is piped, and the outcome is reported with
-     * markers verified through dumpsys rather than assumed.
+     * <p>Only preference records are cleared. In particular the platform
+     * installer is only ever asked to give up a preference — it is never disabled,
+     * so a failed or interrupted takeover cannot leave the device unable to
+     * install anything.
      */
     @NonNull
-    public static CommandResult setTakeoverEnabled(@NonNull Context context, boolean enabled) {
-        if (enabled) return enableTakeover(context);
-        return disableTakeover(context);
+    public static CommandResult clearCompetingHandlers(@NonNull Context context) {
+        HandlerState current = queryApkHandler(context);
+        StringBuilder out = new StringBuilder();
+        boolean ok = true;
+
+        if (current.kind == HandlerKind.OTHER_APP && current.packageName != null) {
+            CommandResult r = clearPreferredApkHandler(context, current.packageName);
+            out.append("cleared ").append(current.packageName).append(": ").append(r.output).append('\n');
+        }
+        // Clearing the platform entry's own preference is the only way to unhide a
+        // second candidate on ROMs that pre-pick the system installer for the user.
+        // It changes no enabled state, so installs keep working throughout.
+        CommandResult platform = clearPreferredApkHandler(context, INSTALLER_PKG);
+        out.append("cleared ").append(INSTALLER_PKG).append(": ").append(platform.output).append('\n');
+
+        return new CommandResult(ok, out.toString().trim());
     }
 
-    /**
-     * Enabling is two steps on purpose. Disabling the platform entry first makes the
-     * next handler visible: before that, {@code resolveActivity} only ever reports
-     * the pinned platform installer, so probing once and disabling "whatever is
-     * there" disabled the platform entry twice and left a third-party installer
-     * (measured: com.rosan.installer.x.revived) holding APK intents.
-     */
+    /** Restores the "system installer handles it" state by dropping our preference. */
     @NonNull
-    private static CommandResult enableTakeover(@NonNull Context context) {
-        StringBuilder primary = new StringBuilder();
-        primary.append("pm disable '").append(INSTALLER_COMPONENT).append("' 2>&1 | head -2\n");
-        primary.append("if dumpsys package ").append(INSTALLER_PKG)
-                .append(" | sed -n '/disabledComponents/,/User /p' | grep -q InstallStart; "
-                        + "then echo OWN_ON; else echo OWN_FAIL; fi\n");
-        primary.append("exit 0\n");
-        CommandResult primaryResult = runRoot(context, primary.toString(), 25);
-        Log.i(TAG, "takeover step 1: " + primaryResult.output);
-
-        HandlerState next = queryApkHandler(context);
-        String competing = next.kind == HandlerKind.OTHER_APP ? next.component : null;
-
-        StringBuilder rest = new StringBuilder();
-        if (competing != null && !competing.isEmpty()) {
-            rest.append("pm disable '").append(shellQuote(competing)).append("' 2>&1 | head -2\n");
-        }
-        rest.append("mkdir -p '").append(WATCHDOG_DIR).append("'\n");
-        rest.append("printf 'fail_count=0\\ndisabled_by_mplite=1\\nalso_disabled=")
-                .append(competing == null ? "" : competing)
-                .append("\\n' > '").append(WATCHDOG_STATE_PATH).append("'\n");
-        rest.append("chmod 0644 '").append(WATCHDOG_STATE_PATH).append("'\n");
-        rest.append("ok=1\n");
-        rest.append("dumpsys package ").append(INSTALLER_PKG)
-                .append(" | sed -n '/disabledComponents/,/User /p' | grep -q InstallStart || ok=0\n");
-        if (competing != null && !competing.isEmpty()) {
-            String pkg = competing.substring(0, competing.indexOf('/'));
-            String cls = competing.substring(competing.indexOf('/') + 1);
-            rest.append("dumpsys package '").append(shellQuote(pkg))
-                    .append("' | sed -n '/disabledComponents/,/User /p' | grep -q '")
-                    .append(shellQuote(cls)).append("' || ok=0\n");
-        }
-        rest.append("if [ $ok = 1 ]; then echo TAKEOVER_ON; else echo TAKEOVER_FAIL; fi\n");
-        rest.append("exit 0\n");
-        CommandResult restResult = runRoot(context, rest.toString(), 30);
-        Log.i(TAG, "takeover step 2 (also_disabled=" + competing + "): " + restResult.output);
-
-        String output = primaryResult.output + "\n" + restResult.output;
-        boolean ok = output.contains("OWN_ON") && output.contains("TAKEOVER_ON");
-        return new CommandResult(ok, output);
-    }
-
-    /**
-     * Disabling restores the platform entry first and the recorded competitor
-     * afterwards, then clears the state — an interruption leaves the guard armed
-     * instead of leaving components disabled with nobody watching.
-     */
-    @NonNull
-    private static CommandResult disableTakeover(@NonNull Context context) {
-        StringBuilder s = new StringBuilder();
-        s.append("A=$(sed -n 's/^also_disabled=//p' '").append(WATCHDOG_STATE_PATH)
-                .append("' 2>/dev/null)\n");
-        s.append("pm enable '").append(INSTALLER_COMPONENT).append("' 2>&1 | head -2\n");
-        s.append("[ -n \"$A\" ] && pm enable \"$A\" 2>&1 | head -2\n");
-        s.append("printf 'fail_count=0\\ndisabled_by_mplite=0\\nalso_disabled=\\n' > '")
-                .append(WATCHDOG_STATE_PATH).append("'\n");
-        s.append("chmod 0644 '").append(WATCHDOG_STATE_PATH).append("'\n");
-        s.append("if dumpsys package ").append(INSTALLER_PKG)
-                .append(" | sed -n '/disabledComponents/,/User /p' | grep -q InstallStart; "
-                        + "then echo TAKEOVER_STILL_ON; else echo TAKEOVER_OFF; fi\n");
-        s.append("exit 0\n");
-        CommandResult result = runRoot(context, s.toString(), 30);
-        Log.i(TAG, "takeover disabled: " + result.output);
+    public static CommandResult releaseDefaultHandler(@NonNull Context context) {
+        CommandResult result = clearPreferredApkHandler(context, context.getPackageName());
+        Log.i(TAG, "releaseDefaultHandler: " + result.output);
         return result;
+    }
+
+    // -------------------------------------------------------------- root shell ----
+
+    /** True when the app's root channel is enabled and {@code su} answers. */
+    public static boolean hasRoot(@NonNull Context context) {
+        RootManager root = RootManager.getInstance(context);
+        if (root == null) return false;
+        try {
+            return root.isRootMode() && root.isRootAvailable();
+        } catch (Exception e) {
+            Log.w(TAG, "root probe failed", e);
+            return false;
+        }
     }
 
     /** Escapes a value for single quotes inside the root shell script. */
     @NonNull
-    private static String shellQuote(@NonNull String value) {
+    static String shellQuote(@NonNull String value) {
         return value.replace("'", "'\\''");
     }
 
@@ -353,7 +302,7 @@ public final class DefaultInstallerManager {
      * surface the combined text to the user.
      */
     @NonNull
-    private static CommandResult runRoot(@NonNull Context context, @NonNull String script, int timeoutSeconds) {
+    public static CommandResult runRoot(@NonNull Context context, @NonNull String script, int timeoutSeconds) {
         RootManager root = RootManager.getInstance(context);
         if (root == null) {
             return new CommandResult(false, "Root manager unavailable");

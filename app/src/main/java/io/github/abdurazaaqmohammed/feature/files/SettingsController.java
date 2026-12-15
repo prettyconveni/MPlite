@@ -236,9 +236,12 @@ public class SettingsController {
 
     private void bindRootPage(ViewFinder root, SharedPreferences settings) {
         setupAccessSettings(root, settings);
-        // Installer takeover is a root-gated, reboot-scoped capability, so it is
-        // bound with the other elevated settings rather than on the Behavior page.
+        // Both installer cards are root-gated, so they are bound with the other
+        // elevated settings rather than on the Behavior page: the first switches
+        // the resolver preference without touching any component, the second
+        // offers the bundled Xposed module for ROMs that ignore the resolver.
         setupSystemInstallerTakeover(root);
+        setupXposedFallback(root);
     }
 
     private void bindGeneralPage(ViewFinder settingsDialog, SharedPreferences settings) {
@@ -2027,82 +2030,187 @@ public class SettingsController {
     }
 
     /**
-     * Takeover card (root channel, no Xposed).
+     * Default APK handler card (root, no Xposed).
      *
-     * <p>Enabling it disables exactly one component,
-     * {@code com.android.packageinstaller/.InstallStart}, which is why ColorOS
-     * stops pinning {@code content://} APK intents to the platform installer and
-     * the system chooser appears (the user picks MPlite once and taps "always").
-     * The companion module {@code mplite_watchdog} re-enables that component if
-     * two boots in a row fail to reach boot_completed, so the switch can never
-     * leave the device unable to install.
+     * <p>The APK handler is a resolver preference, not an app switch this app can
+     * own, so the card reports who currently receives APK intents and offers the
+     * two actions that change it: clear a stale preference and let the user pick
+     * MPlite once in the system resolver ("Always" writes the preference), or drop
+     * our own preference again.
+     *
+     * <p>No package and no component is disabled anywhere in this path, so a
+     * failed or interrupted takeover cannot leave the device unable to install
+     * anything — the platform installer is always still there.
      */
     private void setupSystemInstallerTakeover(ViewFinder root) {
-        MaterialSwitch takeoverSwitch = root.findViewById(R.id.systemInstallerTakeoverSwitch);
         TextView statusTv = root.findViewById(R.id.systemInstallerTakeoverStatusTv);
-        View installBtn = root.findViewById(R.id.btnInstallTakeoverModule);
-        if (takeoverSwitch == null || statusTv == null || installBtn == null) return;
+        MaterialButton makeDefaultBtn = root.findViewById(R.id.btnInstallerMakeDefault);
+        MaterialButton clearDefaultBtn = root.findViewById(R.id.btnInstallerClearDefault);
+        if (statusTv == null || makeDefaultBtn == null || clearDefaultBtn == null) return;
 
         final Runnable[] refreshRef = new Runnable[1];
         Runnable refresh = () -> AppExecutors.io().execute(() -> {
-            io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.TakeoverState state =
-                    io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.queryTakeover(activity);
+            boolean rootOk = io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager
+                    .hasRoot(activity);
             io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.HandlerState handler =
                     io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.queryApkHandler(activity);
+            boolean preferred = io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager
+                    .hasMplitePreference(activity);
             AppExecutors.runOnUiIfAlive(activity, () -> {
-                takeoverSwitch.setOnCheckedChangeListener(null);
-                takeoverSwitch.setChecked(state.installerEntryDisabled);
-                takeoverSwitch.setEnabled(state.rootAvailable);
-                installBtn.setEnabled(true);
-
-                int textRes;
-                if (!state.rootAvailable) {
-                    textRes = R.string.system_installer_status_no_root;
-                } else if (state.installerEntryDisabled) {
-                    textRes = R.string.system_installer_status_takeover_on;
+                String current;
+                if (handler.kind == io.github.abdurazaaqmohammed.feature.apk
+                        .DefaultInstallerManager.HandlerKind.MPLITE || preferred) {
+                    current = activity.getString(R.string.installer_takeover_handler_label);
+                } else if (handler.kind == io.github.abdurazaaqmohammed.feature.apk
+                        .DefaultInstallerManager.HandlerKind.OTHER_APP) {
+                    current = handler.label;
                 } else {
-                    textRes = R.string.system_installer_status_takeover_off;
+                    current = activity.getString(R.string.system_installer_handler_platform);
                 }
-                String current = handler.kind == io.github.abdurazaaqmohammed.feature.apk
-                        .DefaultInstallerManager.HandlerKind.OTHER_APP
-                        ? handler.label
-                        : activity.getString(R.string.system_installer_handler_none);
-                StringBuilder text = new StringBuilder(activity.getString(textRes));
-                text.append("\n").append(activity.getString(R.string.system_installer_handler_now, current));
-                if (state.installerEntryDisabled && !state.watchdogInstalled) {
-                    // Without the module a failed boot would leave the installer
-                    // entry disabled with nothing to restore it.
-                    text.append("\n").append(activity.getString(R.string.system_installer_watchdog_missing));
+                StringBuilder text = new StringBuilder(
+                        activity.getString(R.string.system_installer_status_current, current));
+                if (!rootOk) {
+                    text.append("\n").append(activity.getString(R.string.system_installer_status_no_root));
+                } else if (handler.kind == io.github.abdurazaaqmohammed.feature.apk
+                        .DefaultInstallerManager.HandlerKind.MPLITE) {
+                    text.append("\n").append(activity.getString(R.string.system_installer_status_on));
+                } else {
+                    text.append("\n").append(activity.getString(R.string.system_installer_status_off));
+                }
+                if (!handler.mpliteListed) {
+                    text.append("\n").append(activity.getString(R.string.system_installer_not_candidate));
                 }
                 statusTv.setText(text.toString());
-
-                if (installBtn instanceof android.widget.TextView) {
-                    ((android.widget.TextView) installBtn)
-                            .setText(R.string.system_installer_btn_recheck);
-                }
-
-                takeoverSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                    takeoverSwitch.setEnabled(false);
-                    AppExecutors.io().execute(() -> {
-                        io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.CommandResult res =
-                                io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager
-                                        .setTakeoverEnabled(activity, isChecked);
-                        AppExecutors.runOnUiIfAlive(activity, () -> {
-                            takeoverSwitch.setEnabled(true);
-                            if (!res.success) {
-                                showInstallerDetailDialog(res.output.isEmpty()
-                                        ? activity.getString(R.string.system_installer_gate_failed)
-                                        : res.output);
-                            }
-                            refreshRef[0].run();
-                        });
-                    });
-                });
+                makeDefaultBtn.setEnabled(rootOk);
+                clearDefaultBtn.setEnabled(rootOk || preferred);
             });
         });
         refreshRef[0] = refresh;
 
-        installBtn.setOnClickListener(v -> refreshRef[0].run());
+        makeDefaultBtn.setOnClickListener(v -> {
+            makeDefaultBtn.setEnabled(false);
+            AppExecutors.io().execute(() -> {
+                io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.CommandResult res =
+                        io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager
+                                .clearCompetingHandlers(activity);
+                AppExecutors.runOnUiIfAlive(activity, () -> {
+                    makeDefaultBtn.setEnabled(true);
+                    if (!res.success) {
+                        showInstallerDetailDialog(res.output.isEmpty()
+                                ? activity.getString(R.string.system_installer_gate_failed)
+                                : res.output);
+                        refreshRef[0].run();
+                        return;
+                    }
+                    // The resolver has to come from the framework: only its
+                    // "Always" button writes the preferred activity. A chooser we
+                    // build ourselves would not offer it.
+                    try {
+                        activity.startActivity(io.github.abdurazaaqmohammed.feature.apk
+                                .DefaultInstallerManager.buildResolverIntent(activity));
+                        android.widget.Toast.makeText(activity,
+                                R.string.system_installer_chooser_hint,
+                                android.widget.Toast.LENGTH_LONG).show();
+                    } catch (Exception e) {
+                        showInstallerDetailDialog(e.getMessage() == null
+                                ? res.output : e.getMessage() + "\n\n" + res.output);
+                    }
+                    refreshRef[0].run();
+                });
+            });
+        });
+
+        clearDefaultBtn.setOnClickListener(v -> AppExecutors.io().execute(() -> {
+            io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.CommandResult res =
+                    io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager
+                            .releaseDefaultHandler(activity);
+            AppExecutors.runOnUiIfAlive(activity, () -> {
+                if (!res.success) showInstallerDetailDialog(res.output);
+                refreshRef[0].run();
+            });
+        }));
+
+        refresh.run();
+    }
+
+    /**
+     * Last-resort card: install the bundled InxLocker Xposed module for ROMs whose
+     * framework never hands APK intents to the resolver.
+     *
+     * <p>Only the installation is automated. Activating an Xposed module and
+     * ticking its scope is LSPosed's job, so on success the card hands the user to
+     * the manager with the exact checklist instead of pretending it is done.
+     */
+    private void setupXposedFallback(ViewFinder root) {
+        TextView statusTv = root.findViewById(R.id.xposedFallbackStatusTv);
+        MaterialButton installBtn = root.findViewById(R.id.btnInstallInxLocker);
+        if (statusTv == null || installBtn == null) return;
+
+        final Runnable[] refreshRef = new Runnable[1];
+        Runnable refresh = () -> AppExecutors.io().execute(() -> {
+            boolean installed = io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller
+                    .isLockerInstalled(activity);
+            String version = io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller
+                    .installedLockerVersion(activity);
+            boolean lsposed = io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller
+                    .isLsposedInstalled(activity);
+            boolean rootOk = io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager
+                    .hasRoot(activity);
+            AppExecutors.runOnUiIfAlive(activity, () -> {
+                StringBuilder sb = new StringBuilder();
+                sb.append(installed
+                        ? activity.getString(R.string.xposed_fallback_status_installed,
+                        version == null ? "?" : version)
+                        : activity.getString(R.string.xposed_fallback_status_missing));
+                if (!lsposed) {
+                    sb.append("\n").append(activity.getString(R.string.xposed_fallback_lsposed_missing));
+                }
+                statusTv.setText(sb.toString());
+                installBtn.setText(installed
+                        ? R.string.xposed_fallback_reinstall
+                        : R.string.xposed_fallback_install);
+                installBtn.setEnabled(rootOk);
+            });
+        });
+        refreshRef[0] = refresh;
+
+        installBtn.setOnClickListener(v -> {
+            installBtn.setEnabled(false);
+            AppExecutors.io().execute(() -> {
+                io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.CommandResult res =
+                        io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller
+                                .installLocker(activity);
+                AppExecutors.runOnUiIfAlive(activity, () -> {
+                    installBtn.setEnabled(true);
+                    refreshRef[0].run();
+                    if (!res.success) {
+                        showInstallerDetailDialog(res.output.isEmpty()
+                                ? activity.getString(R.string.xposed_fallback_failed)
+                                : res.output);
+                        return;
+                    }
+                    final android.content.Intent manager =
+                            io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller
+                                    .buildManagerIntent(activity);
+                    if (manager == null) {
+                        showInstallerDetailDialog(activity.getString(R.string.xposed_fallback_manual));
+                        return;
+                    }
+                    new MaterialAlertDialogBuilder(activity)
+                            .setTitle(R.string.xposed_fallback_after_title)
+                            .setMessage(R.string.xposed_fallback_after_install)
+                            .setPositiveButton(R.string.xposed_fallback_open_manager,
+                                    (dialog, which) -> {
+                                        try {
+                                            activity.startActivity(manager);
+                                        } catch (Exception ignored) {
+                                        }
+                                    })
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show();
+                });
+            });
+        });
 
         refresh.run();
     }

@@ -23,8 +23,12 @@ import io.github.abdurazaaqmohammed.ui.viewer.SharedEntryActivity;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
- * Headless relay for system install Intents redirected by the Zygisk module.
- * Deliberately a plain {@link Activity} with the translucent manifest theme:
+ * Headless relay for install intents that reached this app — either because the
+ * user picked it in the system resolver and tapped "Always" (see
+ * {@link DefaultInstallerManager}), or because an Xposed module such as InxLocker
+ * redirected the install here.
+ *
+ * <p>Deliberately a plain {@link Activity} with the translucent manifest theme:
  * it never inflates a layout, and going through {@code BaseActivity} would
  * reinstall the opaque app theme (ThemeRegistry.applySaved) before the window
  * is created, which is exactly the flash this relay must not show.

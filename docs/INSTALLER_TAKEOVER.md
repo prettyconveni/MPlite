@@ -1,11 +1,104 @@
-# System install takeover (Zygisk)
+# Default APK handler (root, no Xposed) + InxLocker fallback
 
-Routes system package-install `Intent`s to MPlite instead of the OEM installer,
-without freezing or disabling the OEM installer. The hook lives in
-`system_server`; the app side is a settings switch plus a translucent relay
-activity.
+Hard rule: **no component is ever disabled or enabled** — not the platform
+installer's `InstallStart`, not a third-party installer's activity. Every
+earlier version of this feature broke that rule and left devices in states that
+needed a watchdog to undo; both are gone.
+
+What is left is the only mechanism Android actually offers: the resolver
+preference (`PreferredActivity`) for the APK `VIEW` intent.
 
 ## Pieces
+
+| Path | Role |
+|---|---|
+| `app/.../apk/DefaultInstallerManager.java` | Handler probe, preference clearing, the resolver intent. No `pm disable` / `pm enable` call exists in this file. |
+| `app/.../apk/SystemPackageInstallerActivity.java` | Translucent relay: the candidate the resolver offers, and the thing "Always" remembers. |
+| `app/.../apk/XposedFallbackInstaller.java` | Last resort: installs the bundled InxLocker module, hands the user to LSPosed. |
+| `app/src/main/assets/inxlocker.apk` | Unmodified upstream InxLocker 1.6.75 (GPL-3.0); provenance in `inxlocker-NOTICE.txt`. |
+| `app/src/main/res/layout/settings_page_root.xml` | The two cards: "default handler" and "Xposed fallback". |
+
+## Mechanism
+
+Android picks the APK handler in this order:
+
+1. a `PreferredActivity` record for `VIEW` + `application/vnd.android.package-archive`;
+2. otherwise, if two or more apps match, the framework resolver ("Just once" /
+   "Always");
+3. otherwise the single matching app — on stock installs, the platform
+   installer's `InstallStart`.
+
+Only step 1 persists, and only the framework's "Always" button (or a system-uid
+caller holding `SET_PREFERRED_APPLICATIONS`) can write it. An app cannot write
+it for itself, so the flow is: make sure no stale preference hides the resolver,
+then let the user press "Always" once.
+
+```
+cmd package clear-package-preferred-activities com.android.packageinstaller
+cmd package clear-package-preferred-activities <current third-party handler>
+# then fire a real implicit VIEW for our own base.apk -> resolver -> Always
+```
+
+Clearing a preference is not disabling: the app keeps its enabled state, its
+data and every other intent filter, and the platform installer keeps working
+throughout, including from `PackageManagerService` (which lives in
+`system_server`, not in the installer app).
+
+`android:priority="1000"` on the relay's filter exists for ROMs that resolve by
+priority instead of showing the resolver: with priority 0 the platform
+installer is unbeatable there. Priority only changes ordering.
+
+## Verification
+
+```bash
+# who gets APK intents on this device?
+adb shell cmd package resolve-activity --brief \
+  -a android.intent.action.VIEW -c android.intent.category.DEFAULT \
+  -d 'content://x/y.apk' -t application/vnd.android.package-archive
+
+# did "Always" stick? (the record the framework itself reads)
+adb shell dumpsys package | sed -n '/Preferred Activities User/,/^$/p' | grep -A8 package-archive
+```
+
+In-app the same two facts are shown on the card: the resolved handler and, via
+`PackageManager#getPreferredActivities`, whether MPlite actually owns the record.
+
+## Rollback
+
+"Clear default" runs `clear-package-preferred-activities <own package>`. The
+platform installer becomes the handler again the moment the record is gone;
+nothing else was ever changed, so there is no state to repair and no boot risk.
+
+## InxLocker fallback
+
+Some ROMs never reach step 2 — the framework routes installs itself and the
+resolver is unreachable from user space. There, hooking is the only option, so
+the module ships inside the APK and is installed on request:
+
+```bash
+cp <cache>/mplite_inxlocker.apk /data/local/tmp/mplite_inxlocker.apk
+chmod 0644 /data/local/tmp/mplite_inxlocker.apk
+pm install -r -d /data/local/tmp/mplite_inxlocker.apk   # -> Success
+```
+
+The staging copy lives in `/data/local/tmp` because an APK in this app's private
+cache is not readable for the package manager under SELinux. Installation is
+all the app does: activation and scope belong to LSPosed, so the card opens the
+manager and lists the remaining steps instead of claiming success.
+
+License: InxLocker is GPL-3.0 (upstream `github.com/Chimioo/InxLocker`), the
+bundled binary is unmodified, and the notice is shipped as an asset. MPlite is
+GPL-3.0 as well, so redistribution is compatible.
+
+## History
+
+Everything below describes the removed approaches. The Zygisk hook, the LSPosed
+`system_server` hook, the `pm disable com.android.packageinstaller/.InstallStart`
+takeover and its `mplite_watchdog` APatch module are all gone — the module
+directory no longer exists. Kept because these pitfalls are expensive to
+rediscover.
+
+### Zygisk era — pieces
 
 | Path | Role |
 |---|---|
