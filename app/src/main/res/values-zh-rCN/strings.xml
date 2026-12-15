@@ -3850,16 +3850,6 @@ Layout Inspector
         <item>gh</item>
         <item>np</item>
     </string-array>
-<string-array name="install_locations">
-        <item>自动</item>
-        <item>仅内部存储</item>
-        <item>优先外部存储</item>
-        <item>默认</item>
-    </string-array>
-<string-array name="font_styles">
-        <item>常规</item>
-        <item>等宽</item>
-    </string-array>
 <string-array name="font_style_values">
         <item>normal</item>
         <item>monospace</item>
@@ -3906,45 +3896,20 @@ Layout Inspector
         <item>gemini-3.5-flash-lite</item>
         <item>gemini-flash-latest</item>
     </string-array>
-<string-array name="pref_magnifier_size_entries">
-        <item>大</item>
-        <item>中</item>
-        <item>小</item>
-    </string-array>
 <string-array name="pref_magnifier_size_values">
         <item>large</item>
         <item>medium</item>
         <item>small</item>
-    </string-array>
-<string-array name="pref_capture_range_entries">
-        <item>大</item>
-        <item>中</item>
-        <item>小</item>
     </string-array>
 <string-array name="pref_capture_range_values">
         <item>large</item>
         <item>medium</item>
         <item>small</item>
     </string-array>
-<string-array name="pref_capture_speed_entries">
-        <item>快</item>
-        <item>正常</item>
-        <item>慢</item>
-    </string-array>
 <string-array name="pref_capture_speed_values">
         <item>fast</item>
         <item>normal</item>
         <item>slow</item>
-    </string-array>
-<string-array name="line_spacing_entries">
-        <item>1.0x（正常）</item>
-        <item>1.1x（默认）</item>
-        <item>1.2x</item>
-        <item>1.3x</item>
-        <item>1.4x</item>
-        <item>1.5x</item>
-        <item>1.75x</item>
-        <item>2.0x</item>
     </string-array>
 <string-array name="line_spacing_values">
         <item>1.0</item>
@@ -3955,22 +3920,6 @@ Layout Inspector
         <item>1.5</item>
         <item>1.75</item>
         <item>2.0</item>
-    </string-array>
-<string-array name="native_re_tabs">
-        <item>概览</item>
-        <item>ELF</item>
-        <item>函数</item>
-        <item>符号</item>
-        <item>导入</item>
-        <item>导出</item>
-        <item>字符串</item>
-        <item>交叉引用</item>
-        <item>JNI</item>
-        <item>报告</item>
-    </string-array>
-<string-array name="network_sftp_auth_options">
-        <item>密码</item>
-        <item>私钥</item>
     </string-array>
 <string name="system_installer_takeover_title">接管 APK 安装（Root）</string>
 <string name="system_installer_takeover_summary">停用系统安装器的入口 Activity，让任意应用点 APK 时由系统弹出选择框；首次选 MPlite 并点「总是」即可。需要 Root，不用 Xposed，也不用重启。看门狗模块会在连续两次开机失败时自动恢复安装器入口。</string>
