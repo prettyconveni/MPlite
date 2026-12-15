@@ -4137,4 +4137,7 @@ Layout Inspector
     <string name="arsc_path_copied">资源路径已复制到剪贴板。</string>
     <string name="lp_target_compare_arsc_row">资源 / 文件夹行</string>
     <string name="lp_action_compare_arsc_copy">复制完整资源路径</string>
+    <plurals name="file_tools_selected">
+        <item quantity="other">已选择 %1$d 个文件</item>
+    </plurals>
 </resources>
