@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
@@ -22,16 +23,16 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.content.FileProvider;
+import androidx.core.widget.NestedScrollView;
 
 import com.google.android.material.color.MaterialColors;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -41,10 +42,14 @@ import java.nio.charset.StandardCharsets;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.data.prefs.MinimizedEditors;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemePackEditorColors;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
@@ -117,7 +122,7 @@ public class HtmlViewerActivity extends BaseActivity {
         configureWebView();
 
         if (file == null || !file.isFile()) {
-            Extensions.showMessage(this, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             finish();
             return;
         }
@@ -216,8 +221,7 @@ public class HtmlViewerActivity extends BaseActivity {
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request != null && !request.isForMainFrame()) return;
                 String desc = Build.VERSION.SDK_INT >= 24 ? String.valueOf(error.getDescription()) : "";
-                Extensions.showMessage(HtmlViewerActivity.this,
-                        getString(R.string.cannot_open_item) + (desc.isEmpty() ? "" : ": " + desc));
+                feedback(getString(R.string.cannot_open_item) + (desc.isEmpty() ? "" : ": " + desc));
             }
         });
 
@@ -258,7 +262,7 @@ public class HtmlViewerActivity extends BaseActivity {
     }
 
     private void showSecurityWarningThenLoad() {
-        new MaterialAlertDialogBuilder(this)
+        applyChrome(DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.html_warning_title)
                 .setMessage(R.string.html_warning_message)
                 .setCancelable(false)
@@ -266,8 +270,27 @@ public class HtmlViewerActivity extends BaseActivity {
                 .setPositiveButton(R.string.html_warn_proceed, (d, w) -> {
                     warningAccepted = true;
                     startLoad();
-                })
-                .show();
+                })));
+    }
+
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
+    // Match AlertDialogLayout's minimum-height lookup through a one-child panel.
+    private static int minimumHeight(View view) {
+        if (view.getMinimumHeight() > 0) return view.getMinimumHeight();
+        if (view instanceof ViewGroup group && group.getChildCount() == 1) {
+            return minimumHeight(group.getChildAt(0));
+        }
+        return 0;
     }
 
     private void handleBack() {
@@ -348,6 +371,15 @@ public class HtmlViewerActivity extends BaseActivity {
         }
     }
 
+    private void feedback(CharSequence message) {
+        if (isFinishing() || isDestroyed()) return;
+        MpFeedback.show(this, message, findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(getString(resId));
+    }
+
     private void openInExternalApp(Uri uri) {
         try {
             startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW)
@@ -355,7 +387,7 @@ public class HtmlViewerActivity extends BaseActivity {
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
                     getString(R.string.open_with)));
         } catch (Exception e) {
-            Extensions.showMessage(this, R.string.no_apps_found);
+            feedback(R.string.no_apps_found);
         }
     }
 
@@ -389,20 +421,51 @@ public class HtmlViewerActivity extends BaseActivity {
             if (truncated) text = text + "\n\n[… " + getString(R.string.html_source_truncated) + " …]";
             final String source = text;
             AppExecutors.runOnUiIfAlive(HtmlViewerActivity.this, () -> {
-                TextView tv = new TextView(this);
+                var builder = BaseDialog.builder(this);
+                android.content.Context dialogContext = builder.getContext();
+                TextView tv = new TextView(dialogContext);
                 tv.setText(source);
                 tv.setTextIsSelectable(true);
                 tv.setTypeface(Typeface.MONOSPACE);
                 tv.setTextSize(12);
                 int pad = dpPx(16);
                 tv.setPadding(pad, pad, pad, pad);
-                ScrollView sv = new ScrollView(this);
-                sv.addView(tv);
-                new MaterialAlertDialogBuilder(this)
+                // AppCompat replaces custom-view LayoutParams during attachment.
+                // Bound measurement instead (55% cap, 48dp minimum viewport,
+                // button-panel aware), as in HardeningDialog.
+                NestedScrollView sv = new NestedScrollView(dialogContext) {
+                    @Override
+                    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                        int cap55 = Math.round(getResources().getDisplayMetrics().heightPixels * 0.55f);
+                        int maxHeight = cap55;
+                        if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+                            int available = MeasureSpec.getSize(heightMeasureSpec);
+                            View buttons = getRootView().findViewById(androidx.appcompat.R.id.buttonPanel);
+                            if (buttons != null && buttons.getVisibility() != View.GONE) {
+                                available -= Math.max(0, buttons.getMeasuredHeight() - minimumHeight(buttons));
+                            }
+                            maxHeight = Math.min(maxHeight, Math.max(0, available));
+                        }
+                        int minViewport = Math.min(Extensions.dp2px(getContext(), 48),
+                                Math.max(1, cap55));
+                        maxHeight = Math.max(maxHeight, minViewport);
+                        super.onMeasure(widthMeasureSpec,
+                                MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST));
+                    }
+                };
+                sv.setFillViewport(false);
+                sv.addView(tv, new NestedScrollView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                int backgroundInset = Extensions.dp2px(dialogContext, 24);
+                builder.setBackgroundInsetTop(backgroundInset)
+                        .setBackgroundInsetBottom(backgroundInset)
                         .setTitle(getString(R.string.html_menu_view_source) + ": " + displayName)
                         .setView(sv)
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show();
+                        .setPositiveButton(android.R.string.ok, null);
+                AlertDialog dialog = DialogUtil.showHorizontal(builder);
+                TextView title = dialog.findViewById(androidx.appcompat.R.id.alertTitle);
+                if (title != null) AppFont.applyTo(title);
+                AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
             });
         });
     }

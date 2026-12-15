@@ -21,6 +21,8 @@ public class AXmlResourceParser implements XmlResourceParser, AutoCloseable {
 			CHUNK_XML_END_NAMESPACE = 1048833,
 			CHUNK_XML_END_TAG = 0x00100103,
 			CHUNK_XML_START_TAG = 0x00100102;
+	/** Upper bound for a resource id table; real manifests stay far below it. */
+	private static final int MAX_RESOURCE_IDS = 1 << 20;
 	private static final String E_NOT_SUPPORTED = "Method is not supported.";
 
 	private int[] mAttributes, mResourceIDs;
@@ -251,30 +253,42 @@ public class AXmlResourceParser implements XmlResourceParser, AutoCloseable {
 				}
 			}
 			if (chunkType == CHUNK_RESOURCEIDS) {
-				int readInt;
+				int chunkSize;
 				try {
-					readInt = this.mReader.readInt();
+					chunkSize = this.mReader.readInt();
 				} catch (EOFException eof) {
 					this.eventType = XmlPullParser.END_DOCUMENT;
 					return;
 				}
-				if (readInt == 0) {
+				// Packed and obfuscated manifests sometimes ship an empty or
+				// truncated resource id map (header only, odd size, or no table
+				// at all). Android renders those manifests from the string pool,
+				// so keeping an empty map is enough to edit them; the old fatal
+				// IOException here blocked the editor from opening the file.
+				int payload = chunkSize - 8;
+				if (payload <= 0) {
 					this.mResourceIDs = new int[0];
 					continue;
 				}
-				if (readInt < 8) {
-					throw new IOException("Invalid resource ids size (" + readInt + ").");
-				}
-				if (readInt % 4 != 0) {
+				if (payload % 4 != 0 || payload / 4 > MAX_RESOURCE_IDS) {
 					try {
-						this.mReader.skip(readInt - 8);
+						this.mReader.skip(payload);
 					} catch (EOFException eof) {
 						this.eventType = XmlPullParser.END_DOCUMENT;
 						return;
 					}
+					this.mResourceIDs = new int[0];
 					continue;
 				}
-				this.mResourceIDs = this.mReader.readIntArray((readInt / 4) - 2);
+				try {
+					this.mResourceIDs = this.mReader.readIntArray(payload / 4);
+				} catch (EOFException eof) {
+					// Truncated table: keep what the file actually contains and
+					// stop reading instead of failing the whole document.
+					this.mResourceIDs = new int[0];
+					this.eventType = XmlPullParser.END_DOCUMENT;
+					return;
+				}
 			} else if (chunkType < 1048832 || chunkType > 1048836) {
 				if (chunkType == 0) {
 					this.eventType = XmlPullParser.END_DOCUMENT;
@@ -301,7 +315,7 @@ public class AXmlResourceParser implements XmlResourceParser, AutoCloseable {
 				this.eventType = XmlPullParser.START_DOCUMENT;
 				return;
 			} else {
-				this.mReader.skipInt();
+				int chunkSize = this.mReader.readInt();
 				int lineNumber = this.mReader.readInt();
 				this.mReader.skipInt();
 				if (chunkType != 1048832 && chunkType != CHUNK_XML_END_NAMESPACE) {
@@ -309,13 +323,44 @@ public class AXmlResourceParser implements XmlResourceParser, AutoCloseable {
 					if (chunkType == CHUNK_XML_START_TAG) {
 						this.mNamespaceUri = this.mReader.readInt();
 						this.mName = this.mReader.readInt();
-						this.mReader.skipInt();
+						int attrStartAndSize = this.mReader.readInt();
 						int attributeCount = this.mReader.readInt();
 						this.mIdAttribute = (attributeCount >>> 16) - 1;
 						int classAttr = this.mReader.readInt();
 						this.mStyleAttribute = (classAttr >>> 16) - 1;
 						this.mClassAttribute = (65535 & classAttr) - 1;
-						this.mAttributes = this.mReader.readIntArray((attributeCount & 65535) * 5);
+						// NPVM-protected files use a 24-byte attribute stride
+						// (one extra int per attribute) instead of the usual
+						// 20. Stride by the declared attributeSize and compact
+						// to the 5-int tuples the rest of this parser expects;
+						// honour attributeStart for any gap after the ext.
+						int attributeStart = attrStartAndSize & 0xFFFF;
+						int attributeSize = attrStartAndSize >>> 16;
+						int attrGap = attributeStart > 20 ? attributeStart - 20 : 0;
+						if (attrGap > 0) {
+							this.mReader.skip(attrGap);
+						}
+						int count = attributeCount & 65535;
+						int strideInts = 5;
+						if (attributeSize >= 20 && attributeSize % 4 == 0) {
+							strideInts = Math.min(attributeSize / 4, 16);
+						}
+						if (strideInts == 5) {
+							this.mAttributes = this.mReader.readIntArray(count * 5);
+						} else {
+							int[] raw = this.mReader.readIntArray(count * strideInts);
+							this.mAttributes = new int[count * 5];
+							for (int a = 0; a < count; a++) {
+								System.arraycopy(raw, a * strideInts, this.mAttributes, a * 5, 5);
+							}
+						}
+						// NPVM start-tag chunks carry trailing junk after
+						// the last attribute; resync to the declared chunk
+						// end or the next chunk type is read from that junk.
+						long consumed = 36L + attrGap + (long) count * strideInts * 4;
+						if (chunkSize > consumed) {
+							this.mReader.skip((int) Math.min(chunkSize - consumed, Integer.MAX_VALUE));
+						}
 						int i = 3;
 						while (true) {
 							int[] attributes = this.mAttributes;

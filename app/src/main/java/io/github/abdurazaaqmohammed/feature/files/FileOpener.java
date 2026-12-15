@@ -1,22 +1,38 @@
 package io.github.abdurazaaqmohammed.feature.files;
 
-import io.github.abdurazaaqmohammed.feature.apk.flutter.FlutterToolsDialog;
-import io.github.abdurazaaqmohammed.feature.arm64.Arm64DisassemblerActivity;
-import io.github.abdurazaaqmohammed.feature.re.ui.NativeReActivity;
-import io.github.abdurazaaqmohammed.feature.dex.DexTools;
+import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
+import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
+import io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper;
+import io.github.abdurazaaqmohammed.feature.apk.InstallUtil;
+import io.github.abdurazaaqmohammed.feature.apk.MergeUtil;
+import io.github.abdurazaaqmohammed.feature.apk.nativelib.ElfParser;
+import io.github.abdurazaaqmohammed.feature.boot.BootImageEngine;
+import io.github.abdurazaaqmohammed.feature.boot.BootInspectManager;
 import io.github.abdurazaaqmohammed.feature.database.DatabaseOpen;
+import io.github.abdurazaaqmohammed.feature.payload.PayloadDialog;
+import io.github.abdurazaaqmohammed.feature.payload.PayloadParser;
+import io.github.abdurazaaqmohammed.feature.rive.RiveSupport;
 import io.github.abdurazaaqmohammed.feature.sqlite.SqliteViewerActivity;
 import io.github.abdurazaaqmohammed.feature.system.SystemImageEngine;
 import io.github.abdurazaaqmohammed.feature.system.SystemImageMountManager;
 import io.github.abdurazaaqmohammed.feature.system.shell.CommandShellActivity;
-import io.github.abdurazaaqmohammed.feature.rive.RiveSupport;
-import io.github.abdurazaaqmohammed.ui.viewer.RiveViewerActivity;
+import io.github.abdurazaaqmohammed.feature.webpreview.integration.WebPreviewActionHandler;
+import io.github.abdurazaaqmohammed.plugins.ipc.ExternalActions;
+import io.github.abdurazaaqmohammed.plugins.ipc.HookRegistry;
+import io.github.abdurazaaqmohammed.plugins.ipc.PluginContracts;
+import io.github.abdurazaaqmohammed.plugins.ipc.PluginEvents;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
 import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
 
 
 import io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper;
 import io.github.abdurazaaqmohammed.util.misc.ColorUtil;
+import io.github.abdurazaaqmohammed.re.api.ReContract;
+import io.github.abdurazaaqmohammed.re.api.ReGateway;
+import io.github.abdurazaaqmohammed.re.api.ReGatewayHolder;
+import io.github.abdurazaaqmohammed.re.api.ReHost;
 import io.github.abdurazaaqmohammed.ui.common.ArchivePasswordPrompt;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
@@ -25,13 +41,41 @@ import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
+import io.github.abdurazaaqmohammed.ui.editor.ChecksumDialogs;
+import io.github.abdurazaaqmohammed.ui.editor.DrawablePreviewDialog;
+import io.github.abdurazaaqmohammed.ui.editor.HexEditorActivity;
+import io.github.abdurazaaqmohammed.ui.editor.HtmlViewerActivity;
+import io.github.abdurazaaqmohammed.ui.editor.PagedTextEditorActivity;
+import io.github.abdurazaaqmohammed.ui.editor.StickerPreviewDialog;
+import io.github.abdurazaaqmohammed.ui.editor.TextEditorActivity;
+import io.github.abdurazaaqmohammed.ui.main.ApkToolsHandler;
+import io.github.abdurazaaqmohammed.ui.main.FileOperationsHelper;
+import io.github.abdurazaaqmohammed.ui.main.MainActivity;
+import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
+import io.github.abdurazaaqmohammed.ui.viewer.ApkDrawableRenderer;
+import io.github.abdurazaaqmohammed.ui.viewer.RiveViewerActivity;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveBrowseUtil;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingSession;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingStore;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveUtil;
+import io.github.abdurazaaqmohammed.util.archive.SplitArchiveUtil;
+import io.github.abdurazaaqmohammed.util.archive.ZipCompat;
+import io.github.abdurazaaqmohammed.util.hash.HashUtil;
+import io.github.abdurazaaqmohammed.util.io.FileUtils;
+import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.io.SafFs;
 import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.util.misc.ColorUtil;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.util.misc.PackageMetaCache;
-import io.github.abdurazaaqmohammed.feature.apk.InstallUtil;
-import io.github.abdurazaaqmohammed.feature.apk.MergeUtil;
 import io.github.abdurazaaqmohammed.util.misc.StickerUtil;
-import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
+import io.github.abdurazaaqmohammed.util.text.FileSize;
+import io.github.abdurazaaqmohammed.util.text.MimeUtil;
+import io.github.abdurazaaqmohammed.util.text.ShellQuote;
+import io.github.abdurazaaqmohammed.utils.LegacyUtils;
+
+
 
 
 import android.content.ActivityNotFoundException;
@@ -85,16 +129,6 @@ import net.lingala.zip4j.model.ZipParameters;
 import net.lingala.zip4j.model.enums.CompressionLevel;
 import net.lingala.zip4j.model.enums.CompressionMethod;
 
-import io.github.abdurazaaqmohammed.feature.boot.BootImageEngine;
-import io.github.abdurazaaqmohammed.feature.boot.BootInspectManager;
-import io.github.abdurazaaqmohammed.feature.webpreview.integration.WebPreviewActionHandler;
-import io.github.abdurazaaqmohammed.ui.viewer.ApkDrawableRenderer;
-import io.github.abdurazaaqmohammed.ui.editor.DrawablePreviewDialog;
-import io.github.abdurazaaqmohammed.ui.editor.StickerPreviewDialog;
-import io.github.abdurazaaqmohammed.util.text.FileSize;
-import io.github.abdurazaaqmohammed.util.archive.SplitArchiveUtil;
-import io.github.abdurazaaqmohammed.feature.payload.PayloadDialog;
-import io.github.abdurazaaqmohammed.feature.payload.PayloadParser;
 
 import org.apache.commons.io.FilenameUtils;
 import org.w3c.dom.Document;
@@ -126,40 +160,6 @@ import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 
-import io.github.abdurazaaqmohammed.ui.main.MainActivity;
-import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.ui.main.ApkToolsHandler;
-import io.github.abdurazaaqmohammed.ui.main.ChecksumDialogs;
-import io.github.abdurazaaqmohammed.ui.main.FileOperationsHelper;
-import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
-import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
-import io.github.abdurazaaqmohammed.feature.apk.ArscEditorPlusActivity;
-import io.github.abdurazaaqmohammed.feature.translation.ArscTranslationActivity;
-import io.github.abdurazaaqmohammed.feature.apk.ArscEditorActivity;
-import io.github.abdurazaaqmohammed.ui.editor.CompareDexActivity;
-import io.github.abdurazaaqmohammed.ui.editor.HexEditorActivity;
-import io.github.abdurazaaqmohammed.ui.editor.HtmlViewerActivity;
-import io.github.abdurazaaqmohammed.ui.editor.PagedTextEditorActivity;
-import io.github.abdurazaaqmohammed.ui.editor.TextEditorActivity;
-import io.github.abdurazaaqmohammed.util.archive.ArchiveBrowseUtil;
-import io.github.abdurazaaqmohammed.util.archive.ArchiveUtil;
-import io.github.abdurazaaqmohammed.util.io.FileUtils;
-import io.github.abdurazaaqmohammed.util.hash.HashUtil;
-import io.github.abdurazaaqmohammed.utils.LegacyUtils;
-import io.github.abdurazaaqmohammed.util.text.MimeUtil;
-import io.github.abdurazaaqmohammed.util.io.ProgressManager;
-import io.github.abdurazaaqmohammed.util.io.SafFs;
-import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
-import io.github.abdurazaaqmohammed.util.archive.ZipCompat;
-import io.github.abdurazaaqmohammed.feature.apk.nativelib.ElfParser;
-import io.github.abdurazaaqmohammed.plugins.ipc.ExternalActions;
-import io.github.abdurazaaqmohammed.plugins.ipc.HookRegistry;
-import io.github.abdurazaaqmohammed.plugins.ipc.PluginContracts;
-import io.github.abdurazaaqmohammed.plugins.ipc.PluginEvents;
-import io.github.abdurazaaqmohammed.util.text.ShellQuote;
-import io.github.codehasan.colorpicker.extensions.Extensions;
-import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
-
 /**
  * File-open workflows extracted from MainFilesArrayAdapter:
  * click dispatch, open-with, font/XML/signature viewers, root-aware
@@ -185,6 +185,26 @@ public class FileOpener {
         this.apkTools = apkTools;
         this.checksumDialogs = checksumDialogs;
         this.fileOps = fileOps;
+    }
+
+    private void feedback(CharSequence message) {
+        if (context == null || context.isFinishing() || context.isDestroyed()) return;
+        MpFeedback.show(context, message, context.findViewById(R.id.bottomBar));
+    }
+
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(context.getString(resId));
     }
 
     public interface ReadableCallback {
@@ -296,7 +316,7 @@ public class FileOpener {
 
     public void showOpenWithDialog(File file, String fileName, File zipFile, String zipEntryPath, File originalFile) {
         if (file == null) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         final List<OpenWithOrder.Option> visibleOptions = new ArrayList<>();
@@ -681,7 +701,8 @@ public class FileOpener {
 
     private void openCompareDex(File file) {
         withReadableCopy(file, readable -> {
-            context.startActivity(CompareDexActivity.intentForDiffFile(context, readable));
+            Intent compareIntent = ReGatewayHolder.gateway().compareDexIntent(context, readable);
+            if (compareIntent != null) context.startActivity(compareIntent);
             notifyFileOpened(readable);
         });
     }
@@ -709,14 +730,14 @@ public class FileOpener {
                     return;
                 }
                 if (file == null || !file.isFile()) {
-                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    feedback(R.string.cannot_open_item);
                     return;
                 }
                 openTextEditor(file, zipFile, zipEntryPath);
                 return;
             case BUILTIN_PAGED_TEXT:
                 if (file == null || !file.isFile()) {
-                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    feedback(R.string.cannot_open_item);
                     return;
                 }
                 if (zipFile != null && zipEntryPath != null) {
@@ -764,7 +785,7 @@ public class FileOpener {
                     return;
                 }
                 if (file == null || !file.isFile()) {
-                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    feedback(R.string.cannot_open_item);
                     return;
                 }
                 openHexEditorRootAware(file, zipFile, zipEntryPath);
@@ -780,7 +801,7 @@ public class FileOpener {
                 if (file == null) return;
                 withReadableCopy(file, readable -> {
                     if (!ArchiveBrowseUtil.isBrowsable(readable)) {
-                        Extensions.showMessage(context, R.string.not_an_apk);
+                        feedback(R.string.not_an_apk);
                         return;
                     }
                     if (zipFile != null && zipEntryPath != null) {
@@ -795,7 +816,8 @@ public class FileOpener {
             case BUILTIN_DEX:
                 if (file == null) return;
                 withReadableCopy(file, readable -> {
-                    DexTools dt = new DexTools(context, dialogUtil, pane1, this::openWithForFile);
+                    io.github.abdurazaaqmohammed.re.api.DexToolsFacade dt = ReGatewayHolder.gateway()
+                            .newDexTools(context, (ReHost) context, pane1, this::openWithForFile);
                     if (ArchiveBrowseUtil.isBrowsable(readable)) {
                         dt.openDexPlusInZip(readable, null);
                     } else {
@@ -869,7 +891,7 @@ public class FileOpener {
                         openArm64Disassembler(readable, originalFile != null ? originalFile : file,
                                 zipFile, zipEntryPath);
                     } else {
-                        Extensions.showMessage(context, R.string.cannot_open_item);
+                        feedback(R.string.cannot_open_item);
                     }
                 });
                 return;
@@ -880,7 +902,7 @@ public class FileOpener {
                         openNativeRe(readable, originalFile != null ? originalFile : file,
                                 zipFile, zipEntryPath);
                     } else {
-                        Extensions.showMessage(context, R.string.cannot_open_item);
+                        feedback(R.string.cannot_open_item);
                     }
                 });
                 return;
@@ -891,7 +913,7 @@ public class FileOpener {
                         BootInspectManager.openBootImage(context, readable, pane1);
                         notifyFileOpened(readable);
                     } else {
-                        Extensions.showMessage(context, R.string.cannot_open_item);
+                        feedback(R.string.cannot_open_item);
                     }
                 });
                 return;
@@ -929,7 +951,7 @@ public class FileOpener {
     private void openSqliteViewer(File file) {
         withReadableCopy(file, readable -> {
             if (readable == null || !readable.isFile()) {
-                Extensions.showMessage(context, R.string.cannot_open_item);
+                feedback(R.string.cannot_open_item);
                 return;
             }
             DatabaseOpen.openFile(context, readable, file);
@@ -1388,12 +1410,12 @@ public class FileOpener {
                     tf = Typeface.createFromFile(readable);
                 } catch (RuntimeException e) {
                     AppExecutors.runOnUiIfAlive(context,
-                            () -> Extensions.showMessage(context, R.string.cannot_open_item));
+                            () -> feedback(R.string.cannot_open_item));
                     return;
                 }
                 if (tf == null) {
                     AppExecutors.runOnUiIfAlive(context,
-                            () -> Extensions.showMessage(context, R.string.cannot_open_item));
+                            () -> feedback(R.string.cannot_open_item));
                     return;
                 }
                 FontMetricsHelper.SfntInfo sfnt = FontMetricsHelper.readSfntInfo(readable);
@@ -1488,7 +1510,7 @@ public class FileOpener {
     private void showRiveViewer(File file, String fileName) {
         withReadableCopy(file, readable -> {
             if (!RiveSupport.isRiveFile(readable)) {
-                Extensions.showMessage(context, R.string.rive_not_rive);
+                feedback(R.string.rive_not_rive);
                 return;
             }
             // Load the staged copy, but let the viewer key its captured
@@ -1500,17 +1522,17 @@ public class FileOpener {
     private void showPdfViewer(File file, String fileName) {
         withReadableCopy(file, readable -> {
             if (readable == null || readable.length() < 4) {
-                Extensions.showMessage(context, R.string.cannot_open_item);
+                feedback(R.string.cannot_open_item);
                 return;
             }
             try (FileInputStream fis = new FileInputStream(readable)) {
                 byte[] header = new byte[4];
                 if (fis.read(header) != 4 || header[0] != '%' || header[1] != 'P' || header[2] != 'D' || header[3] != 'F') {
-                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    feedback(R.string.cannot_open_item);
                     return;
                 }
             } catch (Exception e) {
-                Extensions.showMessage(context, R.string.cannot_open_item);
+                feedback(R.string.cannot_open_item);
                 return;
             }
             Intent intent = new Intent(context, io.github.abdurazaaqmohammed.ui.viewer.PdfViewerActivity.class)
@@ -1523,17 +1545,17 @@ public class FileOpener {
     private void showEpubReader(File file, String fileName) {
         withReadableCopy(file, readable -> {
             if (readable == null || readable.length() < 4) {
-                Extensions.showMessage(context, R.string.cannot_open_item);
+                feedback(R.string.cannot_open_item);
                 return;
             }
             try (FileInputStream fis = new FileInputStream(readable)) {
                 byte[] header = new byte[2];
                 if (fis.read(header) != 2 || header[0] != 'P' || header[1] != 'K') {
-                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    feedback(R.string.cannot_open_item);
                     return;
                 }
             } catch (Exception e) {
-                Extensions.showMessage(context, R.string.cannot_open_item);
+                feedback(R.string.cannot_open_item);
                 return;
             }
             Intent intent = new Intent(context,
@@ -1553,13 +1575,18 @@ public class FileOpener {
     }
 
 
-    private int detectElfMachine(File file) {
+    /** ELF {@code e_machine} half-word of {@code file}, or -1 when not a parseable ELF. */
+    public static int elfMachineOf(File file) {
         try (RandomAccessFile raf = new RandomAccessFile(file, "r");
              ElfParser elf = new ElfParser(raf)) {
             return elf.machine;
         } catch (Exception ignored) {
             return -1;
         }
+    }
+
+    private int detectElfMachine(File file) {
+        return elfMachineOf(file);
     }
 
     private boolean isValidElfFile(File file) {
@@ -1675,7 +1702,7 @@ public class FileOpener {
             boolean handedOff = false;
             try {
                 if (readable == null || !readable.isFile()) {
-                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    feedback(R.string.cannot_open_item);
                     return;
                 }
                 List<File> files = new ArrayList<>();
@@ -1687,7 +1714,7 @@ public class FileOpener {
                         if (fallbackCopy != null) {
                             try { fallbackCopy.delete(); } catch (Exception ignored) {}
                         }
-                        Extensions.showMessage(context, R.string.cannot_open_item);
+                        feedback(R.string.cannot_open_item);
                         return;
                     }
                     List<Uri> single = new ArrayList<>();
@@ -1786,14 +1813,14 @@ public class FileOpener {
      */
     private void openClassViewer(File file, String fileName, File zipFile, String zipEntryPath) {
         if (file == null) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         withReadableCopy(file, readable -> {
-            Intent intent = io.github.abdurazaaqmohammed.ui.viewer.ClassFileViewerActivity
+            Intent intent = io.github.abdurazaaqmohammed.re.bytecode.ClassFileViewerActivity
                     .intent(context, readable, fileName, zipFile, zipEntryPath);
             if (zipFile != null && zipEntryPath != null && !zipEntryPath.isEmpty()) {
-                context.startActivityForResult(intent, 757);
+                context.startActivityForResult(intent, ReContract.REQUEST_CODE_MODIFIED_FILE);
             } else {
                 context.startActivity(intent);
             }
@@ -1806,10 +1833,10 @@ public class FileOpener {
     }
 
     private void openNativeRe(File file, File originalFile, File archive, String entry) {
-        File orig = originalFile != null ? originalFile : file;
-        File stagedArchive = archive != null ? archive : DexTools.archiveForStagedFile(orig.getPath());
-        Intent intent = NativeReActivity.intent(context, file, orig, stagedArchive, entry);
-        context.startActivityForResult(intent, 757);
+        Intent intent = ReGatewayHolder.gateway()
+                .nativeReIntent(context, file, originalFile, archive, entry);
+        if (intent == null) return;
+        context.startActivityForResult(intent, ReContract.REQUEST_CODE_MODIFIED_FILE);
         notifyFileOpened(file);
     }
 
@@ -1818,17 +1845,11 @@ public class FileOpener {
     }
 
     private void openArm64Disassembler(File file, File originalFile, File archive, String entry) {
-        File orig = originalFile != null ? originalFile : file;
-        File stagedArchive = archive != null ? archive : DexTools.archiveForStagedFile(orig.getPath());
-        Intent intent = new Intent(context, Arm64DisassemblerActivity.class)
-                .putExtra(Arm64DisassemblerActivity.EXTRA_SO_PATH, file.getAbsolutePath())
-                .putExtra(Arm64DisassemblerActivity.EXTRA_ORIGINAL_PATH, orig.getAbsolutePath());
-        if (stagedArchive != null) {
-            intent.putExtra("zipFilePath", stagedArchive.getAbsolutePath());
-        }
-        if (entry != null) intent.putExtra("zipEntryPath", entry);
-        if (context instanceof MainActivity) {
-            ((MainActivity) context).startActivityForResult(intent, 757);
+        Intent intent = ReGatewayHolder.gateway()
+                .arm64DisassemblerIntent(context, file, originalFile, archive, entry);
+        if (intent == null) return;
+        if (context instanceof ReHost) {
+            ((ReHost) context).startActivityForResult(intent, ReContract.REQUEST_CODE_MODIFIED_FILE);
         } else {
             context.startActivity(intent);
         }
@@ -1964,18 +1985,27 @@ public class FileOpener {
             final String infoText = sb.toString();
             AppExecutors.runOnUiIfAlive(context, () -> {
                 pm.dismiss();
-                new MaterialAlertDialogBuilder(context)
+                MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+                android.content.Context dialogContext = builder.getContext();
+                TextView body = new TextView(dialogContext);
+                AppFont.applyTo(body);
+                body.setText(infoText);
+                body.setTextIsSelectable(true);
+                int pad = (int) (16 * dialogContext.getResources().getDisplayMetrics().density);
+                body.setPadding(pad, pad / 2, pad, pad);
+                ScrollView scroll = new ScrollView(dialogContext);
+                scroll.addView(body);
+                applyDialogChrome(DialogUtil.showHorizontal(builder
                         .setTitle("Kernel Info: " + fileName)
-                        .setMessage(infoText)
+                        .setView(scroll)
                         .setPositiveButton(android.R.string.ok, null)
                         .setNeutralButton("📋 Copy", (d, w) -> {
                             ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
                             if (cm != null) {
                                 cm.setPrimaryClip(ClipData.newPlainText("Kernel Info", infoText));
-                                Extensions.showMessage(context, R.string.copied);
+                                feedback(R.string.copied);
                             }
-                        })
-                        .show();
+                        })));
             });
         });
     }
@@ -2041,7 +2071,7 @@ public class FileOpener {
                 out.delete();
                 pm.dismiss();
                 context.handler.post(() -> {
-                    Extensions.showMessage(context, R.string.xml_formatted);
+                    feedback(R.string.xml_formatted);
                     context.loadFolderInPane(original.getParentFile(), pane1);
                 });
             } catch (Exception e) {
@@ -2108,7 +2138,7 @@ public class FileOpener {
         } catch (Exception ignored) {
         }
         if (asRoot && !rootAvailable) {
-            Extensions.showMessage(context, R.string.sh_root_unavailable);
+            feedback(R.string.sh_root_unavailable);
             return;
         }
 
@@ -2176,7 +2206,7 @@ public class FileOpener {
                 Set<String> paths = new HashSet<>(prefs.getStringSet("signature_key_paths", new HashSet<>()));
                 paths.add(dest.getAbsolutePath());
                 prefs.edit().putStringSet("signature_key_paths", paths).putString("keyPath", dest.getAbsolutePath()).apply();
-                context.handler.post(() -> Extensions.showMessage(context, R.string.signature_file_set));
+                context.handler.post(() -> feedback(R.string.signature_file_set));
             } catch (Exception e) {
                 new ErrorUtil(context).showError(e);
             }
@@ -2345,7 +2375,8 @@ public class FileOpener {
             } else if (isCompareDiffName(fileName)) {
                 openCompareDex(file);
             } else if (fileName.equals("libapp.so") || fileName.equals("libflutter.so")) {
-                withReadableCopy(file, readable -> FlutterToolsDialog.showForLibrary(context, readable, fileName));
+                withReadableCopy(file, readable -> ReGatewayHolder.gateway()
+                        .showFlutterToolsDialog(context, readable, fileName));
             } else if (ext.equals(".db") || ext.equals(".sqlite") || ext.equals(".sqlite3") || ext.equals(".db3")
                     || fileName.endsWith(".realm")
                     || isDatabaseFile(file, fileName)) {
@@ -2372,7 +2403,7 @@ public class FileOpener {
 
         String msg = context.getString(R.string.unsparse_image_msg) + sizeStr;
 
-        new MaterialAlertDialogBuilder(context)
+        applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(context)
                 .setTitle(R.string.unsparse_image_title)
                 .setMessage(msg)
                 .setPositiveButton(R.string.unsparse_btn, (d, w) -> {
@@ -2400,7 +2431,7 @@ public class FileOpener {
                                 public void onError(String error) {
                                     AppExecutors.runOnUiIfAlive(context, () -> {
                                         pm.dismiss();
-                                        Extensions.showMessage(context, "Error: " + error);
+                                        feedback(context.getString(R.string.fileopener_error, error));
                                     });
                                 }
 
@@ -2408,8 +2439,8 @@ public class FileOpener {
                                 public void onSuccess(File result) {
                                     AppExecutors.runOnUiIfAlive(context, () -> {
                                         pm.dismiss();
-                                        Extensions.showMessage(context,
-                                                context.getString(R.string.unsparsed_success, result.getName()));
+                                        feedback(context.getString(
+                                                R.string.unsparsed_success, result.getName()));
                                         context.reloadCurrentFolder();
                                     });
                                 }
@@ -2417,26 +2448,39 @@ public class FileOpener {
                         } catch (Exception e) {
                             AppExecutors.runOnUiIfAlive(context, () -> {
                                 pm.dismiss();
-                                Extensions.showMessage(context, "Unsparse failed: " + e.getMessage());
+                                feedback(context.getString(R.string.unsparse_failed, e.getMessage()));
                             });
                         }
                     });
                 })
                 .setNegativeButton(android.R.string.cancel, null)
-                .setNeutralButton(R.string.open_with, (d, w) -> openWithDefaultOrDialog(file, fileName))
-                .show();
+                .setNeutralButton(R.string.open_with, (d, w) -> openWithDefaultOrDialog(file, fileName))));
     }
 
     private File stageZipEntry(ZipEntryInfo zipEntry) throws IOException {
         if (zipEntry == null || zipEntry.isDirectory() || zipEntry.getFullPath() == null) throw new IOException(context.getString(R.string.cannot_open_item));
         File out = new File(context.getCacheDir(), "zip_entry_" + System.currentTimeMillis() + "_" + zipEntry.getName().replaceAll("[^a-zA-Z0-9._-]", "_"));
+        ArchiveStagingSession stagedSession = ArchiveStagingStore.getSession(zipEntry.getZipFile());
+        if (stagedSession != null && !stagedSession.isEmpty()) {
+            List<ArchiveBrowseUtil.RawEntry> baseEntries = ArchiveBrowseUtil.listEntries(
+                    zipEntry.getZipFile(), ArchiveBrowseUtil.getCachedPassword(zipEntry.getZipFile()));
+            ArchiveStagingSession.ResolvedEntry resolved = ArchiveStagingStore.resolveEntry(stagedSession, baseEntries, zipEntry.getFullPath());
+            if (resolved != null && resolved.stagedPayloadFile() != null && resolved.stagedPayloadFile().isFile()) {
+                FileUtils.copyFile(resolved.stagedPayloadFile(), out);
+                return out;
+            }
+            String origin = resolved != null && resolved.originBasePath() != null
+                    ? resolved.originBasePath() : zipEntry.getFullPath();
+            ArchivePasswordPrompt.extractEntry(context, zipEntry.getZipFile(), origin, out);
+            return out;
+        }
         ArchivePasswordPrompt.extractEntry(context, zipEntry.getZipFile(), zipEntry.getFullPath(), out);
         return out;
     }
 
     public void shareZipEntry(Object item, String fileName) {
         if (!(item instanceof ZipEntryInfo)) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         AppExecutors.io().execute(() -> {
@@ -2485,7 +2529,7 @@ public class FileOpener {
                     if (uris.isEmpty()) {
                         if (wasCancelled) return;
                         if (finalFailure != null) new ErrorUtil(context).showError(finalFailure);
-                        else Extensions.showMessage(context, R.string.cannot_open_item);
+                        else feedback(R.string.cannot_open_item);
                         return;
                     }
                     if (uris.size() == 1) {
@@ -2509,7 +2553,7 @@ public class FileOpener {
 
     public void openWithZipEntry(Object item, String fileName) {
         if (!(item instanceof ZipEntryInfo)) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         final ZipEntryInfo entry = (ZipEntryInfo) item;
@@ -2614,12 +2658,12 @@ public class FileOpener {
 
         Runnable showInitial = () -> {
             if (shown.compareAndSet(false, true)) {
-                AlertDialog d = new MaterialAlertDialogBuilder(context)
+                AlertDialog d = DialogUtil.showHorizontal(BaseDialog.builder(context)
                         .setTitle(R.string.share_zip)
                         .setMessage(context.getString(R.string.confirm_share_zip, baseName))
                         .setPositiveButton(R.string.share, (dia, w) -> onConfirm.run())
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show();
+                        .setNegativeButton(android.R.string.cancel, null));
+                applyDialogChrome(d);
                 dialogRef.set(d);
             }
         };
@@ -2633,12 +2677,11 @@ public class FileOpener {
             context.handler.post(() -> {
                 context.handler.removeCallbacks(showInitial);
                 if (shown.compareAndSet(false, true)) {
-                    new MaterialAlertDialogBuilder(context)
+                    applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(context)
                             .setTitle(R.string.share_zip)
                             .setMessage(context.getString(R.string.confirm_share_zip, nameWithSize))
                             .setPositiveButton(R.string.share, (dia, w) -> onConfirm.run())
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .show();
+                            .setNegativeButton(android.R.string.cancel, null)));
                 } else {
                     AlertDialog d = dialogRef.get();
                     if (d != null && d.isShowing()) {
@@ -2902,12 +2945,12 @@ public class FileOpener {
 
         Runnable showInitial = () -> {
             if (shown.compareAndSet(false, true)) {
-                AlertDialog d = new MaterialAlertDialogBuilder(context)
+                AlertDialog d = DialogUtil.showHorizontal(BaseDialog.builder(context)
                         .setTitle(R.string.share_zip)
                         .setMessage(context.getString(R.string.confirm_share_zip, entry.getName()))
                         .setPositiveButton(R.string.share, (dia, w) -> doShareZipFolderAsZip(entry))
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show();
+                        .setNegativeButton(android.R.string.cancel, null));
+                applyDialogChrome(d);
                 dialogRef.set(d);
             }
         };
@@ -2921,12 +2964,11 @@ public class FileOpener {
             context.handler.post(() -> {
                 context.handler.removeCallbacks(showInitial);
                 if (shown.compareAndSet(false, true)) {
-                    new MaterialAlertDialogBuilder(context)
+                    applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(context)
                             .setTitle(R.string.share_zip)
                             .setMessage(context.getString(R.string.confirm_share_zip, nameWithSize))
                             .setPositiveButton(R.string.share, (dia, w) -> doShareZipFolderAsZip(entry))
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .show();
+                            .setNegativeButton(android.R.string.cancel, null)));
                 } else {
                     AlertDialog d = dialogRef.get();
                     if (d != null && d.isShowing()) {
@@ -2954,19 +2996,47 @@ public class FileOpener {
                 File extractTarget = new File(stageExtractDir, entry.getName());
                 extractTarget.mkdirs();
 
-                try (ZipFile srcZip = ZipCompat.openZip(entry.getZipFile())) {
-                    String prefix = entry.getFullPath();
-                    if (!prefix.endsWith("/")) prefix += "/";
-                    for (FileHeader fh : srcZip.getFileHeaders()) {
-                        if (fh.getFileName().startsWith(prefix)) {
-                            String rel = fh.getFileName().substring(prefix.length());
-                            if (rel.isEmpty()) continue;
-                            if (fh.isDirectory()) {
-                                new File(extractTarget, rel).mkdirs();
+                String prefix = entry.getFullPath();
+                if (!prefix.endsWith("/")) prefix += "/";
+                ArchiveStagingSession stagedSession = ArchiveStagingStore.getSession(entry.getZipFile());
+                if (stagedSession != null && !stagedSession.isEmpty()) {
+                    List<ArchiveBrowseUtil.RawEntry> baseEntries = ArchiveBrowseUtil.listEntries(
+                            entry.getZipFile(), ArchiveBrowseUtil.getCachedPassword(entry.getZipFile()));
+                    List<ArchiveBrowseUtil.RawEntry> overlay = ArchiveStagingStore.applyOverlay(stagedSession, baseEntries);
+                    for (ArchiveBrowseUtil.RawEntry re : overlay) {
+                        if (!re.path().startsWith(prefix)) continue;
+                        String rel = re.path().substring(prefix.length());
+                        if (rel.isEmpty()) continue;
+                        File dest = new File(extractTarget, rel);
+                        if (re.isDirectory()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            dest.mkdirs();
+                        } else {
+                            if (dest.getParentFile() != null) //noinspection ResultOfMethodCallIgnored
+                                dest.getParentFile().mkdirs();
+                            ArchiveStagingSession.ResolvedEntry resolved = ArchiveStagingStore.resolveEntry(stagedSession, baseEntries, re.path());
+                            if (resolved != null && resolved.stagedPayloadFile() != null && resolved.stagedPayloadFile().isFile()) {
+                                FileUtils.copyFile(resolved.stagedPayloadFile(), dest);
                             } else {
-                                File dest = new File(extractTarget, rel);
-                                if (dest.getParentFile() != null) dest.getParentFile().mkdirs();
-                                srcZip.extractFile(fh, extractTarget.getAbsolutePath(), rel);
+                                String origin = resolved != null && resolved.originBasePath() != null
+                                        ? resolved.originBasePath() : re.path();
+                                ArchivePasswordPrompt.extractEntry(context, entry.getZipFile(), origin, dest);
+                            }
+                        }
+                    }
+                } else {
+                    try (ZipFile srcZip = ZipCompat.openZip(entry.getZipFile())) {
+                        for (FileHeader fh : srcZip.getFileHeaders()) {
+                            if (fh.getFileName().startsWith(prefix)) {
+                                String rel = fh.getFileName().substring(prefix.length());
+                                if (rel.isEmpty()) continue;
+                                if (fh.isDirectory()) {
+                                    new File(extractTarget, rel).mkdirs();
+                                } else {
+                                    File dest = new File(extractTarget, rel);
+                                    if (dest.getParentFile() != null) dest.getParentFile().mkdirs();
+                                    srcZip.extractFile(fh, extractTarget.getAbsolutePath(), rel);
+                                }
                             }
                         }
                     }
@@ -3022,13 +3092,13 @@ public class FileOpener {
 
     public void withReadableCopy(File file, ReadableCallback cb) {
         if (file == null) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         if (SafFs.isSaf(file)) {
             // A provider document is answered by staging a real copy first;
             // every handler below then works on it unchanged.
-            Extensions.showMessage(context, R.string.reading_from_provider);
+            feedback(R.string.reading_from_provider);
             AppExecutors.io().execute(() -> {
                 try {
                     File staged = PrivilegeManager.Staging.stageForRead(context, file.getAbsolutePath());
@@ -3071,7 +3141,7 @@ public class FileOpener {
             return;
         }
         if (!PrivilegeManager.Files.fileOpsOn(context) && io.github.abdurazaaqmohammed.privilege.internal.AccessManager.active(context) == io.github.abdurazaaqmohammed.privilege.internal.AccessManager.Backend.NONE) {
-            Extensions.showMessage(context, R.string.cannot_open_permission_denied);
+            feedback(R.string.cannot_open_permission_denied);
             return;
         }
         // Copying through the privileged backend can take a while for large
@@ -3080,7 +3150,7 @@ public class FileOpener {
         // it as soon as the copy settles.
         Runnable stagedNotice = () -> {
             if (!context.isFinishing() && !context.isDestroyed()) {
-                Extensions.showMessage(context, R.string.reading_with_elevated_access);
+                feedback(R.string.reading_with_elevated_access);
             }
         };
         context.handler.postDelayed(stagedNotice, 600);
@@ -3132,7 +3202,7 @@ public class FileOpener {
             i.putExtra("rootOriginalPath", original.getAbsolutePath());
             // The editor saves through PrivilegeManager.Staging.writeBack, which streams a
             // provider path back into its document; say so instead of "root".
-            if (announce) Extensions.showMessage(context, stagedOpenedMessage(original));
+            if (announce) feedback(stagedOpenedMessage(original));
         }
         return i;
     }
@@ -3177,7 +3247,7 @@ public class FileOpener {
 
     private void openTextEditorWithOriginal(File readable, File original) {
         if (readable == null || !readable.isFile()) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         File orig = original != null ? original : readable;
@@ -3188,7 +3258,7 @@ public class FileOpener {
 
     private void openPagedTextEditor(File readable, File original) {
         if (readable == null || !readable.isFile()) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         File orig = original != null ? original : readable;
@@ -3196,7 +3266,7 @@ public class FileOpener {
                 .putExtra("path", readable.getAbsolutePath());
         if (!readable.getAbsolutePath().equals(orig.getAbsolutePath())) {
             intent.putExtra("rootOriginalPath", orig.getAbsolutePath());
-            Extensions.showMessage(context, stagedOpenedMessage(orig));
+            feedback(stagedOpenedMessage(orig));
         }
         context.startActivity(intent);
     }
@@ -3207,7 +3277,7 @@ public class FileOpener {
 
     private void openHexEditorWithOriginal(File readable, File original, long offset) {
         if (readable == null || !readable.isFile()) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         File orig = original != null ? original : readable;
@@ -3218,7 +3288,7 @@ public class FileOpener {
         }
         if (!readable.getAbsolutePath().equals(orig.getAbsolutePath())) {
             i.putExtra("rootOriginalPath", orig.getAbsolutePath());
-            Extensions.showMessage(context, stagedOpenedMessage(orig));
+            feedback(stagedOpenedMessage(orig));
         }
         context.startActivity(i);
         notifyFileOpened(readable);
@@ -3235,7 +3305,8 @@ public class FileOpener {
             context.startActivityForResult(new Intent(context, TextEditorActivity.class)
                     .putExtra("zf", zipFile.getPath())
                     .putExtra("zipEntryPath", zipEntryPath)
-                    .putExtra("path", file.getAbsolutePath()), 757);
+                    .putExtra("path", file.getAbsolutePath()),
+                    ReContract.REQUEST_CODE_MODIFIED_FILE);
             return;
         }
         openTextEditorRootAware(file);
@@ -3258,9 +3329,9 @@ public class FileOpener {
             }
             if (!readable.getAbsolutePath().equals(file.getAbsolutePath())) {
                 i.putExtra("rootOriginalPath", file.getAbsolutePath());
-                Extensions.showMessage(context, stagedOpenedMessage(file));
+                feedback(stagedOpenedMessage(file));
             }
-            if (zipFile != null || zipEntryPath != null) context.startActivityForResult(i, 757);
+            if (zipFile != null || zipEntryPath != null) context.startActivityForResult(i, ReContract.REQUEST_CODE_MODIFIED_FILE);
             else context.startActivity(i);
             notifyFileOpened(readable);
         });
@@ -3339,20 +3410,20 @@ public class FileOpener {
                                             if (!apkFiles.isEmpty()) {
                                                 InstallUtil.installSplitApksWithDialog(context, apkFiles, displayName);
                                             } else {
-                                                AppExecutors.runOnUiIfAlive(context, () -> Extensions.showMessage(context, R.string.no_apk_files_found));
+                                                AppExecutors.runOnUiIfAlive(context, () -> feedback(R.string.no_apk_files_found));
                                             }
                                         } catch (OutOfMemoryError oom) {
                                             // Errors are not caught below; a huge
                                             // .apks should fail with a message,
                                             // not a crash.
-                                            AppExecutors.runOnUiIfAlive(context, () -> Extensions.showMessage(context, R.string.out_of_memory_operation));
+                                            AppExecutors.runOnUiIfAlive(context, () -> feedback(R.string.out_of_memory_operation));
                                         } catch (Exception e) {
                                             AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
                                         }
                                     });
                                 } else {
-                                    Extensions.showMessage(context, "Installing split APKs is not supported on this version of Android :(");
-                                    context.handler.postDelayed(() -> Extensions.showMessage(context, "You could try merging the APK then installing it"), 1500);
+                                    feedback(context.getString(R.string.split_install_unsupported));
+                                    context.handler.postDelayed(() -> feedback(context.getString(R.string.split_install_hint)), 1500);
                                 }
                                 break;
                             case 1:
@@ -3388,7 +3459,7 @@ public class FileOpener {
                                                 if (apkTools != null) apkTools.showApkInfoDialog(finalTmpApk, baseName, true);
                                             });
                                         } else {
-                                            AppExecutors.runOnUiIfAlive(context, () -> Extensions.showMessage(context, R.string.no_apk_files_found));
+                                            AppExecutors.runOnUiIfAlive(context, () -> feedback(R.string.no_apk_files_found));
                                         }
                                     } catch (Exception e) {
                                         AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
@@ -3406,44 +3477,28 @@ public class FileOpener {
     }
 
     private void showArscOpenWith(File arscFile, File apkFile, String entryPath, String sourceFilePath) {
+        ReGateway re = ReGatewayHolder.gateway();
         String[] options = {context.rss.getString(R.string.arsc_editor_plus), context.rss.getString(R.string.arsc_editor), context.rss.getString(R.string.translation_mode), context.rss.getString(R.string.resource_querier)};
         String[] modes = {
-                ArscEditorPlusActivity.MODE_PLUS,
-                ArscEditorPlusActivity.MODE_EDITOR,
-                ArscEditorPlusActivity.MODE_TRANSLATE,
-                ArscEditorPlusActivity.MODE_QUERIER};
+                ReContract.ARSC_MODE_PLUS,
+                ReContract.ARSC_MODE_EDITOR,
+                ReContract.ARSC_MODE_TRANSLATE,
+                ReContract.ARSC_MODE_QUERIER};
         dialogUtil.styleAlertDialog(dialogUtil.getDialogBuilder()
                 .setTitle(R.string.open_with)
                 .setSingleChoiceItems(options, -1, (dialog, which) -> {
                     dialog.dismiss();
-                    if (ArscEditorPlusActivity.MODE_TRANSLATE.equals(modes[which])) {
-                        Intent arscIntent = new Intent(context, ArscTranslationActivity.class)
-                                .putExtra("path", arscFile.getAbsolutePath())
-                                .putExtra("apkPath", apkFile == null ? null : apkFile.getAbsolutePath())
-                                .putExtra("zipEntryPath", entryPath);
-                        if (apkFile == null && sourceFilePath != null) {
-                            arscIntent.putExtra("sourceFilePath", sourceFilePath);
-                        }
-                        if (apkFile != null) context.startActivityForResult(arscIntent, 757);
-                        else context.startActivity(arscIntent);
-                        return;
-                    }
-                    Class<?> target = ArscEditorPlusActivity.MODE_EDITOR.equals(modes[which])
-                            ? ArscEditorActivity.class
-                            : ArscEditorPlusActivity.class;
-                    Intent arscIntent = new Intent(context, target)
-                            .putExtra("path", arscFile.getAbsolutePath())
-                            .putExtra("apkPath", apkFile == null ? null : apkFile.getAbsolutePath())
-                            .putExtra("zipEntryPath", entryPath)
-                            .putExtra("arscMode", modes[which]);
+                    Intent arscIntent = ReContract.ARSC_MODE_TRANSLATE.equals(modes[which])
+                            ? re.arscTranslationIntent(context, arscFile, apkFile, entryPath, sourceFilePath)
+                            : re.arscEditorIntent(context, modes[which], arscFile, apkFile, entryPath, sourceFilePath);
+                    if (arscIntent == null) return;
                     // Outside an archive the editor edits a staged copy and writes
                     // it back over sourceFilePath when the user exits after saving.
                     if (apkFile == null && sourceFilePath != null) {
-                        arscIntent.putExtra("sourceFilePath", sourceFilePath);
                         context.startActivity(arscIntent);
                         return;
                     }
-                    if (apkFile != null) context.startActivityForResult(arscIntent, 757);
+                    if (apkFile != null) context.startActivityForResult(arscIntent, ReContract.REQUEST_CODE_MODIFIED_FILE);
                     else context.startActivity(arscIntent);
                 }).create());
     }

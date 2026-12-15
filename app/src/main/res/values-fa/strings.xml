@@ -10,7 +10,6 @@
     <string name="accent_color">رنگ تأکیدی</string>
     <string name="accent_custom_value">سفارشی (%1$s)</string>
     <string name="accent_follow_material">پیروی از رنگ متریال</string>
-    <string name="access_mode">حالت دسترسی</string>
     <string name="accessibility_permission_description">لطفاً خدمات دسترسی را برای %1$s فعال کنید تا بتوانید از ناظر لایه (Layout Inspector) استفاده کنید.</string>
     <string name="accessibility_permission_title">قابلیت دسترسی</string>
     <string name="accessibility_service_description">ما از خدمات دسترسی برای پایش رویدادهای تغییر وضعیت پنجره استفاده می‌کنیم. تمام اطلاعات به‌صورت محلی پردازش می‌شوند و هیچ‌گونه گزارشی ذخیره نمی‌گردد.</string>
@@ -182,7 +181,6 @@
     <string name="archive_viewer">مشاهده‌گر بایگانی</string>
     <string name="arsc_backup_x">پشتیبان: %1$s</string>
     <string name="arsc_copy_id">شناسه</string>
-    <string name="arsc_differences">تفاوت‌های ARSC</string>
     <string name="arsc_edit_x">ویرایش %1$s</string>
     <string name="arsc_editor">ویرایش ARSC</string>
     <string name="arsc_editor_plus">ویرایش کامل ARSC</string>
@@ -1598,7 +1596,6 @@
     <string name="playback_error">خطای پخش</string>
     <string name="player_settings">تنظیمات پخش‌کننده</string>
     <string name="plugin_create_shortcut">ایجاد میانبر</string>
-    <string name="plugin_expand">گسترش</string>
     <string name="plugin_info">اطلاعات افزونه</string>
     <string name="plugin_infos">افزونه‌ها در قالب برنامه‌های اندروید توسعه می‌یابند. با نصب هر یک از آن‌ها، نام آن در این فهرست ظاهر خواهد شد. در نخستین نوبت استفاده، از شما خواسته می‌شود تا اثر انگشت گواهی آن را با آنچه توسط توسعه‌دهنده منتشر شده است، تطبیق داده و تأیید کنید. در صورت تغییر این اثر انگشت، به شما هشدار داده خواهد شد. یک افزونه می‌تواند مواردی را به نوار کناری، بخش تنظیمات، فهرست پرونده، ویرایشگر متن یا جعبه گفتگوی APK اضافه کند. هر افزونه در پردازش اختصاصی خود و با دسترسی‌های مختص به خود اجرا می‌شود؛ بنابراین، تا زمانی که صراحتاً اجازه دسترسی به ذخیره‌سازی را به آن ندهید، افزونه نمی‌تواند پرونده‌های شما را بخواند. برای ساخت آن، ماژول samples/plugin-sample را رونوشت کنید، قلاب‌های (hooks) مورد استفاده خود را در پرونده manifest تعریف نمایید و از رشته‌های قرارداد موجود در PluginContracts پیروی کنید. سپس یک پرونده APK بسازید، آن را در هر مکانی میزبانی کنید و اثر انگشت آن را با کاربران خود به اشتراک بگذارید.</string>
 
@@ -1796,7 +1793,6 @@
 %s</string>
     <string name="saf_transfer_unsupported">پوشه‌ها و مدخل‌های بایگانی هنوز قابل انتقال به مکان ارائه‌دهنده نیستند — پرونده‌ها را یکی‌یکی رونوشت کنید</string>
     <string name="safety_warning_title">⚠️ هشدار ایمنی</string>
-    <string name="same_pane_copy_hint">رونوشت: در همین پنجره به پوشه مقصد بروید، سپس روی جای‌گذاری ضربه بزنید</string>
     <string name="same_pane_invalid_target">نمی‌توان پوشه را به زیرپوشه خودش جابه‌جا کرد</string>
     <string name="same_pane_move_hint">جابه‌جایی: در همین پنجره به پوشه مقصد بروید، سپس روی جای‌گذاری ضربه بزنید</string>
     <string name="same_pane_target_gone">پوشه مقصد دیگر در دسترس نیست</string>
@@ -2222,28 +2218,18 @@
 
     <string name="tools_hub_get">دریافت</string>
 
-    <string name="tools_hub_installed_toast">‏%1$s نصب شد</string>
     <string name="tools_hub_loading">در حال بارگذاری</string>
 
-    <string name="tools_hub_not_apk">این یک پرونده apk نیست</string>
     <string name="tools_hub_not_trusted">مورد اعتماد نیست</string>
-    <string name="tools_hub_open">باز کردن</string>
 
-    <string name="tools_hub_pick_apk">انتخاب %1$s.apk</string>
-    <string name="tools_hub_refresh_failed">تازه‌سازی نشد، کارنمای ذخیره شده حفظ شد</string>
-    <string name="tools_hub_refresh_packs">تازه‌سازی بسته‌ها</string>
-    <string name="tools_hub_refreshing">در حال تازه‌سازی کارنمای بسته‌ها...</string>
     <string name="tools_hub_remove">حذف</string>
     <string name="tools_hub_remove_msg">این بسته و %1$d ابزار آن حذف شود؟</string>
 
     <string name="tools_hub_status">وضعیت:</string>
 
     <string name="tools_hub_theme">طرح زمینه</string>
-    <string name="tools_hub_tool_packs">بسته‌های ابزار</string>
     <string name="tools_hub_trust">اعتماد</string>
     <string name="tools_hub_trusted">مورد اعتماد</string>
-    <string name="tools_hub_update">به‌روزرسانی</string>
-    <string name="tools_hub_updated">کارنما به‌روز شد</string>
     <string name="tools_section">ابزارها</string>
     <string name="top">بالا</string>
     <string name="top_to_bottom">بالا به پایین</string>

@@ -100,7 +100,13 @@ public abstract class Chunk<H extends Chunk.Header> {
 
     public Context getContext() {
         if (context!=null) return context;
-        return getParent().getContext();
+        Chunk p = getParent();
+        return p != null ? p.getContext() : null;
+    }
+
+    /** True when a context is attached to this chunk or one of its parents. */
+    public boolean hasContext() {
+        return context != null || (getParent() != null && getParent().hasContext());
     }
 
     public int calc() {

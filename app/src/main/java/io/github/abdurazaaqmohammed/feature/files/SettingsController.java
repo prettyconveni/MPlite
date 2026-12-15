@@ -1,24 +1,58 @@
 package io.github.abdurazaaqmohammed.feature.files;
 
 
-import io.github.abdurazaaqmohammed.ui.common.util.Haptics;
-import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
-import io.github.abdurazaaqmohammed.feature.system.DeadManProtectedRulesDialog;
-import io.github.abdurazaaqmohammed.privilege.api.DeadManProtectionManager;
-import io.github.abdurazaaqmohammed.feature.apk.InstallerConfig;
-import io.github.abdurazaaqmohammed.util.misc.SettingsAutoBackupManager;
-import io.github.abdurazaaqmohammed.util.misc.SettingsBackupHelper;
-import io.github.abdurazaaqmohammed.ui.main.SignatureKeyDialog;
-import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
+import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.data.prefs.BottomBarItems;
 import io.github.abdurazaaqmohammed.data.prefs.BottomBarOverflowMode;
+import io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs;
+import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
+import io.github.abdurazaaqmohammed.data.prefs.WorkingModePrefs;
+import io.github.abdurazaaqmohammed.feature.apk.InstallerConfig;
 import io.github.abdurazaaqmohammed.feature.files.BottomBarButtonCatalog.BarScope;
+import io.github.abdurazaaqmohammed.feature.system.DeadManProtectedRulesDialog;
+import io.github.abdurazaaqmohammed.plugins.ext.ExtensionRegistry;
+import io.github.abdurazaaqmohammed.plugins.ext.SettingAction;
+import io.github.abdurazaaqmohammed.plugins.ext.SettingToggle;
+import io.github.abdurazaaqmohammed.plugins.ipc.ExternalActions;
+import io.github.abdurazaaqmohammed.plugins.ipc.PluginContracts;
+import io.github.abdurazaaqmohammed.plugins.ipc.PluginTrust;
+import io.github.abdurazaaqmohammed.plugins.themes.ThemePacks;
+import io.github.abdurazaaqmohammed.privilege.api.DeadManProtectionManager;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.theme.BuiltInThemes;
+import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
+import androidx.appcompat.app.AlertDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.Haptics;
+import io.github.abdurazaaqmohammed.ui.common.util.ThemeDialogs;
+import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
+import io.github.abdurazaaqmohammed.ui.main.FileMenuCustomizer;
+import io.github.abdurazaaqmohammed.ui.main.FileMenuOrder;
+import io.github.abdurazaaqmohammed.ui.main.MainActivity;
+import io.github.abdurazaaqmohammed.ui.main.PaneHighlightView;
+import io.github.abdurazaaqmohammed.ui.main.SignatureKeyDialog;
+import io.github.abdurazaaqmohammed.ui.main.UIHelper;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingStore;
+import io.github.abdurazaaqmohammed.util.io.FileUtils;
+import io.github.abdurazaaqmohammed.util.io.RecycleBin;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.util.misc.CloudBackupParser;
+import io.github.abdurazaaqmohammed.util.misc.CloudBackupTrigger;
+import io.github.abdurazaaqmohammed.util.misc.SettingsAutoBackupManager;
+import io.github.abdurazaaqmohammed.util.misc.SettingsBackupHelper;
 import io.github.abdurazaaqmohammed.util.misc.UpdateUtil;
+import io.github.abdurazaaqmohammed.util.text.FileSize;
+import io.github.abdurazaaqmohammed.util.text.PackageGuards;
 
 
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -27,6 +61,7 @@ import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -58,36 +93,9 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.card.MaterialCardView;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.textfield.TextInputEditText;
 
-import io.github.abdurazaaqmohammed.ui.main.MainActivity;
-import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.ui.main.FileMenuCustomizer;
-import io.github.abdurazaaqmohammed.ui.main.FileMenuOrder;
-import io.github.abdurazaaqmohammed.plugins.themes.ThemePacks;
-import io.github.abdurazaaqmohammed.ui.common.theme.BuiltInThemes;
-import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
-import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
-import io.github.abdurazaaqmohammed.ui.common.util.ThemeDialogs;
-import io.github.abdurazaaqmohammed.plugins.ext.ExtensionRegistry;
-import io.github.abdurazaaqmohammed.plugins.ext.SettingAction;
-import io.github.abdurazaaqmohammed.plugins.ext.SettingToggle;
-import io.github.abdurazaaqmohammed.util.text.FileSize;
-import io.github.abdurazaaqmohammed.plugins.ipc.ExternalActions;
-import io.github.abdurazaaqmohammed.plugins.ipc.PluginContracts;
-import io.github.abdurazaaqmohammed.plugins.ipc.PluginTrust;
-import io.github.abdurazaaqmohammed.ui.main.PaneHighlightView;
-import io.github.abdurazaaqmohammed.ui.main.UIHelper;
-import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
-import io.github.abdurazaaqmohammed.util.io.FileUtils;
-import io.github.abdurazaaqmohammed.util.io.RecycleBin;
-import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
-import io.github.abdurazaaqmohammed.util.text.PackageGuards;
-import io.github.abdurazaaqmohammed.data.prefs.WorkingModePrefs;
-import io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs;
-import io.github.codehasan.colorpicker.extensions.Extensions;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -101,12 +109,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 import net.lingala.zip4j.model.enums.CompressionLevel;
 
 import rikka.shizuku.Shizuku;
-import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 public class SettingsController {
 
@@ -128,6 +136,7 @@ public class SettingsController {
     private final ExternalSettingLauncher externalSettingLauncher;
     /** Listener feedback guard while channel switches are restored programmatically. */
     private final boolean[] suppressChannelListeners = {false};
+    private final AtomicBoolean cloudBackupInFlight = new AtomicBoolean(false);
     private Runnable refreshBottomBarsUi;
     private TextView autoBackupPathText;
 
@@ -151,6 +160,17 @@ public class SettingsController {
                 : activity.getString(R.string.installed_theme_current, pack.name));
     }
 
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
     private void showInstalledThemes(MaterialButton button, MaterialButtonToggleGroup builtIns) {
         button.setEnabled(false);
         Context app = activity.getApplicationContext();
@@ -159,11 +179,12 @@ public class SettingsController {
             AppExecutors.runOnUiIfAlive(activity, () -> {
                 button.setEnabled(true);
                 if (activity.isFinishing() || activity.isDestroyed()) return;
-                var dialog = new MaterialAlertDialogBuilder(activity)
+                var dialog = BaseDialog.builder(activity)
                         .setTitle(R.string.installed_themes)
                         .setNegativeButton(android.R.string.cancel, null);
                 if (entries.isEmpty()) {
-                    dialog.setMessage(R.string.installed_themes_empty).show();
+                    dialog.setMessage(R.string.installed_themes_empty);
+                    applyChrome(DialogUtil.showHorizontal(dialog));
                     return;
                 }
                 ThemePacks.Snapshot active = ThemePacks.active(activity);
@@ -186,7 +207,7 @@ public class SettingsController {
                         return row;
                     }
                 };
-                dialog.setAdapter(adapter, (d, index) -> {
+                AlertDialog themesDialog = DialogUtil.showHorizontal(dialog.setAdapter(adapter, (d, index) -> {
                     button.setEnabled(false);
                     builtIns.setSelectionRequired(false);
                     for (int i = 0; i < builtIns.getChildCount(); i++) builtIns.getChildAt(i).setEnabled(false);
@@ -198,7 +219,7 @@ public class SettingsController {
                             for (int i = 0; i < builtIns.getChildCount(); i++) builtIns.getChildAt(i).setEnabled(true);
                             if (!imported) {
                                 builtIns.setSelectionRequired(ThemePacks.active(activity) == null);
-                                Extensions.showMessage(activity, R.string.installed_theme_import_failed);
+                                MpFeedback.show(activity, activity.getString(R.string.installed_theme_import_failed), null);
                                 return;
                             }
                             builtIns.clearChecked();
@@ -206,7 +227,8 @@ public class SettingsController {
                             refreshTheme();
                         });
                     });
-                }).show();
+                }));
+                applyChrome(themesDialog);
             });
         });
     }
@@ -319,13 +341,13 @@ public class SettingsController {
                 child.setOnLongClickListener(v3 -> {
                     int buttonId = v3.getId();
                     if (buttonId == R.id.lightThemeButton) {
-                        Extensions.showMessage(activity, R.string.light_theme);
+                        MpFeedback.show(activity, activity.getString(R.string.light_theme), null);
                     } else if (buttonId == R.id.darkThemeButton) {
-                        Extensions.showMessage(activity, R.string.dark_theme);
+                        MpFeedback.show(activity, activity.getString(R.string.dark_theme), null);
                     } else if (buttonId == R.id.blackThemeButton) {
-                        Extensions.showMessage(activity, R.string.black_theme);
+                        MpFeedback.show(activity, activity.getString(R.string.black_theme), null);
                     } else if (buttonId == R.id.systemThemeButton) {
-                        Extensions.showMessage(activity, R.string.system_theme);
+                        MpFeedback.show(activity, activity.getString(R.string.system_theme), null);
                     }
                     return true;
                 });
@@ -501,6 +523,11 @@ public class SettingsController {
                     SettingsAutoBackupManager.setAutoBackupEnabled(activity, isChecked));
         }
 
+        View btnCloudBackupNow = settingsDialog.findViewById(R.id.btn_cloud_backup_now);
+        if (btnCloudBackupNow != null) {
+            btnCloudBackupNow.setOnClickListener(v -> performCloudBackupNow(v));
+        }
+
         View btnExport = settingsDialog.findViewById(R.id.btn_export_settings);
         if (btnExport != null) btnExport.setOnClickListener(v -> performExportSettings());
         View btnImport = settingsDialog.findViewById(R.id.btn_import_settings);
@@ -622,7 +649,7 @@ public class SettingsController {
                 });
                 remove.setOnClickListener(v -> {
                     if (items.size() <= 1) {
-                        Extensions.showMessage(activity, R.string.bottom_bar_min_buttons);
+                        MpFeedback.show(activity, activity.getString(R.string.bottom_bar_min_buttons), null);
                         return;
                     }
                     List<BottomBarItems.Item> updated = new ArrayList<>(items);
@@ -647,7 +674,7 @@ public class SettingsController {
             addButton.setOnClickListener(v -> {
                 List<BottomBarItems.Item> items = BottomBarButtonCatalog.load(activity, scope);
                 if (items.size() >= BottomBarItems.MAX_BUTTONS) {
-                    Extensions.showMessage(activity, R.string.bottom_bar_max_reached);
+                    MpFeedback.show(activity, activity.getString(R.string.bottom_bar_max_reached), null);
                     return;
                 }
                 Set<String> unavailable = new HashSet<>();
@@ -662,15 +689,17 @@ public class SettingsController {
         }
 
         if (resetButton != null) {
-            resetButton.setOnClickListener(v -> new MaterialAlertDialogBuilder(activity)
-                    .setTitle(R.string.bottom_bar_reset)
-                    .setMessage(resetConfirmRes)
-                    .setPositiveButton(R.string.reset, (dialog, which) -> {
-                        BottomBarButtonCatalog.reset(activity, scope);
-                        applyChange.run();
-                    })
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show());
+            resetButton.setOnClickListener(v -> {
+                AlertDialog resetDialog = DialogUtil.showHorizontal(BaseDialog.builder(activity)
+                        .setTitle(R.string.bottom_bar_reset)
+                        .setMessage(resetConfirmRes)
+                        .setPositiveButton(R.string.reset, (dialog, which) -> {
+                            BottomBarButtonCatalog.reset(activity, scope);
+                            applyChange.run();
+                        })
+                        .setNegativeButton(android.R.string.cancel, null));
+                applyChrome(resetDialog);
+            });
         }
 
         refresh[0].run();
@@ -980,11 +1009,43 @@ public class SettingsController {
         int selected = matchLocaleTagIndex(langTags, current);
         languageTv.setText(langLabels[selected], false);
         languageTv.setOnItemClickListener((p, v, pos, id) -> {
-            AppCompatDelegate.setApplicationLocales(langTags[pos].isEmpty()
+            LocaleListCompat targetLocales = langTags[pos].isEmpty()
                     ? LocaleListCompat.getEmptyLocaleList()
-                    : LocaleListCompat.forLanguageTags(langTags[pos]));
+                    : LocaleListCompat.forLanguageTags(langTags[pos]);
+            if (targetLocales.equals(AppCompatDelegate.getApplicationLocales())) {
+                return;
+            }
+            int oldDir = activity.getResources().getConfiguration().getLayoutDirection();
+            Locale targetLocale = langTags[pos].isEmpty()
+                    ? resolveSystemLocale()
+                    : Locale.forLanguageTag(langTags[pos]);
+            int newDir = TextUtils.getLayoutDirectionFromLocale(targetLocale);
+
+            AppCompatDelegate.setApplicationLocales(targetLocales);
             SettingsAutoBackupManager.scheduleAutoBackup();
+
+            if (oldDir != newDir) {
+                Intent mainIntent = new Intent(activity, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                if (activity instanceof MainSettingsActivity) {
+                    Intent settingsIntent = new Intent(activity, MainSettingsActivity.class);
+                    activity.startActivities(new Intent[]{mainIntent, settingsIntent});
+                } else {
+                    activity.startActivity(mainIntent);
+                }
+                activity.overridePendingTransition(0, 0);
+            }
         });
+    }
+
+    private static Locale resolveSystemLocale() {
+        android.content.res.Configuration sysCfg =
+                android.content.res.Resources.getSystem().getConfiguration();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            return sysCfg.getLocales().isEmpty() ? Locale.getDefault() : sysCfg.getLocales().get(0);
+        }
+        //noinspection deprecation
+        return sysCfg.locale != null ? sysCfg.locale : Locale.getDefault();
     }
 
     private static int matchLocaleTagIndex(String[] langTags, String current) {
@@ -1363,7 +1424,7 @@ public class SettingsController {
                 AppFont.invalidate();
                 activity.recreate();
             } catch (Exception e) {
-                Extensions.showMessage(activity, R.string.font_load_failed);
+                MpFeedback.show(activity, activity.getString(R.string.font_load_failed), null);
             }
         });
         picker.show();
@@ -1484,6 +1545,24 @@ public class SettingsController {
         showRestoreDialogToggle.setChecked(UiPrefs.showRestoreDialog(activity));
         showRestoreDialogToggle.setOnCheckedChangeListener((v, checked) ->
                 settings.edit().putBoolean(UiPrefs.SHOW_RESTORE_DIALOG_KEY, checked).apply());
+
+        CompoundButton deferredArchiveSaveToggle = root.findViewById(R.id.deferredArchiveSaveToggle);
+        if (deferredArchiveSaveToggle != null) {
+            deferredArchiveSaveToggle.setChecked(UiPrefs.deferredArchiveSave(activity));
+            deferredArchiveSaveToggle.setOnCheckedChangeListener((v, checked) -> {
+                settings.edit().putBoolean(UiPrefs.DEFERRED_ARCHIVE_SAVE_KEY, checked).apply();
+                if (activity instanceof MainActivity ma) {
+                    ma.updateArchiveSaveButtons();
+                }
+            });
+        }
+
+        CompoundButton confirmDeleteToggle = root.findViewById(R.id.confirmDeleteToggle);
+        if (confirmDeleteToggle != null) {
+            confirmDeleteToggle.setChecked(UiPrefs.confirmDelete(activity));
+            confirmDeleteToggle.setOnCheckedChangeListener((v, checked) ->
+                    settings.edit().putBoolean(UiPrefs.CONFIRM_DELETE_KEY, checked).apply());
+        }
 
         AutoCompleteTextView recycleBinModeTv = root.findViewById(R.id.recycleBinModeTv);
         List<String> binModes = new ArrayList<>();
@@ -1846,7 +1925,7 @@ public class SettingsController {
                 // channel pref: on failure the switch springs back OFF and
                 // locks closed (see revertRoot below). Render alone never
                 // reverts a pre-existing preference.
-                Extensions.showMessage(activity, R.string.channel_checking);
+                MpFeedback.show(activity, activity.getString(R.string.channel_checking), null);
                 final Context appCtx = activity.getApplicationContext();
                 AppExecutors.io().execute(() -> {
                     boolean ok = PrivilegeManager.Root.isRootAvailable(appCtx);
@@ -1864,7 +1943,7 @@ public class SettingsController {
                             // switch springs back OFF and locks closed, the
                             // group collapses, the pref is written off.
                             revertRoot[0].run();
-                            Extensions.showMessage(activity, R.string.root_denied_msg);
+                            MpFeedback.show(activity, activity.getString(R.string.root_denied_msg), null);
                         }
                         applyChannelUi.run();
                     });
@@ -1895,7 +1974,7 @@ public class SettingsController {
                             // back OFF, lock closed, pref off, then re-render
                             // so the group collapses in the same frame.
                             revertDhizuku[0].run();
-                            Extensions.showMessage(activity, R.string.dhizuku_not_installed);
+                            MpFeedback.show(activity, activity.getString(R.string.dhizuku_not_installed), null);
                             applyChannelUi.run();
                         } else if (!granted) {
                             requestDhizukuPerm(applyChannelUi::run);
@@ -1926,7 +2005,7 @@ public class SettingsController {
                             // Shizuku not running: full rollback — spring
                             // back OFF, lock closed, pref off.
                             revertShizuku[0].run();
-                            Extensions.showMessage(activity, R.string.shizuku_not_running);
+                            MpFeedback.show(activity, activity.getString(R.string.shizuku_not_running), null);
                             applyChannelUi.run();
                             return;
                         }
@@ -2189,7 +2268,7 @@ public class SettingsController {
                         AppExecutors.runOnUiIfAlive(activity, onResult);
                     });
                 } else {
-                    Extensions.showMessage(activity, R.string.shizuku_running_no_perm);
+                    MpFeedback.show(activity, activity.getString(R.string.shizuku_running_no_perm), null);
                     onResult.run();
                 }
             });
@@ -2203,7 +2282,7 @@ public class SettingsController {
         PrivilegeManager.Dhizuku.requestPermission(grantResult ->
                 AppExecutors.runOnUiIfAlive(activity, () -> {
                     if (grantResult != PackageManager.PERMISSION_GRANTED) {
-                        Extensions.showMessage(activity, R.string.dhizuku_denied);
+                        MpFeedback.show(activity, activity.getString(R.string.dhizuku_denied), null);
                         onResult.run();
                     } else {
                         // Refresh the tri-state peeks, then drop any shell
@@ -2226,7 +2305,7 @@ public class SettingsController {
             if (suCommandEt == null) return;
             String cmd = suCommandEt.getText() != null ? suCommandEt.getText().toString().trim() : "";
             if (!cmd.isEmpty() && !cmd.matches("^[A-Za-z0-9_./-]+$")) {
-                Extensions.showMessage(activity, "Invalid su command, keeping previous");
+                MpFeedback.show(activity, "Invalid su command, keeping previous", null);
                 return;
             }
             PreferenceManager.getDefaultSharedPreferences(activity).edit()
@@ -2306,13 +2385,13 @@ public class SettingsController {
 
     private void showRebootDialog() {
         if (!PrivilegeManager.Root.isRootMode(activity)) {
-            Extensions.showMessage(activity, R.string.root_mode_is_disabled);
+            MpFeedback.show(activity, activity.getString(R.string.root_mode_is_disabled), null);
             return;
         }
 
         String[] options = {activity.getString(R.string.reboot), activity.getString(R.string.reboot_recovery), activity.getString(R.string.reboot_bootloader), activity.getString(R.string.power_off)};
 
-        new MaterialAlertDialogBuilder(activity)
+        AlertDialog rebootDialog = DialogUtil.showHorizontal(BaseDialog.builder(activity)
                 .setTitle(R.string.reboot_options)
                 .setItems(options, (dialog, which) -> {
                     String message;
@@ -2331,9 +2410,9 @@ public class SettingsController {
                                 case 2: PrivilegeManager.Root.reboot(activity, "bootloader"); break;
                                 case 3: PrivilegeManager.Root.reboot(activity, "-p"); break;
                             }
-                            Extensions.showMessage(activity, "Rebooting...");
+                            MpFeedback.show(activity, "Rebooting...", null);
                         } catch (Exception e) {
-                            Extensions.showMessage(activity, "Reboot failed: " + e.getMessage());
+                            MpFeedback.show(activity, "Reboot failed: " + e.getMessage(), null);
                         }
                     };
                     if (DeadManProtectionManager.isEnabled(activity)) {
@@ -2343,16 +2422,92 @@ public class SettingsController {
                         DeadManWarningDialog.confirmReport(activity, report,
                                 activity.getString(R.string.confirm), doReboot, null);
                     } else {
-                        new MaterialAlertDialogBuilder(activity)
+                        AlertDialog confirmDialog = DialogUtil.showHorizontal(BaseDialog.builder(activity)
                                 .setTitle(options[which])
                                 .setMessage(message)
                                 .setPositiveButton(activity.getString(R.string.confirm), (d2, w2) -> doReboot.run())
-                                .setNegativeButton(android.R.string.cancel, null)
-                                .show();
+                                .setNegativeButton(android.R.string.cancel, null));
+                        applyChrome(confirmDialog);
                     }
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
+        applyChrome(rebootDialog);
+    }
+
+    private void performCloudBackupNow(View button) {
+        if (!cloudBackupInFlight.compareAndSet(false, true)) return;
+        button.setEnabled(false);
+        if (button instanceof TextView) {
+            ((TextView) button).setText(R.string.cloud_backup_now_running);
+        }
+        AppExecutors.io().execute(() -> {
+            CloudBackupParser.Outcome outcome;
+            try {
+                outcome = CloudBackupTrigger.triggerNow(activity);
+            } catch (Throwable t) {
+                outcome = new CloudBackupParser.Outcome(CloudBackupParser.Status.FAILED, t.getMessage());
+            } finally {
+                cloudBackupInFlight.set(false);
+            }
+            final CloudBackupParser.Outcome finalOutcome = outcome;
+            AppExecutors.runOnUiIfAlive(activity, () -> {
+                button.setEnabled(true);
+                if (button instanceof TextView) {
+                    ((TextView) button).setText(R.string.cloud_backup_now);
+                }
+                if (finalOutcome == null) return;
+                switch (finalOutcome.status) {
+                    case SUCCESS:
+                        MpFeedback.show(activity, activity.getString(R.string.cloud_backup_now_success), null);
+                        break;
+                    case NO_PRIVILEGE:
+                        showCloudBackupSettingsPrompt(R.string.cloud_backup_now_no_privilege);
+                        break;
+                    case BACKUP_DISABLED:
+                        showCloudBackupSettingsPrompt(R.string.cloud_backup_now_disabled);
+                        break;
+                    case TRANSPORT_REJECTED:
+                        MpFeedback.show(activity, activity.getString(R.string.cloud_backup_now_rejected), null);
+                        break;
+                    case QUOTA_EXCEEDED:
+                        MpFeedback.show(activity, activity.getString(R.string.cloud_backup_now_quota), null);
+                        break;
+                    case TRANSPORT_ERROR:
+                    case NOT_ALLOWED:
+                    case FAILED:
+                    default:
+                        String detail = finalOutcome.detail.isEmpty()
+                                ? finalOutcome.status.name()
+                                : finalOutcome.detail;
+                        MpFeedback.show(activity,
+                                activity.getString(R.string.cloud_backup_now_failed, detail), null);
+                        break;
+                }
+            });
+        });
+    }
+
+    private void showCloudBackupSettingsPrompt(int messageRes) {
+        DialogUtil.showHorizontal(BaseDialog.builder(activity)
+                .setTitle(R.string.cloud_backup_now)
+                .setMessage(messageRes)
+                .setPositiveButton(R.string.open_system_backup_settings, (d, w) -> openSystemBackupSettings())
+                .setNegativeButton(android.R.string.cancel, null));
+    }
+
+    private void openSystemBackupSettings() {
+        String[] actions = {
+                "android.settings.BACKUP_AND_RESET_SETTINGS",
+                Settings.ACTION_PRIVACY_SETTINGS,
+                Settings.ACTION_SETTINGS
+        };
+        for (String action : actions) {
+            try {
+                activity.startActivity(new Intent(action));
+                return;
+            } catch (ActivityNotFoundException | SecurityException ignored) {
+            }
+        }
     }
 
     private void updateAutoBackupPathText() {
@@ -2383,12 +2538,10 @@ public class SettingsController {
                     try {
                         SettingsBackupHelper.exportToFile(activity, target);
                         AppExecutors.runOnUiIfAlive(activity, () ->
-                                Extensions.showMessage(activity,
-                                        activity.getString(R.string.settings_exported) + ": " + target.getName()));
+                                MpFeedback.show(activity, activity.getString(R.string.settings_exported) + ": " + target.getName(), null));
                     } catch (Exception e) {
                         AppExecutors.runOnUiIfAlive(activity, () ->
-                                Extensions.showMessage(activity,
-                                        activity.getString(R.string.export_settings_failed) + ": " + e.getMessage()));
+                                MpFeedback.show(activity, activity.getString(R.string.export_settings_failed) + ": " + e.getMessage(), null));
                     }
                 });
             }
@@ -2413,7 +2566,7 @@ public class SettingsController {
                         String restoredLocales = SettingsBackupHelper.importFromFileReturningLocales(activity, source);
                         SettingsAutoBackupManager.onAppPathDirChanged(activity);
                         AppExecutors.runOnUiIfAlive(activity, () -> {
-                            Extensions.showMessage(activity, activity.getString(R.string.settings_imported));
+                            MpFeedback.show(activity, activity.getString(R.string.settings_imported), null);
                             updateAutoBackupPathText();
                             refreshTheme();
                             AppFont.invalidate();
@@ -2430,8 +2583,7 @@ public class SettingsController {
                         });
                     } catch (Exception e) {
                         AppExecutors.runOnUiIfAlive(activity, () ->
-                                Extensions.showMessage(activity,
-                                        activity.getString(R.string.import_settings_failed) + ": " + e.getMessage()));
+                                MpFeedback.show(activity, activity.getString(R.string.import_settings_failed) + ": " + e.getMessage(), null));
                     }
                 });
             }
@@ -2451,16 +2603,16 @@ public class SettingsController {
                 long totalBytes = calculateTotalCacheBytes();
                 AppExecutors.runOnUiIfAlive(activity, () -> {
                     if (totalBytes <= 0) {
-                        Extensions.showMessage(activity, activity.getString(R.string.clear_cache_empty));
+                        MpFeedback.show(activity, activity.getString(R.string.clear_cache_empty), null);
                         return;
                     }
                     String formatted = FileSize.getHumanReadableFileSize(totalBytes);
-                    new MaterialAlertDialogBuilder(activity)
+                    AlertDialog cacheDialog = DialogUtil.showHorizontal(BaseDialog.builder(activity)
                             .setTitle(R.string.clear_cache_confirm_title)
                             .setMessage(activity.getString(R.string.clear_cache_confirm_msg, formatted))
                             .setPositiveButton(R.string.clear_cache, (dialog, which) -> performClearCache(cacheDesc))
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .show();
+                            .setNegativeButton(android.R.string.cancel, null));
+                    applyChrome(cacheDialog);
                 });
             });
         });
@@ -2547,14 +2699,18 @@ public class SettingsController {
             try {
                 deleteCleanableDirContents(activity.getCacheDir());
                 deleteCleanableDirContents(activity.getExternalCacheDir());
+                ArchiveStagingStore.pruneMissingFromDisk();
             } catch (Exception ignored) {
             }
             long after = calculateTotalCacheBytes();
             long freed = Math.max(0L, before - after);
             AppExecutors.runOnUiIfAlive(activity, () -> {
                 String freedStr = FileSize.getHumanReadableFileSize(freed > 0 ? freed : before);
-                Extensions.showMessage(activity, activity.getString(R.string.clear_cache_success, freedStr));
+                MpFeedback.show(activity, activity.getString(R.string.clear_cache_success, freedStr), null);
                 updateCacheSizeDisplay(cacheDesc);
+                if (activity instanceof MainActivity ma) {
+                    ma.updateArchiveSaveButtons();
+                }
             });
         });
     }

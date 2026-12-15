@@ -1,21 +1,25 @@
 package io.github.abdurazaaqmohammed.ui.main;
 
 
-import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
-import io.github.abdurazaaqmohammed.feature.apk.KeystoreInspector;
-import io.github.abdurazaaqmohammed.feature.apk.SignWrapper;
+import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
+import io.github.abdurazaaqmohammed.re.apk.KeystoreInspector;
+import io.github.abdurazaaqmohammed.re.apk.SignWrapper;
 import io.github.abdurazaaqmohammed.ui.common.SigningProfilesDialog;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
+import io.github.abdurazaaqmohammed.ui.main.MainActivity;
+import io.github.abdurazaaqmohammed.util.hash.PasswordEncryptor;
+import io.github.abdurazaaqmohammed.util.io.FileUtils;
+import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.util.security.Credential;
 import io.github.abdurazaaqmohammed.util.security.SigningKeyStore;
 
-import io.github.abdurazaaqmohammed.util.io.FileUtils;
-import io.github.abdurazaaqmohammed.util.hash.PasswordEncryptor;
-import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 
 import android.content.Context;
 import android.content.DialogInterface;
@@ -34,7 +38,7 @@ import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import io.github.codehasan.colorpicker.extensions.Extensions;
+
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
@@ -51,7 +55,6 @@ import com.google.android.material.textfield.TextInputLayout;
 import com.reandroid.archive.ArchiveFile;
 import com.reandroid.archive.InputSource;
 
-import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
 
 import net.lingala.zip4j.ZipFile;
 
@@ -67,12 +70,18 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 
-import io.github.abdurazaaqmohammed.ui.main.MainActivity;
-import io.github.abdurazaaqmohammed.MPManager.R;
 import mt.signature.generate.KeyStoreMakerDialog;
-import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 public class SignatureKeyDialog {
+
+    private static void feedback(AppCompatActivity activity, CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
+    private static void feedback(AppCompatActivity activity, @androidx.annotation.StringRes int resId) {
+        feedback(activity, activity.getString(resId));
+    }
 
     public static void show(AppCompatActivity activity) {
         show(activity, null, false);
@@ -180,7 +189,7 @@ public class SignatureKeyDialog {
             cbBiometric.setChecked(false);
             purgeVaultPassphrases(activity);
             updatePasswordUiForKeyAsync(activity, pickedPath[0], actv, passwordEt, cbBiometric);
-            Extensions.showMessage(activity, R.string.signature_key_reset);
+            feedback(activity, R.string.signature_key_reset);
         });
 
         loadSigningDetailsAsync(activity, keysDir, prefs, PREF_SIGNATURE_PATHS, savePassword,
@@ -234,7 +243,7 @@ public class SignatureKeyDialog {
                                 .putStringSet(PREF_SIGNATURE_PATHS, new HashSet<>(finalSignaturePaths))
                                 .putString("keyPath", path).apply();
 
-                Extensions.showMessage(activity, R.string.signature_file_set);
+                feedback(activity, R.string.signature_file_set);
                 updatePasswordUiForKeyAsync(activity, path, actv, passwordEt, cbBiometric);
             });
             fpd.show();
@@ -276,7 +285,7 @@ public class SignatureKeyDialog {
                     if (path == null) return;
                     actv.setText(path);
                     prefs.edit().putString("keyPath", path).apply();
-                    Extensions.showMessage(activity, activity.getString(R.string.sig_keys_generated, path));
+                    feedback(activity, activity.getString(R.string.sig_keys_generated, path));
                 }
 
                 @Override
@@ -318,12 +327,12 @@ public class SignatureKeyDialog {
         if (TextUtils.isEmpty(selectedPath)) selectedPath = pickedPath[0];
 
         if (TextUtils.isEmpty(selectedPath)) {
-            Extensions.showMessage(activity, R.string.no_signature_selected);
+            feedback(activity, R.string.no_signature_selected);
             return false;
         }
         File selectedFile = new File(selectedPath);
         if (!selectedFile.exists()) {
-            Extensions.showMessage(activity, R.string.invalid_file_path);
+            feedback(activity, R.string.invalid_file_path);
             return false;
         }
         String resolvedPassword = !TextUtils.isEmpty(password) || !selectedPath.toLowerCase(Locale.ROOT).endsWith("debug.keystore")
@@ -335,7 +344,7 @@ public class SignatureKeyDialog {
         if (SignWrapper.requiresPassword(selectedFile)) {
             if (!selectedPath.toLowerCase(Locale.ROOT).endsWith("debug.keystore") && !TextUtils.isEmpty(resolvedPassword)) {
                 if (!verifyKeystorePassword(selectedFile, resolvedPassword)) {
-                    Extensions.showMessage(activity, activity.getString(R.string.sig_invalid_password));
+                    feedback(activity, activity.getString(R.string.sig_invalid_password));
                     return false;
                 }
             }
@@ -347,7 +356,7 @@ public class SignatureKeyDialog {
                 } else if (wasUsingBiometrics) {
                     useBiometrics = true;
                 } else {
-                    Extensions.showMessage(activity, activity.getString(R.string.sig_enter_password_first));
+                    feedback(activity, activity.getString(R.string.sig_enter_password_first));
                     return false;
                 }
             } else {
@@ -360,7 +369,7 @@ public class SignatureKeyDialog {
                     prefs.edit().remove("keyPass").apply();
                 }
                 if (TextUtils.isEmpty(resolvedPassword)) {
-                    Extensions.showMessage(activity, activity.getString(R.string.sig_no_password));
+                    feedback(activity, activity.getString(R.string.sig_no_password));
                     return false;
                 }
                 useBiometrics = false;
@@ -387,14 +396,14 @@ public class SignatureKeyDialog {
                                                       @NonNull CharSequence errString) {
                         super.onAuthenticationError(errorCode, errString);
                         pm.dismiss();
-                        Extensions.showMessage(activity, activity.getString(R.string.sig_auth_error, errString));
+                        feedback(activity, activity.getString(R.string.sig_auth_error, errString));
                     }
 
                     @Override
                     public void onAuthenticationSucceeded(
                             @NonNull BiometricPrompt.AuthenticationResult result) {
                         super.onAuthenticationSucceeded(result);
-                        Extensions.showMessage(activity, activity.getString(R.string.sig_auth_ok));
+                        feedback(activity, activity.getString(R.string.sig_auth_ok));
                         AppExecutors.io().execute(() -> {
                             try {
                                 String storedPass = PasswordEncryptor.decryptString(prefs.getString("keyPass", "android"));
@@ -424,7 +433,7 @@ public class SignatureKeyDialog {
                                 } else signWrapper.signApk(file, FileUtils.getUnusedFile(file2));
                                 pm.dismiss();
                                 AppExecutors.runOnUiIfAlive(activity, () -> {
-                                    Extensions.showMessage(activity, activity.getString(R.string.signed, sigFileName));
+                                    feedback(activity, activity.getString(R.string.signed, sigFileName));
                                     if (activity instanceof MainActivity) ((MainActivity) activity).reloadCurrentFolder();
                                 });
                             } catch (Exception e) {
@@ -436,7 +445,7 @@ public class SignatureKeyDialog {
                     @Override
                     public void onAuthenticationFailed() {
                         super.onAuthenticationFailed();
-                        Extensions.showMessage(activity, activity.getString(R.string.sig_auth_failed));
+                        feedback(activity, activity.getString(R.string.sig_auth_failed));
                     }
                 });
                 BiometricPrompt.PromptInfo.Builder auth = new BiometricPrompt.PromptInfo.Builder()
@@ -474,7 +483,7 @@ public class SignatureKeyDialog {
                     } else signWrapper.signApk(file, FileUtils.getUnusedFile(file2));
                     pm.dismiss();
                     AppExecutors.runOnUiIfAlive(activity, () -> {
-                        Extensions.showMessage(activity, activity.getString(R.string.signed, sigFileName));
+                        feedback(activity, activity.getString(R.string.signed, sigFileName));
                         if (activity instanceof MainActivity) ((MainActivity) activity).reloadCurrentFolder();
                     });
                 } catch (Exception e) {
@@ -630,7 +639,7 @@ public class SignatureKeyDialog {
                     ddAdapter.addAll(finalPaths);
                     ddAdapter.notifyDataSetChanged();
                 }
-                Extensions.showMessage(activity, R.string.signature_file_set);
+                feedback(activity, R.string.signature_file_set);
                 updatePasswordUiForKeyAsync(activity, path, actv, passwordEt, cbBiometric);
             });
             fpd.show();
@@ -644,7 +653,7 @@ public class SignatureKeyDialog {
             cbBiometric.setChecked(false);
             purgeVaultPassphrases(activity);
             updatePasswordUiForKeyAsync(activity, "", actv, passwordEt, cbBiometric);
-            Extensions.showMessage(activity, R.string.signature_key_reset);
+            feedback(activity, R.string.signature_key_reset);
         });
 
         TextView signedBy = view.findViewById(R.id.signerInput);

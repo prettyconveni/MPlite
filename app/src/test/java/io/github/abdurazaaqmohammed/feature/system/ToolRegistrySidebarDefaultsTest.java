@@ -56,7 +56,7 @@ public class ToolRegistrySidebarDefaultsTest {
     @Test
     public void remainingDefaultPluginsSectionIsUnchanged() {
         List<String> ids = ToolRegistry.sidebarIds("plugins");
-        assertEquals(Arrays.asList("mcp_server", "logcat", "layout", "color_picker"), ids);
+        assertEquals(Arrays.asList("mcp_server", "terminal", "logcat", "layout", "color_picker"), ids);
     }
 
     @Test

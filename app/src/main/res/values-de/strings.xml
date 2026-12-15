@@ -519,7 +519,6 @@
 <string name="decompile_options">Dekompilierungsoptionen</string>
 <string name="decompile">Dekompilieren</string>
 <string name="decompiled_to">Dekompiliert nach %1$s</string>
-<string name="arsc_differences">ARSC-Unterschiede</string>
 <string name="navigation">Navigation</string>
 <string name="show_strings">Strings anzeigen</string>
 <string name="show_methods">Methoden anzeigen</string>
@@ -787,7 +786,6 @@
 <string name="minimized_close_all">Alle schließen</string>
 <string name="installed_successfully">%1$s erfolgreich installiert</string>
 <string name="paste_from">Einfügen aus</string>
-<string name="same_pane_copy_hint">Kopieren: Navigiere in diesem Pane zum Zielordner und tippe auf Einfügen</string>
 <string name="same_pane_move_hint">Verschieben: Navigiere in diesem Pane zum Zielordner und tippe auf Einfügen</string>
 <string name="same_pane_invalid_target">Ein Ordner kann nicht in seinen eigenen Unterordner verschoben werden</string>
 <string name="same_pane_target_gone">Zielordner nicht mehr verfügbar</string>
@@ -819,7 +817,6 @@
 <string name="descending">Absteigend</string>
 <string name="select_none">Auswahl aufheben</string>
 <string name="new_key">Neuer Schlüssel</string>
-<string name="access_mode">Zugriffsmodus</string>
 <string name="shizuku_mode">Shizuku</string>
 <string name="shizuku_not_running">Shizuku läuft nicht</string>
 <string name="shizuku_running_no_perm">Shizuku läuft, Berechtigung fehlt</string>
@@ -1040,7 +1037,6 @@
 <string name="show_plugin_groups_sidebar">Plugins in der Seitenleiste anzeigen</string>
 
 <string name="plugin_create_shortcut">Verknüpfung erstellen</string>
-<string name="plugin_expand">Ausklappen</string>
 <string name="plugin_shortcut_done">Verknüpfungsanfrage gesendet</string>
 <string name="plugin_shortcut_unsupported">Der Launcher erlaubt keine Verknüpfungen</string>
 <string name="plugin_shortcut_old_android">Verknüpfungen benötigen Android 8 oder neuer</string>
@@ -1111,25 +1107,13 @@ Die Strings werden an den von dir konfigurierten externen Dienst gesendet.</stri
 <string name="translation_dict_dir_failed">Wörterbuch-Ordner konnte nicht erstellt werden</string>
 <string name="accent_follow_material">Materialfarbe folgen</string>
 <string name="accent_custom_value">Eigene (%1$s)</string>
-<string name="tools_hub_refresh_packs">Pakete aktualisieren</string>
-<string name="tools_hub_refreshing">Paketkatalog wird aktualisiert…</string>
-<string name="tools_hub_updated">Katalog aktualisiert</string>
-<string name="tools_hub_refresh_failed">Aktualisierung fehlgeschlagen; zwischengespeicherter Katalog bleibt erhalten</string>
 <string name="tools_hub_status">Status:</string>
 <string name="tools_hub_trusted">Vertrauenswürdig</string>
 <string name="tools_hub_not_trusted">Nicht vertrauenswürdig</string>
 <string name="tools_hub_app_info">App-Info</string>
 <string name="tools_hub_disable">Deaktivieren</string>
 <string name="tools_hub_trust">Vertrauen</string>
-<string name="tools_hub_tool_packs">Werkzeugpakete</string>
-<string name="tools_hub_remove_msg">Dieses Paket mit seinen %1$d Werkzeugen entfernen?</string>
 <string name="tools_hub_remove">Entfernen</string>
-<string name="tools_hub_update">Aktualisieren</string>
-<string name="tools_hub_open">Öffnen</string>
-<string name="tools_hub_get">Laden</string>
-<string name="tools_hub_pick_apk">%1$s.apk auswählen</string>
-<string name="tools_hub_not_apk">Keine APK-Datei</string>
-<string name="tools_hub_installed_toast">%1$s installiert</string>
 <string name="tools_hub_certificate">Zertifikat (SHA-256):</string>
 <string name="tools_hub_cert_unavailable">(nicht verfügbar)</string>
 <string name="tool_default_title">Werkzeug</string>

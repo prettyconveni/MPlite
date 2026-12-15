@@ -519,7 +519,6 @@
 <string name="decompile_options">逆コンパイルオプション</string>
 <string name="decompile">逆コンパイル</string>
 <string name="decompiled_to">%1$sに逆コンパイルしました</string>
-<string name="arsc_differences">ARSCの差分</string>
 <string name="navigation">ナビゲーション</string>
 <string name="show_strings">文字列を表示</string>
 <string name="show_methods">メソッドを表示</string>
@@ -787,7 +786,6 @@
 <string name="minimized_close_all">すべて閉じる</string>
 <string name="installed_successfully">%1$sをインストールしました</string>
 <string name="paste_from">貼り付け元</string>
-<string name="same_pane_copy_hint">コピー: このペインでコピー先フォルダーに移動してから、貼り付けをタップ</string>
 <string name="same_pane_move_hint">移動: このペインで移動先フォルダーに移動してから、貼り付けをタップ</string>
 <string name="same_pane_invalid_target">フォルダーを自分のサブフォルダーへ移動することはできません</string>
 <string name="same_pane_target_gone">移動先フォルダーが利用できなくなりました</string>
@@ -819,7 +817,6 @@
 <string name="descending">降順</string>
 <string name="select_none">すべて選択解除</string>
 <string name="new_key">新しいキー</string>
-<string name="access_mode">アクセスモード</string>
 <string name="shizuku_mode">Shizuku</string>
 <string name="shizuku_not_running">Shizukuが実行されていません</string>
 <string name="shizuku_running_no_perm">Shizukuは実行中、権限がありません</string>
@@ -1040,7 +1037,6 @@
 <string name="show_plugin_groups_sidebar">サイドバーにプラグインを表示</string>
 
 <string name="plugin_create_shortcut">ショートカットを作成</string>
-<string name="plugin_expand">展開</string>
 <string name="plugin_shortcut_done">ショートカットのリクエストを送信しました</string>
 <string name="plugin_shortcut_unsupported">ランチャーがショートカットを許可していません</string>
 <string name="plugin_shortcut_old_android">ショートカットにはAndroid 8以降が必要です</string>
@@ -1105,25 +1101,13 @@
 <string name="translation_dict_dir_failed">辞書フォルダーを作成できませんでした</string>
 <string name="accent_follow_material">マテリアルカラーに従う</string>
 <string name="accent_custom_value">カスタム（%1$s）</string>
-<string name="tools_hub_refresh_packs">パックを更新</string>
-<string name="tools_hub_refreshing">パックカタログを更新しています…</string>
-<string name="tools_hub_updated">カタログを更新しました</string>
-<string name="tools_hub_refresh_failed">更新できませんでした。キャッシュ済みのカタログを使用します</string>
 <string name="tools_hub_status">状態:</string>
 <string name="tools_hub_trusted">信頼済み</string>
 <string name="tools_hub_not_trusted">未信頼</string>
 <string name="tools_hub_app_info">アプリ情報</string>
 <string name="tools_hub_disable">無効にする</string>
 <string name="tools_hub_trust">信頼する</string>
-<string name="tools_hub_tool_packs">ツールパック</string>
-<string name="tools_hub_remove_msg">このパックと%1$d個のツールを削除しますか？</string>
 <string name="tools_hub_remove">削除</string>
-<string name="tools_hub_update">更新</string>
-<string name="tools_hub_open">開く</string>
-<string name="tools_hub_get">入手</string>
-<string name="tools_hub_pick_apk">%1$s.apkを選択</string>
-<string name="tools_hub_not_apk">APKファイルではありません</string>
-<string name="tools_hub_installed_toast">%1$sをインストールしました</string>
 <string name="tools_hub_certificate">証明書（SHA-256）:</string>
 <string name="tools_hub_cert_unavailable">（利用不可）</string>
 <string name="tool_default_title">ツール</string>

@@ -89,7 +89,7 @@ public class FontPreviewDialogInvariantTest {
     @Test
     public void shellScriptDialogKeepsWaveCTheming() throws Exception {
         String source = readRepoText(FILE_OPENER);
-        String shell = segment(source, "private void showShellScriptDialog(",
+        String shell = segment(source, "public void showShellScriptDialog(",
                 "private void importSignature(");
 
         assertTrue("Shell dialog must keep builder context", shell.contains("builder.getContext()"));

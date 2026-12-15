@@ -33,7 +33,7 @@ import io.github.abdurazaaqmohammed.privilege.backend.DhizukuBackend;
 import io.github.abdurazaaqmohammed.privilege.backend.RootBackend;
 import io.github.abdurazaaqmohammed.privilege.backend.ShizukuBackend;
 import io.github.abdurazaaqmohammed.privilege.internal.Registry;
-import io.github.codehasan.colorpicker.extensions.Extensions;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 
 import androidx.core.app.NotificationManagerCompat;
 
@@ -75,6 +75,10 @@ public class App extends Application {
         instance = this;
         io.github.abdurazaaqmohammed.util.misc.SettingsAutoBackupManager.init(this);
         ServiceLocator.init(this);
+        // Reverse-engineering domain: bind the in-module gateway before any
+        // activity can route a file open into the domain.
+        io.github.abdurazaaqmohammed.re.api.ReGatewayHolder.bind(
+                new io.github.abdurazaaqmohammed.re.impl.DefaultReGateway());
         // APK tools can be opened directly without starting MainActivity first.
         io.github.abdurazaaqmohammed.data.prefs.UiPrefs.frameworkDir(this);
         io.github.abdurazaaqmohammed.feature.webpreview.detector.WebProjectDetector.initAsync(this);
@@ -144,9 +148,14 @@ public class App extends Application {
         showToast(context, msg);
     }
 
+    private static void feedback(Activity activity, CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
     public static void showToast(Context context, String message) {
         try {
-            Extensions.showMessage((Activity) context, message);
+            feedback((Activity) context, message);
         } catch (Exception ignored) {
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show();
         }

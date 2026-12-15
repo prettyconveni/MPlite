@@ -215,6 +215,18 @@ public final class UiPrefs {
         }
     }
 
+    /** Whether deleting files asks for confirmation first (default true). */
+    public static final String CONFIRM_DELETE_KEY = "confirm_delete_dialog";
+
+    public static boolean confirmDelete(Context context) {
+        try {
+            return PreferenceManager.getDefaultSharedPreferences(context)
+                    .getBoolean(CONFIRM_DELETE_KEY, true);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
     /** Whether tapping an editor .bak asks to restore it instead of opening its original format. */
     public static final String SHOW_RESTORE_DIALOG_KEY = "show_restore_dialog";
 
@@ -356,6 +368,18 @@ public final class UiPrefs {
                     .getInt(FOLDER_SIZE_KEY, FOLDER_SIZE_NONE);
         } catch (Exception ignored) {
             return FOLDER_SIZE_NONE;
+        }
+    }
+
+    public static final String DEFERRED_ARCHIVE_SAVE_KEY = "deferred_archive_save";
+
+    public static boolean deferredArchiveSave(Context context) {
+        if (context == null) return false;
+        try {
+            return PreferenceManager.getDefaultSharedPreferences(context)
+                    .getBoolean(DEFERRED_ARCHIVE_SAVE_KEY, false);
+        } catch (Exception ignored) {
+            return false;
         }
     }
 

@@ -39,6 +39,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
@@ -71,7 +72,7 @@ public final class NetworkController {
             pendingConnection = null;
             if (closed || activity.isDestroyed()) return;
             if (granted) { if (pending != null) pending.run(); }
-            else Extensions.showMessage(activity, R.string.network_permission_denied);
+            else feedback( R.string.network_permission_denied);
         });
         // "*/*" deliberately: OpenSSH private keys often have no suffix, so no extension filter.
         privateKeyPicker = activity.registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
@@ -87,16 +88,25 @@ public final class NetworkController {
                 } catch (PrivateKeyImporter.TooLargeException e) {
                     activity.handler.post(() -> {
                         if (!closed && !activity.isDestroyed())
-                            Extensions.showMessage(activity, R.string.network_sftp_key_import_too_large);
+                            feedback( R.string.network_sftp_key_import_too_large);
                     });
                 } catch (Exception e) {
                     activity.handler.post(() -> {
                         if (!closed && !activity.isDestroyed())
-                            Extensions.showMessage(activity, R.string.network_sftp_key_import_failed);
+                            feedback( R.string.network_sftp_key_import_failed);
                     });
                 }
             });
         });
+    }
+
+    private void feedback(CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(activity.getString(resId));
     }
 
     /** Opens the private key document picker and delivers the imported contents on the UI thread. */
@@ -183,7 +193,7 @@ public final class NetworkController {
                 connect(profile, false, false, pane1);
                 return;
             }
-            Extensions.showMessage(activity, R.string.network_saved_connection_missing);
+            feedback( R.string.network_saved_connection_missing);
         });
     }
 
@@ -194,7 +204,7 @@ public final class NetworkController {
                 connections.loadProfile(profile);
                 return;
             }
-            Extensions.showMessage(activity, R.string.network_saved_connection_missing);
+            feedback( R.string.network_saved_connection_missing);
         });
     }
 
@@ -206,7 +216,7 @@ public final class NetworkController {
                 return;
             }
         }
-        Extensions.showMessage(activity, R.string.network_saved_connection_missing);
+        feedback( R.string.network_saved_connection_missing);
     }
 
     /** Long-press actions for a remote pane: switch account, reconnect, queue transfers. */
@@ -476,7 +486,7 @@ public final class NetworkController {
         if (fingerprint == null || fingerprint.isEmpty()) return;
         activity.handler.post(() -> {
             if (!closed && !activity.isDestroyed())
-                Extensions.showMessage(activity,
+                feedback(
                         activity.getString(R.string.network_sftp_key_pinned, fingerprint));
         });
     }

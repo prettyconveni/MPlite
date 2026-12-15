@@ -18,9 +18,8 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
-
 import androidx.annotation.NonNull;
+import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -38,12 +37,15 @@ import java.util.Map;
 import java.util.Set;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.data.prefs.SearchHistoryDropdown;
+import io.github.abdurazaaqmohammed.data.prefs.SearchHistoryHelper;
 import io.github.abdurazaaqmohammed.feature.webpreview.WebPreviewManager;
 import io.github.abdurazaaqmohammed.feature.webpreview.detector.HtmlEntryPointResolver;
 import io.github.abdurazaaqmohammed.feature.webpreview.engine.WebViewEngine;
 import io.github.abdurazaaqmohammed.feature.webpreview.model.WebProject;
 import io.github.abdurazaaqmohammed.feature.webpreview.model.WebProjectType;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
@@ -97,6 +99,23 @@ public final class ProjectFileExplorer {
         this.recyclerView = root.findViewById(R.id.lr_explorer_recycler);
         this.searchBar = root.findViewById(R.id.lr_explorer_search_bar);
         this.searchInput = root.findViewById(R.id.lr_explorer_search_input);
+        // Inflater factory does not reach this TextInputEditText's typeface.
+        AppFont.applyTo(searchInput);
+        // Material re-parents the EditText into an internal layout, so walk up
+        // to the enclosing TextInputLayout instead of taking the direct parent.
+        Object searchParent = searchInput == null ? null : searchInput.getParent();
+        TextInputLayout searchLayout = null;
+        while (searchParent instanceof View parentView) {
+            if (parentView instanceof TextInputLayout layout) {
+                searchLayout = layout;
+                break;
+            }
+            searchParent = parentView.getParent();
+        }
+        if (searchLayout != null) {
+            SearchHistoryDropdown.attach(searchLayout, searchInput,
+                    SearchHistoryHelper.KEY_LIVE_EXPLORER_SEARCH, activity, null);
+        }
 
         this.adapter = new TreeAdapter();
         recyclerView.setLayoutManager(new LinearLayoutManager(activity));
@@ -108,18 +127,27 @@ public final class ProjectFileExplorer {
         root.findViewById(R.id.lr_explorer_expand_btn).setOnClickListener(v -> {
             if (listener != null) listener.onCloseExplorerRequested();
         });
-        root.findViewById(R.id.lr_explorer_search_btn).setOnClickListener(v -> {
+        final View searchBtn = root.findViewById(R.id.lr_explorer_search_btn);
+        searchBtn.setOnClickListener(v -> {
             if (searchBar.getVisibility() == View.VISIBLE) {
                 searchBar.setVisibility(View.GONE);
+                pushCurrentSearchQuery();
                 searchInput.setText("");
+                searchBtn.setContentDescription(
+                        activity.getString(R.string.wp_lc_search_files_hint));
             } else {
                 searchBar.setVisibility(View.VISIBLE);
+                searchBtn.setContentDescription(
+                        activity.getString(R.string.wp_lc_close_search));
                 searchInput.requestFocus();
             }
         });
         root.findViewById(R.id.lr_explorer_search_close).setOnClickListener(v -> {
             searchBar.setVisibility(View.GONE);
+            pushCurrentSearchQuery();
             searchInput.setText("");
+            searchBtn.setContentDescription(
+                    activity.getString(R.string.wp_lc_search_files_hint));
         });
         root.findViewById(R.id.lr_explorer_add_btn).setOnClickListener(v -> promptNewFileDialog());
 
@@ -136,6 +164,13 @@ public final class ProjectFileExplorer {
             @Override
             public void afterTextChanged(Editable s) {}
         });
+    }
+
+    private void pushCurrentSearchQuery() {
+        String query = searchInput.getText() == null ? "" : searchInput.getText().toString().trim();
+        if (!query.isEmpty()) {
+            SearchHistoryHelper.push(activity, SearchHistoryHelper.KEY_LIVE_EXPLORER_SEARCH, query);
+        }
     }
 
     public void setListener(ExplorerListener listener) {
@@ -169,6 +204,16 @@ public final class ProjectFileExplorer {
         return new ArrayList<>(projectFiles);
     }
 
+    // The LiveReload layout has no bottom bar, so feedback is unanchored.
+    private void feedback(CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, null);
+    }
+
+    private void feedback(@StringRes int messageRes) {
+        feedback(activity.getString(messageRes));
+    }
+
     private static void showDialog(MaterialAlertDialogBuilder builder) {
         AlertDialog dialog = DialogUtil.showHorizontal(builder);
         AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
@@ -180,7 +225,7 @@ public final class ProjectFileExplorer {
 
     public void promptNewFileDialog() {
         if (stateManager.isReadOnlyProject()) {
-            Toast.makeText(activity, R.string.wp_lc_readonly_notice, Toast.LENGTH_SHORT).show();
+            feedback(R.string.wp_lc_readonly_notice);
             return;
         }
         MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
@@ -202,7 +247,7 @@ public final class ProjectFileExplorer {
                     String raw = input.getText().toString().trim();
                     String clean = HtmlEntryPointResolver.normalizeRelativePath(raw);
                     if (clean.isEmpty() || clean.contains("..") || clean.endsWith("/")) {
-                        Toast.makeText(activity, R.string.wp_lc_new_file_error, Toast.LENGTH_SHORT).show();
+                        feedback(R.string.wp_lc_new_file_error);
                         return;
                     }
                     if (listener != null) {
@@ -333,7 +378,7 @@ public final class ProjectFileExplorer {
                     ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
                     if (cm != null) {
                         cm.setPrimaryClip(ClipData.newPlainText("path", relPath));
-                        Toast.makeText(activity, relPath, Toast.LENGTH_SHORT).show();
+                        feedback(relPath);
                     }
                 })
                 .setNegativeButton(android.R.string.ok, null));

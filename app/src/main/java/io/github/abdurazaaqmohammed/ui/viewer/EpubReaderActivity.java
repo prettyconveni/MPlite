@@ -11,7 +11,6 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.Toolbar;
@@ -23,6 +22,7 @@ import java.util.concurrent.Executor;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.epub.EpubBook;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
@@ -40,11 +40,13 @@ public class EpubReaderActivity extends BaseActivity {
     public static final String EXTRA_FILE_NAME = "epub_file_name";
 
     private static final String PREF_PROGRESS_PREFIX = "epub_progress_";
+    private static final String KEY_SCROLL_Y = "epub_scroll_y";
 
     private File epubFile;
     private String displayName;
     private volatile EpubBook book;
     private int chapterIndex;
+    private int pendingScrollY;
     private long openGeneration;
     private long chapterGeneration;
     private boolean destroyed;
@@ -63,6 +65,9 @@ public class EpubReaderActivity extends BaseActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            pendingScrollY = savedInstanceState.getInt(KEY_SCROLL_Y, 0);
+        }
 
         String path = getIntent().getStringExtra(EXTRA_FILE_PATH);
         displayName = getIntent().getStringExtra(EXTRA_FILE_NAME);
@@ -125,7 +130,7 @@ public class EpubReaderActivity extends BaseActivity {
         configureWebView();
 
         if (epubFile == null || !epubFile.isFile()) {
-            Toast.makeText(this, R.string.cannot_open_item, Toast.LENGTH_SHORT).show();
+            MpFeedback.show(this, getString(R.string.cannot_open_item), null);
             finish();
             return;
         }
@@ -173,7 +178,7 @@ public class EpubReaderActivity extends BaseActivity {
                 AppExecutors.mainHandler().post(() -> {
                     if (!isCurrentOpen(generation)) return;
                     progressBar.setVisibility(View.GONE);
-                    Toast.makeText(this, R.string.epub_open_failed, Toast.LENGTH_LONG).show();
+                    MpFeedback.show(this, getString(R.string.epub_open_failed), null);
                 });
                 return;
             }
@@ -227,7 +232,7 @@ public class EpubReaderActivity extends BaseActivity {
             } catch (Exception e) {
                 AppExecutors.mainHandler().post(() -> {
                     if (isCurrentChapter(session, generation)) {
-                        Toast.makeText(this, R.string.cannot_open_item, Toast.LENGTH_SHORT).show();
+                        MpFeedback.show(this, getString(R.string.cannot_open_item), null);
                     }
                 });
                 return;
@@ -238,8 +243,32 @@ public class EpubReaderActivity extends BaseActivity {
                 if (fragment != null) uri.fragment(fragment);
                 webView.loadUrl(uri.build().toString());
                 prefs.edit().putInt(progressKey(), index).apply();
+                if (pendingScrollY > 0) {
+                    int targetY = pendingScrollY;
+                    pendingScrollY = 0;
+                    restoreScrollWhenReady(session, generation, targetY, 0);
+                }
             });
         });
+    }
+
+    // The restored offset can only land once the chapter has laid out;
+    // retry briefly (generation-guarded) until the scroll sticks.
+    private void restoreScrollWhenReady(EpubBook session, long generation, int targetY, int attempt) {
+        if (!isCurrentChapter(session, generation) || webView == null) return;
+        int maxScroll = Math.max(0, webView.getContentHeight() - webView.getHeight());
+        webView.scrollTo(0, Math.min(targetY, maxScroll));
+        if (webView.getScrollY() < targetY && attempt < 50) {
+            webView.postDelayed(() -> restoreScrollWhenReady(session, generation, targetY, attempt + 1), 100);
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (webView != null) {
+            outState.putInt(KEY_SCROLL_Y, webView.getScrollY());
+        }
     }
 
     private boolean isCurrentChapter(EpubBook session, long generation) {

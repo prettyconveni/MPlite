@@ -11,8 +11,8 @@
 		android:id="@+id/relativeLayout"
 		android:layout_width="match_parent"
 		android:layout_height="match_parent"
-		android:paddingLeft="8dp"
-		android:paddingRight="8dp"
+		android:paddingStart="8dp"
+		android:paddingEnd="8dp"
 		android:paddingBottom="8dp"
 		android:focusable="true">
 		<ImageView
@@ -32,7 +32,7 @@
 			android:layout_marginStart="10dp"
 			android:text="@string/menu_items"
 			android:textSize="14sp"
-			android:textColor="?android:attr/textColorPrimary"
+			android:textColor="?attr/colorOnSurface"
 
 			android:focusable="false"
 			android:textAppearance="@style/TextAppearance.Compat.Notification.Title"

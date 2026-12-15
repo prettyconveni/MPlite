@@ -1,7 +1,28 @@
 package io.github.abdurazaaqmohammed.ui.viewer;
 
+import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.apk.InstallerConfig;
 import io.github.abdurazaaqmohammed.feature.apk.ApkQuickPanel;
+import io.github.abdurazaaqmohammed.feature.webpreview.WebPreviewManager;
+import io.github.abdurazaaqmohammed.feature.webpreview.detector.ArchiveProjectAnalyzer;
+import io.github.abdurazaaqmohammed.feature.webpreview.integration.SharedWebPreviewHelper;
+import io.github.abdurazaaqmohammed.feature.webpreview.integration.WebPreviewActionHandler;
+import io.github.abdurazaaqmohammed.feature.webpreview.integration.WebPreviewEligibilityChecker;
+import io.github.abdurazaaqmohammed.feature.webpreview.model.DetectionStatus;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
+import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
+import io.github.abdurazaaqmohammed.re.compare.CompareDexActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
+import io.github.abdurazaaqmohammed.ui.editor.HexEditorActivity;
+import io.github.abdurazaaqmohammed.ui.editor.TextEditorActivity;
+import io.github.abdurazaaqmohammed.ui.main.FileIconSpec;
+import io.github.abdurazaaqmohammed.ui.main.MainActivity;
+import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.util.text.MimeUtil;
+import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 
 import android.content.Intent;
 import android.database.Cursor;
@@ -37,28 +58,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
-import io.github.abdurazaaqmohammed.feature.webpreview.WebPreviewManager;
-import io.github.abdurazaaqmohammed.feature.webpreview.detector.ArchiveProjectAnalyzer;
-import io.github.abdurazaaqmohammed.feature.webpreview.integration.SharedWebPreviewHelper;
-import io.github.abdurazaaqmohammed.feature.webpreview.integration.WebPreviewActionHandler;
-import io.github.abdurazaaqmohammed.feature.webpreview.integration.WebPreviewEligibilityChecker;
-import io.github.abdurazaaqmohammed.feature.webpreview.model.DetectionStatus;
-import io.github.abdurazaaqmohammed.ui.main.FileIconSpec;
-import io.github.abdurazaaqmohammed.ui.main.MainActivity;
-import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
-import io.github.abdurazaaqmohammed.ui.editor.CompareDexActivity;
-import io.github.abdurazaaqmohammed.ui.editor.HexEditorActivity;
-import io.github.abdurazaaqmohammed.ui.editor.TextEditorActivity;
-import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
-import io.github.abdurazaaqmohammed.util.io.ProgressManager;
-import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
-import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
-import io.github.abdurazaaqmohammed.util.text.MimeUtil;
-import io.github.abdurazaaqmohammed.util.text.ShellQuote;
-import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
-import io.github.codehasan.colorpicker.extensions.Extensions;
-import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 
 /**
  * Single share/view entry point replacing the old Locate / Save / Image-edit /
@@ -172,6 +172,7 @@ public class SharedEntryActivity extends BaseActivity {
         setContentView(R.layout.activity_shared_entry);
 
         MaterialToolbar toolbar = findViewById(R.id.sharedEntryToolbar);
+        toolbar.setNavigationContentDescription(getString(R.string.close));
         toolbar.setNavigationOnClickListener(v -> finish());
         iconView = findViewById(R.id.sharedEntryIcon);
         nameView = findViewById(R.id.sharedEntryName);
@@ -743,6 +744,11 @@ public class SharedEntryActivity extends BaseActivity {
 
     // ------------------------------------------------------------ actions
 
+    private void feedback(CharSequence message) {
+        if (isFinishing() || isDestroyed()) return;
+        MpFeedback.show(this, message, findViewById(R.id.bottomBar));
+    }
+
     private void openLocate() {
         ItemState item = current();
         if (item == null || item.resolved == null
@@ -755,7 +761,7 @@ public class SharedEntryActivity extends BaseActivity {
             startActivity(open);
             finish();
         } catch (Exception e) {
-            Extensions.showMessage(this, getString(R.string.locate_failed));
+            feedback(getString(R.string.locate_failed));
         }
     }
 
@@ -796,7 +802,7 @@ public class SharedEntryActivity extends BaseActivity {
                 finish();
             }
         } catch (Exception e) {
-            Extensions.showMessage(this, e.getMessage() != null ? e.getMessage() : e.toString());
+            feedback(e.getMessage() != null ? e.getMessage() : e.toString());
         }
     }
 
@@ -827,7 +833,7 @@ public class SharedEntryActivity extends BaseActivity {
             }
             finish();
         } catch (Exception e) {
-            Extensions.showMessage(this, e.getMessage() != null ? e.getMessage() : e.toString());
+            feedback(e.getMessage() != null ? e.getMessage() : e.toString());
         }
     }
 
@@ -887,7 +893,7 @@ public class SharedEntryActivity extends BaseActivity {
             startActivity(open);
             return true;
         } catch (Exception e) {
-            Extensions.showMessage(this, e.getMessage() != null ? e.getMessage() : e.toString());
+            feedback(e.getMessage() != null ? e.getMessage() : e.toString());
             return false;
         }
     }
@@ -928,7 +934,7 @@ public class SharedEntryActivity extends BaseActivity {
             startActivity(open);
             return true;
         } catch (Exception e) {
-            Extensions.showMessage(this, e.getMessage() != null ? e.getMessage() : e.toString());
+            feedback(e.getMessage() != null ? e.getMessage() : e.toString());
             return false;
         }
     }
@@ -975,7 +981,7 @@ public class SharedEntryActivity extends BaseActivity {
             startActivity(open);
             return true;
         } catch (Exception e) {
-            Extensions.showMessage(this, e.getMessage() != null ? e.getMessage() : e.toString());
+            feedback(e.getMessage() != null ? e.getMessage() : e.toString());
             return false;
         }
     }
@@ -1179,19 +1185,19 @@ public class SharedEntryActivity extends BaseActivity {
                 WebPreviewActionHandler.openWithWebPreview(
                         this, dir, WebPreviewManager.ToolTarget.PROJECT_PREVIEW, null);
             } else {
-                Extensions.showMessage(this, getString(R.string.shared_entry_web_preview_permission_error));
+                feedback(getString(R.string.shared_entry_web_preview_permission_error));
             }
             return;
         }
 
         if (kind == SharedWebPreviewHelper.CandidateKind.ZIP_ARCHIVE && item.webPreviewCorrupt) {
-            Extensions.showMessage(this, getString(R.string.wp_corrupt_archive));
+            feedback(getString(R.string.wp_corrupt_archive));
             return;
         }
 
         if (kind != SharedWebPreviewHelper.CandidateKind.HTML_FILE
                 && kind != SharedWebPreviewHelper.CandidateKind.ZIP_ARCHIVE) {
-            Extensions.showMessage(this, getString(R.string.wp_unsupported_project_error));
+            feedback(getString(R.string.wp_unsupported_project_error));
             return;
         }
 
@@ -1306,7 +1312,7 @@ public class SharedEntryActivity extends BaseActivity {
                 if (result != null && result.isFile()) {
                     consumer.accept(result);
                 } else {
-                    Extensions.showMessage(this, getString(R.string.shared_entry_stage_failed));
+                    feedback(getString(R.string.shared_entry_stage_failed));
                 }
             });
         });
@@ -1330,7 +1336,7 @@ public class SharedEntryActivity extends BaseActivity {
             });
             picker.show();
         } catch (Exception e) {
-            Extensions.showMessage(this, e.getMessage() != null ? e.getMessage() : e.toString());
+            feedback(e.getMessage() != null ? e.getMessage() : e.toString());
         }
     }
 
@@ -1376,8 +1382,7 @@ public class SharedEntryActivity extends BaseActivity {
             int doneCount = done;
             int totalCount = Math.max(total, 1);
             AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
-                Extensions.showMessage(this,
-                        getString(R.string.saved_i_of_i_to_x, doneCount, totalCount, dir.getName()));
+                feedback(getString(R.string.saved_i_of_i_to_x, doneCount, totalCount, dir.getName()));
                 finish();
             });
         });

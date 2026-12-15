@@ -1,6 +1,16 @@
 package io.github.abdurazaaqmohammed.feature.apk.flutter;
 
-import io.github.abdurazaaqmohammed.feature.apk.SignWrapper;
+import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.re.apk.SignWrapper;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
+import io.github.abdurazaaqmohammed.util.archive.ZipCompat;
+import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.util.text.FileSize;
 
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -38,20 +48,10 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
-import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
-import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
-import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
-import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
-import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
-import io.github.abdurazaaqmohammed.ui.main.MainActivity;
-import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.codehasan.colorpicker.extensions.Extensions;
-import io.github.abdurazaaqmohammed.util.text.FileSize;
-import io.github.abdurazaaqmohammed.util.io.ProgressManager;
-import io.github.abdurazaaqmohammed.util.archive.ZipCompat;
+import android.app.Activity;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 
 import net.lingala.zip4j.model.FileHeader;
-import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
  * Interactive UI dialog for inspecting, modding, bypassing SSL pinning,
@@ -68,6 +68,15 @@ public final class FlutterToolsDialog {
         return dialog;
     }
 
+    private static void feedback(Activity activity, CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
+    private static void feedback(Activity activity, @androidx.annotation.StringRes int resId) {
+        feedback(activity, activity.getString(resId));
+    }
+
     private static void applyDialogChrome(AlertDialog dialog) {
         if (dialog == null) return;
         AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
@@ -77,7 +86,7 @@ public final class FlutterToolsDialog {
         AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
     }
 
-    public static void showForApk(MainActivity context, File apkFile, String fileName) {
+    public static void showForApk(Activity context, File apkFile, String fileName) {
         if (apkFile == null || !apkFile.isFile()) return;
 
         ProgressManager pm = new ProgressManager(context, true).show();
@@ -92,7 +101,7 @@ public final class FlutterToolsDialog {
         });
     }
 
-    public static void showForLibrary(MainActivity context, File libFile, String fileName) {
+    public static void showForLibrary(Activity context, File libFile, String fileName) {
         if (libFile == null || !libFile.isFile()) return;
 
         ProgressManager pm = new ProgressManager(context, true).show();
@@ -107,7 +116,7 @@ public final class FlutterToolsDialog {
         });
     }
 
-    private static void displayApkDialog(MainActivity context, File apkFile, String fileName, FlutterInfo info) {
+    private static void displayApkDialog(Activity context, File apkFile, String fileName, FlutterInfo info) {
         MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
         Context dialogContext = builder.getContext();
         LinearLayout root = new LinearLayout(dialogContext);
@@ -180,7 +189,7 @@ public final class FlutterToolsDialog {
         dialogHolder[0] = dialog;
     }
 
-    private static void displayLibraryDialog(MainActivity context, File libFile, String fileName, FlutterInfo info) {
+    private static void displayLibraryDialog(Activity context, File libFile, String fileName, FlutterInfo info) {
         boolean isEngine = fileName.equals(FlutterDetector.LIB_FLUTTER);
         MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
         Context dialogContext = builder.getContext();
@@ -240,8 +249,8 @@ public final class FlutterToolsDialog {
         dialogHolder[0] = dialog;
     }
 
-    private static void performSslBypassApk(MainActivity context, File apkFile) {
-        SignWrapper.requireAuth(context, sw -> {
+    private static void performSslBypassApk(Activity context, File apkFile) {
+        SignWrapper.requireAuth((androidx.appcompat.app.AppCompatActivity) context, sw -> {
             ProgressManager pm = new ProgressManager(context, true).show();
             pm.setText(context.getString(R.string.flutter_ssl_unpin));
 
@@ -258,39 +267,39 @@ public final class FlutterToolsDialog {
                         }
                         AppExecutors.runOnUiIfAlive(context, () -> {
                             pm.dismiss();
-                            Extensions.showMessage(context, context.getString(R.string.flutter_ssl_unpin_success, outApk.getName()));
-                            context.reloadCurrentFolder();
+                            feedback(context, context.getString(R.string.flutter_ssl_unpin_success, outApk.getName()));
+                            refreshHostPane(context);
                         });
                     } else {
                         AppExecutors.runOnUiIfAlive(context, () -> {
                             pm.dismiss();
-                            Extensions.showMessage(context, "No libflutter.so could be patched (already patched or unknown version)");
+                            feedback(context, context.getString(R.string.flutter_no_patchable_lib));
                         });
                     }
                 } catch (Exception e) {
                     AppExecutors.runOnUiIfAlive(context, () -> {
                         pm.dismiss();
-                        Extensions.showMessage(context, "Patch failed: " + e.getMessage());
+                        feedback(context, context.getString(R.string.flutter_patch_failed, e.getMessage()));
                     });
                 }
             });
         });
     }
 
-    private static void performSslBypassLibrary(MainActivity context, File libFile) {
+    private static void performSslBypassLibrary(Activity context, File libFile) {
         try {
             FlutterSslPatcher.PatchResult res = FlutterSslPatcher.patchLibrary(libFile);
             if (res.success()) {
-                Extensions.showMessage(context, context.getString(R.string.flutter_ssl_unpin_success, libFile.getName()) + "\n" + res.message());
+                feedback(context, context.getString(R.string.flutter_ssl_unpin_success, libFile.getName()) + "\n" + res.message());
             } else {
-                Extensions.showMessage(context, "Patch failed: " + res.message());
+                feedback(context, context.getString(R.string.flutter_patch_failed, res.message()));
             }
         } catch (Exception e) {
-            Extensions.showMessage(context, "Error: " + e.getMessage());
+            feedback(context, context.getString(R.string.fileopener_error, e.getMessage()));
         }
     }
 
-    private static void showStringsDialog(MainActivity context, File targetFile, boolean isApk) {
+    private static void showStringsDialog(Activity context, File targetFile, boolean isApk) {
         ProgressManager pm = new ProgressManager(context, true).show();
         pm.setText("Extracting strings…");
 
@@ -307,13 +316,13 @@ public final class FlutterToolsDialog {
             } catch (Exception e) {
                 AppExecutors.runOnUiIfAlive(context, () -> {
                     pm.dismiss();
-                    Extensions.showMessage(context, "Extraction error: " + e.getMessage());
+                    feedback(context, context.getString(R.string.flutter_extraction_error, e.getMessage()));
                 });
             }
         });
     }
 
-    private static void displayStringsList(MainActivity context, File targetFile, List<DartStringsExtractor.DartStringItem> allItems) {
+    private static void displayStringsList(Activity context, File targetFile, List<DartStringsExtractor.DartStringItem> allItems) {
         MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
         Context dialogContext = builder.getContext();
         LinearLayout root = new LinearLayout(dialogContext);
@@ -394,7 +403,7 @@ public final class FlutterToolsDialog {
                     ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
                     if (cm != null) {
                         cm.setPrimaryClip(ClipData.newPlainText("Dart string", item.text()));
-                        Extensions.showMessage(context, R.string.flutter_copied);
+                        feedback(context, R.string.flutter_copied);
                     }
                 });
             }
@@ -435,16 +444,16 @@ public final class FlutterToolsDialog {
                     File out = new File(targetFile.getParentFile(), targetFile.getName() + "_strings.txt");
                     try {
                         DartStringsExtractor.exportToFile(filtered, out);
-                        Extensions.showMessage(context, "Exported to " + out.getName());
-                        context.reloadCurrentFolder();
+                        feedback(context, context.getString(R.string.flutter_exported_to, out.getName()));
+                        refreshHostPane(context);
                     } catch (Exception e) {
-                        Extensions.showMessage(context, "Export failed: " + e.getMessage());
+                        feedback(context, context.getString(R.string.arm64_export_failed, e.getMessage()));
                     }
                 })
                 .setPositiveButton(android.R.string.ok, null));
     }
 
-    private static void extractAssets(MainActivity context, File apkFile) {
+    private static void extractAssets(Activity context, File apkFile) {
         File outDir = new File(apkFile.getParentFile(), "flutter_assets_" + apkFile.getName().replace(".apk", ""));
         ProgressManager pm = new ProgressManager(context, true).show();
         pm.setText(context.getString(R.string.flutter_extract_assets));
@@ -470,19 +479,19 @@ public final class FlutterToolsDialog {
                 }
                 AppExecutors.runOnUiIfAlive(context, () -> {
                     pm.dismiss();
-                    Extensions.showMessage(context, "Assets extracted to " + outDir.getName());
-                    context.reloadCurrentFolder();
+                    feedback(context, context.getString(R.string.flutter_assets_extracted_to, outDir.getName()));
+                    refreshHostPane(context);
                 });
             } catch (Exception e) {
                 AppExecutors.runOnUiIfAlive(context, () -> {
                     pm.dismiss();
-                    Extensions.showMessage(context, "Extract failed: " + e.getMessage());
+                    feedback(context, context.getString(R.string.flutter_extract_failed, e.getMessage()));
                 });
             }
         });
     }
 
-    private static void showFullInfoDialog(MainActivity context, FlutterInfo info) {
+    private static void showFullInfoDialog(Activity context, FlutterInfo info) {
         StringBuilder sb = new StringBuilder();
         sb.append("• Engine Commit: \n  ").append(info.engineCommit).append("\n\n");
         sb.append("• Dart Snapshot Hash: \n  ").append(info.dartSnapshotHash).append("\n\n");
@@ -503,5 +512,12 @@ public final class FlutterToolsDialog {
     private static String truncate(String s, int max) {
         if (s == null) return "Unknown";
         return s.length() > max ? s.substring(0, max) + "…" : s;
+    }
+
+    /** Refreshes the host pane when the caller is the file-manager shell. */
+    private static void refreshHostPane(Activity context) {
+        if (context instanceof io.github.abdurazaaqmohammed.re.api.ReHost) {
+            ((io.github.abdurazaaqmohammed.re.api.ReHost) context).refreshPane(true);
+        }
     }
 }

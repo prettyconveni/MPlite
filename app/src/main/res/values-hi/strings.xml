@@ -519,7 +519,6 @@
 <string name="decompile_options">डिकंपाइल विकल्प</string>
 <string name="decompile">डिकंपाइल करें</string>
 <string name="decompiled_to">%1$s में डिकंपाइल हुआ</string>
-<string name="arsc_differences">ARSC अंतर</string>
 <string name="navigation">नेविगेशन</string>
 <string name="show_strings">स्ट्रिंग दिखाएँ</string>
 <string name="show_methods">मेथड दिखाएँ</string>
@@ -787,7 +786,6 @@
 <string name="minimized_close_all">सभी बंद करें</string>
 <string name="installed_successfully">%1$s सफलतापूर्वक इंस्टॉल हुआ</string>
 <string name="paste_from">इससे पेस्ट करें</string>
-<string name="same_pane_copy_hint">कॉपी: इस पैन में लक्ष्य फ़ोल्डर पर जाएँ, फिर पेस्ट टैप करें</string>
 <string name="same_pane_move_hint">ले जाएँ: इस पैन में लक्ष्य फ़ोल्डर पर जाएँ, फिर पेस्ट टैप करें</string>
 <string name="same_pane_invalid_target">किसी फ़ोल्डर को उसके अपने सबफ़ोल्डर में नहीं ले जाया जा सकता</string>
 <string name="same_pane_target_gone">लक्ष्य फ़ोल्डर अब उपलब्ध नहीं है</string>
@@ -819,7 +817,6 @@
 <string name="descending">अवरोही</string>
 <string name="select_none">कुछ न चुनें</string>
 <string name="new_key">नई कुंजी</string>
-<string name="access_mode">एक्सेस मोड</string>
 <string name="shizuku_mode">Shizuku</string>
 <string name="shizuku_not_running">Shizuku नहीं चल रहा</string>
 <string name="shizuku_running_no_perm">Shizuku चल रहा है, अनुमति नहीं है</string>
@@ -1040,7 +1037,6 @@
 <string name="show_plugin_groups_sidebar">साइडबार में प्लगइन दिखाएँ</string>
 
 <string name="plugin_create_shortcut">शॉर्टकट बनाएँ</string>
-<string name="plugin_expand">विस्तार करें</string>
 <string name="plugin_shortcut_done">शॉर्टकट अनुरोध भेजा गया</string>
 <string name="plugin_shortcut_unsupported">लॉन्चर शॉर्टकट की अनुमति नहीं देता</string>
 <string name="plugin_shortcut_old_android">शॉर्टकट के लिए Android 8 या नया चाहिए</string>
@@ -1111,25 +1107,13 @@
 <string name="translation_dict_dir_failed">शब्दकोश फ़ोल्डर नहीं बन सका</string>
 <string name="accent_follow_material">Material रंग का पालन करें</string>
 <string name="accent_custom_value">कस्टम (%1$s)</string>
-<string name="tools_hub_refresh_packs">पैक रीफ़्रेश करें</string>
-<string name="tools_hub_refreshing">पैक कैटलॉग रीफ़्रेश हो रहा है…</string>
-<string name="tools_hub_updated">कैटलॉग अपडेट किया गया</string>
-<string name="tools_hub_refresh_failed">रीफ़्रेश नहीं हो सका, कैश किया गया कैटलॉग रखा गया</string>
 <string name="tools_hub_status">स्थिति:</string>
 <string name="tools_hub_trusted">विश्वसनीय</string>
 <string name="tools_hub_not_trusted">अविश्वसनीय</string>
 <string name="tools_hub_app_info">ऐप की जानकारी</string>
 <string name="tools_hub_disable">अक्षम करें</string>
 <string name="tools_hub_trust">विश्वास करें</string>
-<string name="tools_hub_tool_packs">टूल पैक</string>
-<string name="tools_hub_remove_msg">इस पैक और उसके %1$d टूल हटाएँ?</string>
 <string name="tools_hub_remove">हटाएँ</string>
-<string name="tools_hub_update">अपडेट करें</string>
-<string name="tools_hub_open">खोलें</string>
-<string name="tools_hub_get">प्राप्त करें</string>
-<string name="tools_hub_pick_apk">%1$s.apk चुनें</string>
-<string name="tools_hub_not_apk">APK फ़ाइल नहीं है</string>
-<string name="tools_hub_installed_toast">%1$s इंस्टॉल हुआ</string>
 <string name="tools_hub_certificate">प्रमाणपत्र (SHA-256):</string>
 <string name="tools_hub_cert_unavailable">(उपलब्ध नहीं)</string>
 <string name="tool_default_title">टूल</string>

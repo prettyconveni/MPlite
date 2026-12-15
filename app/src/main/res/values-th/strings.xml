@@ -6,7 +6,6 @@
     <string name="about_open_source_projects">โปรเจกต์โอเพนซอร์สที่ใช้</string>
     <string name="about_tap_for_license">แตะที่โปรเจกต์เพื่อดูใบอนุญาตและลิงก์ต้นทาง</string>
     <string name="about_version">เวอร์ชัน %1$s</string>
-    <string name="access_mode">โหมดการเข้าถึง</string>
     <string name="accessibility_permission_description">กรุณาเปิดใช้งานบริการช่วยการเข้าถึงสำหรับ %1$s เพื่อให้สามารถใช้ Layout Inspector ได้</string>
     <string name="accessibility_permission_title">การช่วยการเข้าถึง</string>
     <string name="accessibility_service_description">เราใช้บริการช่วยการเข้าถึงเพื่อติดตามเหตุการณ์การเปลี่ยนแปลงสถานะหน้าต่าง ข้อมูลทั้งหมดประมวลผลแบบออฟไลน์และไม่มีการบันทึก log</string>
@@ -64,7 +63,6 @@
     <string name="archive_viewer">ตัวดูไฟล์บีบอัด</string>
     <string name="arsc_backup_x">สำรอง: %1$s</string>
     <string name="arsc_copy_id">ID</string>
-    <string name="arsc_differences">ความแตกต่าง ARSC</string>
     <string name="arsc_edit_x">แก้ไข %1$s</string>
     <string name="arsc_editor">ตัวแก้ไข ARSC</string>
     <string name="arsc_editor_plus">ตัวแก้ไข ARSC Plus</string>
@@ -1425,31 +1423,18 @@ androidx/
     <string name="folder_anim_slide_fade">สไลด์ + เฟด</string>
 
     <string name="plugin_create_shortcut">สร้างทางลัด</string>
-    <string name="plugin_expand">ขยาย</string>
     <string name="plugin_shortcut_done">ส่งคำขอทางลัดแล้ว</string>
     <string name="plugin_shortcut_unsupported">Launcher ไม่อนุญาตทางลัด</string>
     <string name="plugin_shortcut_old_android">ทางลัดต้องใช้ Android 8 ขึ้นไป</string>
     <string name="tools_hub_loading">กำลังโหลด</string>
     <string name="tools_hub_theme">ธีม</string>
-    <string name="tools_hub_refresh_packs">รีเฟรชแพ็ก</string>
-    <string name="tools_hub_refreshing">กำลังรีเฟรชแค็ตตาล็อกแพ็ก…</string>
-    <string name="tools_hub_updated">อัปเดตแค็ตตาล็อกแล้ว</string>
-    <string name="tools_hub_refresh_failed">รีเฟรชไม่ได้ ใช้แค็ตตาล็อกที่แคชไว้</string>
     <string name="tools_hub_status">สถานะ:</string>
     <string name="tools_hub_trusted">เชื่อถือได้</string>
     <string name="tools_hub_not_trusted">ไม่น่าเชื่อถือ</string>
     <string name="tools_hub_app_info">ข้อมูลแอป</string>
     <string name="tools_hub_disable">ปิดใช้งาน</string>
     <string name="tools_hub_trust">เชื่อถือ</string>
-    <string name="tools_hub_tool_packs">แพ็กเครื่องมือ</string>
-    <string name="tools_hub_remove_msg">ลบแพ็กนี้และเครื่องมือ %1$d รายการ?</string>
     <string name="tools_hub_remove">ลบ</string>
-    <string name="tools_hub_update">อัปเดต</string>
-    <string name="tools_hub_open">เปิด</string>
-    <string name="tools_hub_get">รับ</string>
-    <string name="tools_hub_pick_apk">เลือก %1$s.apk</string>
-    <string name="tools_hub_not_apk">ไม่ใช่ไฟล์ APK</string>
-    <string name="tools_hub_installed_toast">ติดตั้ง %1$s แล้ว</string>
     <string name="tools_hub_certificate">ใบรับรอง (SHA-256):</string>
     <string name="tools_hub_cert_unavailable">(ไม่พร้อมใช้งาน)</string>
     <string name="tool_default_title">เครื่องมือ</string>
@@ -2253,7 +2238,6 @@ androidx/
     <string name="minimize">ย่อ</string>
     <string name="minimized_processes">กระบวนการที่ย่อแล้ว</string>
     <string name="minimized_close_all">ปิดทั้งหมด</string>
-    <string name="same_pane_copy_hint">คัดลอก: ไปยังโฟลเดอร์เป้าหมายในหน้าต่างนี้ แล้วแตะวาง</string>
     <string name="same_pane_move_hint">ย้าย: ไปยังโฟลเดอร์เป้าหมายในหน้าต่างนี้ แล้วแตะวาง</string>
     <string name="same_pane_invalid_target">ไม่สามารถย้ายโฟลเดอร์เข้าไปในโฟลเดอร์ย่อยของตัวเองได้</string>
     <string name="same_pane_target_gone">โฟลเดอร์เป้าหมายไม่พร้อมใช้งานอีกต่อไป</string>

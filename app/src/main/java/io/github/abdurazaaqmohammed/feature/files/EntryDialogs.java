@@ -1,19 +1,45 @@
 package io.github.abdurazaaqmohammed.feature.files;
 
+import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
+import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
 import io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper;
+import io.github.abdurazaaqmohammed.privilege.api.DeadManProtectionManager;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.privilege.api.ShellProgress;
+import io.github.abdurazaaqmohammed.re.apk.SignWrapper;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
-import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
-import io.github.abdurazaaqmohammed.privilege.api.DeadManProtectionManager;
-import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
-import io.github.abdurazaaqmohammed.feature.apk.SignWrapper;
-import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
-
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.main.CopyConflictDialog;
+import io.github.abdurazaaqmohammed.ui.main.FileOperationsHelper;
+import io.github.abdurazaaqmohammed.ui.main.MainActivity;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingStore;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveUtil;
+import io.github.abdurazaaqmohammed.util.archive.ZipProgressPump;
+import io.github.abdurazaaqmohammed.util.io.DirectoryStats;
+import io.github.abdurazaaqmohammed.util.io.FileTreeStats;
+import io.github.abdurazaaqmohammed.util.io.FileUtils;
+import io.github.abdurazaaqmohammed.util.io.PathGuards;
+import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.io.RecycleBin;
+import io.github.abdurazaaqmohammed.util.io.RenameHelper;
+import io.github.abdurazaaqmohammed.util.io.RenameUtil;
+import io.github.abdurazaaqmohammed.util.io.SafFile;
+import io.github.abdurazaaqmohammed.util.io.SafFs;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.io.TransferControl;
+import io.github.abdurazaaqmohammed.util.io.ZipTransferControl;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
+
 
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.SharedPreferences;
 import android.text.TextUtils;
 import android.text.InputType;
@@ -49,27 +75,6 @@ import net.lingala.zip4j.model.enums.EncryptionMethod;
 
 import org.apache.commons.io.FilenameUtils;
 
-import io.github.abdurazaaqmohammed.ui.main.MainActivity;
-import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.ui.main.CopyConflictDialog;
-import io.github.abdurazaaqmohammed.ui.main.FileOperationsHelper;
-import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
-import io.github.abdurazaaqmohammed.util.archive.ArchiveUtil;
-import io.github.abdurazaaqmohammed.util.io.FileUtils;
-import io.github.abdurazaaqmohammed.util.io.FileTreeStats;
-import io.github.abdurazaaqmohammed.util.io.DirectoryStats;
-import io.github.abdurazaaqmohammed.util.io.ProgressManager;
-import io.github.abdurazaaqmohammed.util.io.RecycleBin;
-import io.github.abdurazaaqmohammed.util.io.RenameHelper;
-import io.github.abdurazaaqmohammed.util.io.RenameUtil;
-import io.github.abdurazaaqmohammed.util.io.SafFile;
-import io.github.abdurazaaqmohammed.util.io.SafFs;
-import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
-import io.github.abdurazaaqmohammed.privilege.api.ShellProgress;
-import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
-import io.github.abdurazaaqmohammed.util.archive.ZipProgressPump;
-import io.github.abdurazaaqmohammed.util.io.ZipTransferControl;
-import io.github.abdurazaaqmohammed.util.io.PathGuards;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 
 import java.io.File;
@@ -77,7 +82,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
  * Rename/delete/compress entry dialogs extracted from MainFilesArrayAdapter.
@@ -109,6 +113,31 @@ public class EntryDialogs {
         this.pane1 = pane1;
         this.fileOps = fileOps;
         this.state = state;
+    }
+
+    // Static so both instance and static entry points share the routing;
+    // the two details-overload sites and the recycle-bin undo action below
+    // deliberately stay on Extensions (MpFeedback has no details/action
+    // variants, and those dialogs stay open or need the action visible).
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
+    private static void feedback(android.app.Activity activity, CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
+    private static void feedback(android.app.Activity activity,
+                                 @androidx.annotation.StringRes int resId) {
+        feedback(activity, activity.getString(resId));
     }
 
     public CharSequence getFilesToDisplay(boolean multi, int position) {
@@ -158,7 +187,8 @@ public class EntryDialogs {
         // signature. Offer to re-sign when the container being browsed is an
         // APK, the same way the add-to-zip and modified-file dialogs do.
         final File zipFile = isInZip && entry != null ? entry.getZipFile() : null;
-        final boolean zipIsApk = zipFile != null && ApkIconHelper.isApkArchiveName(zipFile.getName());
+        final boolean deferStage = isInZip && ArchiveStagingStore.shouldStage(context, zipFile);
+        final boolean zipIsApk = zipFile != null && !deferStage && ApkIconHelper.isApkArchiveName(zipFile.getName());
         final SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(context);
         final boolean[] sign = {zipIsApk && settings.getBoolean("autosign", true)};
         LinearLayout container = new LinearLayout(dialogContext);
@@ -194,17 +224,19 @@ public class EntryDialogs {
                 .setPositiveButton(android.R.string.ok, (dialog3, which) -> {
                     String s = renameInput.getText().toString();
                     if (s.isEmpty()) {
-                        Extensions.showMessage(context, context.rss.getString(R.string.failed_to_renamex, fileName));
+                        feedback(context, context.rss.getString(R.string.failed_to_renamex, fileName));
                         return;
                     }
                     if (isInZip) {
                         String target = s;
-                        final boolean signIt = zipIsApk && sign[0];
+                        final boolean signIt = zipIsApk && !deferStage && sign[0];
                         Runnable doRename = () -> RenameUtil.renameZipEntry(context, entry, target,
                                 state.currentZipPath(), pane1,
                                 () -> {
                                     context.flashPaneItem(pane1, target);
-                                    context.offerOuterUpdate(entry.getZipFile(), pane1);
+                                    if (!deferStage) {
+                                        context.offerOuterUpdate(entry.getZipFile(), pane1);
+                                    }
                                 });
                         if (signIt) {
                             // The rename rewrites the archive; sign it afterwards
@@ -223,7 +255,7 @@ public class EntryDialogs {
                     } else {
                         File ogFolder = file.getParentFile();
                         if (ogFolder == null) {
-                            Extensions.showMessage(context, context.rss.getString(R.string.failed_to_renamex, fileName));
+                            feedback(context, context.rss.getString(R.string.failed_to_renamex, fileName));
                             return;
                         }
                         File dest = new File(ogFolder, s);
@@ -310,10 +342,6 @@ public class EntryDialogs {
     public void showDeleteDialog(int position, File file, ZipEntryInfo entry, boolean multi) {
         Object[] values = state.values();
         boolean isInZip = state.isInZip();
-        ProgressManager pm = new ProgressManager(context, false);
-        pm.showCount(true);
-        pm.setControllable(true);
-        pm.setOperation(R.string.op_deleting);
         MaterialAlertDialogBuilder deleteDialog = dialogUtil.getDialogBuilder();
         CharSequence filesToDisplay = getFilesToDisplay(multi, position);
         SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(context);
@@ -340,7 +368,8 @@ public class EntryDialogs {
             }
         }
         final boolean isTargetInsideBin = targetInsideBinCalc;
-        if (isInZip && zipFile.getName().endsWith(".apk")) {
+        final boolean deferStage = isInZip && ArchiveStagingStore.shouldStage(context, zipFile);
+        if (isInZip && !deferStage && zipFile.getName().endsWith(".apk")) {
             recycleCb = null;
             LinearLayout ll = (LinearLayout) LayoutInflater.from(dialogContext).inflate(R.layout.item_modified_dialog, null);
             customMsgView = ll.findViewById(R.id.modifiedText);
@@ -366,14 +395,18 @@ public class EntryDialogs {
             recycleCb = null;
             deleteDialog.setMessage(context.rss.getString(R.string.confirm_delete_f, filesToDisplay));
         }
-        deleteDialog.setTitle(context.rss.getString(R.string.warning)).setPositiveButton(context.rss.getString(R.string.yes), (dialog3, which) -> {
+        DialogInterface.OnClickListener performDelete = (dialog3, which) -> {
             SignWrapper[] wrapper = new SignWrapper[1];
             final boolean targetInsideBin = isTargetInsideBin;
             Runnable doDelete = () -> {
+                ProgressManager pm = new ProgressManager(context, false);
+                pm.showCount(true);
+                pm.setControllable(true);
+                pm.setOperation(R.string.op_deleting);
                 pm.show();
                 AppExecutors.io().execute(() -> {
                     try {
-                        if (isInZip) {
+                        if (isInZip && !deferStage) {
                             if (UiPrefs.genBackup(context)) FileUtils.backupOnce(zipFile);
                         }
                         boolean useElevatedForDelete = PrivilegeManager.Files.fileOpsOn(context);
@@ -414,10 +447,10 @@ public class EntryDialogs {
                             }
                             fileOps.deleteZipEntry(selected.toArray(new ZipEntryInfo[0]));
                             pm.setProgress(Math.max(1, selected.size()), Math.max(1, selected.size()));
-                            if (sign[0]) wrapper[0].signApk(zipFile);
+                            if (!deferStage && sign[0]) wrapper[0].signApk(zipFile);
                             File changedZip = zipFile != null ? zipFile
                                     : (selected.isEmpty() ? null : selected.get(0).getZipFile());
-                            context.offerOuterUpdate(changedZip, pane1);
+                            if (!deferStage) context.offerOuterUpdate(changedZip, pane1);
                             context.handler.post(state::clearSelection);
                         } else {
                             pm.setProgress(0, 1);
@@ -426,8 +459,8 @@ public class EntryDialogs {
                                     entry.getFullPath());
                             fileOps.deleteZipEntry(entry);
                             pm.setProgress(1, 1);
-                            if (sign[0]) wrapper[0].signApk(zipFile);
-                            context.offerOuterUpdate(zipFile, pane1);
+                            if (!deferStage && sign[0]) wrapper[0].signApk(zipFile);
+                            if (!deferStage) context.offerOuterUpdate(zipFile, pane1);
                             context.handler.post(state::clearSelection);
                         }
                         pm.dismiss();
@@ -441,7 +474,7 @@ public class EntryDialogs {
                                             })));
                         } else if (toBin) {
                             context.handler.post(() ->
-                                    Extensions.showMessage(context, R.string.moved_to_recycle_bin));
+                                    feedback(context, R.string.moved_to_recycle_bin));
                         }
                     } catch (Exception e) {
                         pm.dismiss();
@@ -457,7 +490,7 @@ public class EntryDialogs {
                 });
             };
             Runnable proceedWithAuth = () -> {
-                if (sign[0]) SignWrapper.requireAuth(context, sw -> {
+                if (!deferStage && sign[0]) SignWrapper.requireAuth(context, sw -> {
                     wrapper[0] = sw;
                     doDelete.run();
                 });
@@ -492,18 +525,28 @@ public class EntryDialogs {
                     }
                 }
                 if (inKeyDir) {
-                    new MaterialAlertDialogBuilder(context)
+                    applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(context)
                             .setTitle(R.string.warning_dangerous_directory)
                             .setMessage(R.string.warn_delete_s)
                             .setPositiveButton(R.string.delete, (d, w) -> proceedWithAuth.run())
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .show();
+                            .setNegativeButton(android.R.string.cancel, null)));
                 } else {
                     proceedWithAuth.run();
                 }
             };
             checkAndRun.run();
-        }).setNegativeButton(android.R.string.cancel, (dialog1, which1) -> pm.dismiss());
+        };
+        if (!UiPrefs.confirmDelete(context)) {
+            // Confirmation toggled off: run the same guarded delete flow
+            // directly. The Dead Man and key-directory checks inside
+            // checkAndRun still apply, and the branches above have already
+            // seeded the autosign/recycle-bin choices from their prefs.
+            performDelete.onClick(null, DialogInterface.BUTTON_POSITIVE);
+            return;
+        }
+        deleteDialog.setTitle(context.rss.getString(R.string.warning))
+                .setPositiveButton(context.rss.getString(R.string.yes), performDelete)
+                .setNegativeButton(android.R.string.cancel, null);
         AlertDialog shownDelete = deleteDialog.create();
         dialogUtil.styleAlertDialog(shownDelete);
         appendDeleteSize(shownDelete, customMsgView, isInZip, multi, file, values);
@@ -604,7 +647,17 @@ public class EntryDialogs {
         Object[] values = state.values();
         boolean isInZip = state.isInZip();
         File zipFile = isInZip && entry != null ? entry.getZipFile() : null;
-        boolean isApk = isInZip && zipFile != null && ApkIconHelper.isApkArchiveName(zipFile.getName());
+        if (isInZip && zipFile == null && multi && values != null) {
+            for (int pos : state.selectedPositions()) {
+                if (pos >= 0 && pos < values.length && values[pos] instanceof ZipEntryInfo ze) {
+                    zipFile = ze.getZipFile();
+                    if (zipFile != null) break;
+                }
+            }
+        }
+        final File targetZip = zipFile;
+        final boolean deferStage = isInZip && ArchiveStagingStore.shouldStage(context, targetZip);
+        boolean isApk = isInZip && targetZip != null && !deferStage && ApkIconHelper.isApkArchiveName(targetZip.getName());
 
         if (!isInZip) {
             // Regular folder move: proceed directly via fileOps without unnecessary dialog
@@ -638,7 +691,7 @@ public class EntryDialogs {
                     SignWrapper[] wrapper = new SignWrapper[1];
                     Runnable doMove = () -> {
                         Object item = multi ? null : (values != null && position >= 0 && position < values.length ? values[position] : entry);
-                        fileOps.moveZipEntryWithSigning(item, zipFile, isApk && sign[0], wrapper[0]);
+                        fileOps.moveZipEntryWithSigning(item, targetZip, isApk && sign[0], wrapper[0]);
                     };
                     if (isApk && sign[0]) {
                         SignWrapper.requireAuth(context, sw -> {
@@ -744,7 +797,7 @@ public class EntryDialogs {
                         }
                     } catch (Exception e) {
                         String detail = e.getMessage() != null ? e.getMessage() : e.toString();
-                        context.handler.post(() -> Extensions.showMessage(context, detail));
+                        context.handler.post(() -> feedback(context, detail));
                         continue;
                     }
                 }
@@ -863,7 +916,7 @@ public class EntryDialogs {
         context.handler.post(() -> ad.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String name = input.getText() == null ? "" : input.getText().toString().trim();
             if (!isValidRestoreName(name)) {
-                Extensions.showMessage(context, context.rss.getString(R.string.restore_invalid_name));
+                feedback(context, context.rss.getString(R.string.restore_invalid_name));
                 return;
             }
             ad.dismiss();
@@ -1052,9 +1105,6 @@ public class EntryDialogs {
         compressLevelInput.setOnItemClickListener((parent2, view1, position2, id1) -> settings.edit().putString("compressLevel", compressionLevels.get(position2)).apply());
         compressDialog.setView(compressView);
         compressDialog.setNegativeButton(context.rss.getString(android.R.string.cancel), null);
-        ProgressManager pm = new ProgressManager(context, false);
-        pm.showCount(true);
-        pm.setOperation(R.string.op_compressing);
         compressDialog.setPositiveButton(context.rss.getString(R.string.compress), (dialog4, which) -> {
             String name = ((TextInputEditText) compressView.findViewById(R.id.filename_compress_edittext)).getText().toString().trim();
             if (name.isEmpty()) name = multi ? parentFileName : FilenameUtils.removeExtension(fileName);
@@ -1069,15 +1119,14 @@ public class EntryDialogs {
                 outputExistsDialog
                         .setTitle(context.rss.getString(R.string.output_exists_title))
                         .setMessage(context.rss.getString(R.string.output_exists_msg, existing.getName()))
-                        .setPositiveButton(context.rss.getString(R.string.create_new_file), (d, w) -> runCompress(FileUtils.getUnusedFile(existing), existingFormat, file, fileName, multi, compressView, pm))
-                        .setNeutralButton(context.rss.getString(R.string.add_to_existing), (d, w) -> runCompress(existing, existingFormat, file, fileName, multi, compressView, pm))
+                        .setPositiveButton(context.rss.getString(R.string.create_new_file), (d, w) -> runCompress(FileUtils.getUnusedFile(existing), existingFormat, file, fileName, multi, compressView))
+                        .setNeutralButton(context.rss.getString(R.string.add_to_existing), (d, w) -> runCompress(existing, existingFormat, file, fileName, multi, compressView))
                         .setNegativeButton(context.rss.getString(android.R.string.cancel), null);
                 DialogUtil.showHorizontal(outputExistsDialog);
                 return;
             }
-            runCompress(outputZip, format, file, fileName, multi, compressView, pm);
+            runCompress(outputZip, format, file, fileName, multi, compressView);
         });
-        pm.setText(context.rss.getString(R.string.compressing));
         context.handler.post(() -> DialogUtil.showHorizontal(compressDialog));
     }
 
@@ -1088,15 +1137,19 @@ public class EntryDialogs {
         return f.equals(".gz") || f.equals(".bz2") || f.equals(".xz") || f.equals(".zst");
     }
 
-    private void runCompress(File outputZip, String format, File file, String fileName, boolean multi, View compressView, ProgressManager pm) {
+    private void runCompress(File outputZip, String format, File file, String fileName, boolean multi, View compressView) {
         Object[] values = state.values();
         // Single-file methods cannot represent a multi-selection; stop here
         // with a clear message instead of dying deep inside the archiver.
         if (isSingleFileFormat(format) && multi && state.selectedPositions().size() > 1) {
-            Extensions.showMessage(context, context.rss.getString(R.string.compress_single_file_only, format));
+            feedback(context, context.rss.getString(R.string.compress_single_file_only, format));
             return;
         }
         // Compression honours the pause and cancel buttons.
+        ProgressManager pm = new ProgressManager(context, false);
+        pm.showCount(true);
+        pm.setOperation(R.string.op_compressing);
+        pm.setText(context.rss.getString(R.string.compressing));
         pm.setControllable(true);
         pm.show();
         SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(context);

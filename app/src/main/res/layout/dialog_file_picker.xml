@@ -57,18 +57,16 @@
 
         <ImageButton
             android:id="@+id/file_picker_refresh"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:contentDescription="@string/reload_file"
             android:src="@drawable/baseline_refresh_24"
             app:tint="?attr/colorOnSurface" />
 
         <ImageButton
             android:id="@+id/file_picker_sort"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:contentDescription="@string/sort"
             android:src="@drawable/baseline_sort_24"
             app:tint="?attr/colorOnSurface" />

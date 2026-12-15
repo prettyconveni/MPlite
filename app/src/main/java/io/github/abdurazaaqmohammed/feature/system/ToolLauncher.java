@@ -3,15 +3,14 @@ package io.github.abdurazaaqmohammed.feature.system;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import android.widget.Toast;
-
+import androidx.annotation.StringRes;
 import androidx.appcompat.app.AppCompatActivity;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.feature.apk.APKExtractorActivity;
-import io.github.abdurazaaqmohammed.feature.apk.JiaguDumpDialog;
-import io.github.abdurazaaqmohammed.feature.files.BookmarkShortcuts;
 import io.github.abdurazaaqmohammed.feature.dumper.PartitionDumperDialog;
+import io.github.abdurazaaqmohammed.feature.files.BookmarkShortcuts;
 import io.github.abdurazaaqmohammed.feature.httpserv.HttpFileServerActivity;
 import io.github.abdurazaaqmohammed.feature.system.appops.AppOpsActivity;
 import io.github.abdurazaaqmohammed.feature.system.ocr.ScreenOcrActivity;
@@ -22,6 +21,7 @@ import io.github.abdurazaaqmohammed.feature.webpreview.ui.ProjectPreviewActivity
 import io.github.abdurazaaqmohammed.feature.webpreview.ui.ResponsiveInspectorActivity;
 import io.github.abdurazaaqmohammed.feature.webpreview.ui.WebPreviewStudioActivity;
 import io.github.abdurazaaqmohammed.mcp.McpServerActivity;
+import io.github.abdurazaaqmohammed.re.apk.JiaguDumpDialog;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.util.misc.EditorTasks;
@@ -33,6 +33,17 @@ public final class ToolLauncher {
 
     private ToolLauncher() {}
 
+    // Anchored at the host bottom bar when the host has one (MainActivity);
+    // hosts without one fall through to MpFeedback's unanchored path.
+    private static void feedback(Activity activity, CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
+    private static void feedback(Activity activity, @StringRes int messageRes) {
+        feedback(activity, activity.getString(messageRes));
+    }
+
     public static boolean open(Activity activity, String toolId) {
         String id = ToolRegistry.canonicalId(toolId);
         if ("tools".equals(id)) {
@@ -41,7 +52,7 @@ public final class ToolLauncher {
         }
         if (ToolRegistry.findById(activity, id) == null) return false;
         if (!ToolRegistry.isAvailable(activity, id)) {
-            Toast.makeText(activity, R.string.tool_requires_root, Toast.LENGTH_LONG).show();
+            feedback(activity, R.string.tool_requires_root);
             return true;
         }
         if (activity instanceof AppCompatActivity host) {
@@ -98,7 +109,7 @@ public final class ToolLauncher {
             // No standalone DB browser activity exists: open the file browser at
             // /data/data, where tapping a database opens the editor automatically.
             case "sqlite_editor" -> MainActivity.class;
-            case "native_re" -> io.github.abdurazaaqmohammed.feature.re.ui.NativeReActivity.class;
+            case "native_re" -> io.github.abdurazaaqmohammed.re.ui.NativeReActivity.class;
             default -> null;
         };
         if (destination == null) return null;

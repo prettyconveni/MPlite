@@ -6,6 +6,12 @@
     <string name="sign_apk_after_merge">合并后签名 APK</string>
     <string name="signing">正在签名 %1$s</string>
     <string name="saving">正在保存…</string>
+    <string name="arsc_applying">正在应用…</string>
+    <string name="arsc_text_entries">%1$d 条</string>
+    <string name="arsc_updated_invalid">已更新 %1$d，无效 %2$d</string>
+    <string name="arsc_loading_resources">正在加载 resources.arsc…</string>
+    <string name="arsc_backup_created">备份：%1$s</string>
+    <string name="arsc_reverted">已还原</string>
     <string name="saving_x">正在保存 %1$s…</string>
     <string name="searching">正在搜索文件…</string>
     <string name="select">选择</string>
@@ -41,7 +47,6 @@
     <string name="edit">编辑</string>
     <string name="reading_mode_paged">逐页</string>
     <string name="reading_mode_comic">连续滚动</string>
-    <string name="reading_mode_switched_comic">连续滚动</string>
     <string name="reading_mode_switched_paged">逐页</string>
     <string name="svg_export_title">导出 SVG</string>
     <string name="svg_export_png_512">PNG · 512 px</string>
@@ -194,6 +199,8 @@
     <string name="ftp_server_started">FTP 服务器已在端口 %1$d 启动</string>
     <string name="failed_to_start_ftp_server">FTP 服务器启动失败：%1$s</string>
     <string name="ftp_server_stopped">FTP 服务器已停止</string>
+    <string name="ftp_notifications_hint">请允许通知以显示 FTP 服务器运行状态</string>
+    <string name="ftp_download_coming_soon">FTP 文件下载即将推出</string>
     <string name="connected_to_ftp">已连接到 FTP</string>
     <string name="ftp_connect_failed">FTP 连接失败：%1$s</string>
     <string name="ftp_security">安全</string>
@@ -226,6 +233,8 @@
 
     <string name="media_player">媒体播放器</string>
     <string name="apk_info">APK 信息</string>
+    <string name="apk_cannot_share_with_plugin">无法与插件共享此 APK</string>
+    <string name="apk_path_not_accessible">路径 %1$s 无法访问</string>
     <string name="not_an_apk">不是 APK 文件</string>
     <string name="cannot_open_item">无法使用所选功能打开此项目</string>
 
@@ -336,12 +345,18 @@
     <string name="rename_failed">重命名失败：%1$s</string>
     <string name="renamed_successfully">重命名成功</string>
     <string name="deleted_successfully">删除成功</string>
+    <string name="setedit_added_to_favorites">已添加到收藏 ❤️</string>
+    <string name="setedit_removed_from_favorites">已从收藏中移除</string>
+    <string name="setedit_system_props_cannot_delete">无法删除系统属性</string>
+    <string name="editor_selection_too_large">选区过大，无法发送到插件</string>
     <string name="delete_failed">删除失败：%1$s</string>
     <string name="uploading">正在上传 %1$s</string>
     <string name="renaming">正在重命名…</string>
     <string name="rename_preview">重命名预览</string>
     <string name="invalid_names">部分名称无效，请修正</string>
     <string name="no_files_need_renaming">没有需要重命名的文件</string>
+    <string name="rename_no_files_selected">未选择文件</string>
+    <string name="rename_failed_generic">重命名失败</string>
     <string name="x_unchanged">%1$s（未更改）</string>
     <string name="newName">→ %1$s</string>
     <string name="set_uid">设置 UID</string>
@@ -456,7 +471,12 @@
     <string name="replacement_errors">替换错误</string>
     <string name="fix_first">先修复</string>
     <string name="search_exceed">搜索结果数量超过限制，搜索已停止</string>
-
+    <string name="dex_search_value_format_error">值格式错误</string>
+    <string name="dex_search_pattern_slow">此模式在大文件上可能需要很长时间</string>
+    <string name="dex_search_find_empty">查找文本不能为空</string>
+    <string name="command_helper_name_empty">名称不能为空</string>
+    <string name="command_helper_template_empty">命令模板不能为空</string>
+    
     <!-- ApkToolsHandler strings -->
     <string name="select_activity">选择 Activity</string>
     <string name="choose_font">选择字体 (ttf/otf)</string>
@@ -476,7 +496,6 @@
     <string name="decompile_options">反编译选项</string>
     <string name="decompile">反编译</string>
     <string name="decompiled_to">已反编译到 %1$s</string>
-    <string name="arsc_differences">ARSC 差异</string>
     <string name="navigation">导航</string>
     <string name="show_strings">显示字符串</string>
     <string name="show_methods">显示方法</string>
@@ -727,7 +746,6 @@ Layout Inspector
     <string name="descending">降序</string>
     <string name="select_none">全不选</string>
     <string name="new_key">新密钥</string>
-    <string name="access_mode">访问模式</string>
     <string name="shizuku_mode">Shizuku</string>
     <string name="shizuku_not_running">Shizuku 未运行</string>
     <string name="shizuku_running_no_perm">Shizuku 正在运行，缺少权限</string>
@@ -1393,6 +1411,7 @@ Layout Inspector
     <string name="failed_to_renamex">重命名 %1$s 失败</string>
     <string name="checksums_for_multiple_zip_entries_not_supported">不支持多个 zip 条目的校验和</string>
     <string name="no_images_selected">未选择图像</string>
+    <string name="batch_cannot_read_images">无法读取图像</string>
     <string name="no_jpeg_files_selected">未选择 JPEG 文件</string>
     <string name="command_helper_not_supported_for_zip_entries">命令助手不支持 zip 条目</string>
     <string name="bad_regex">无效正则表达式</string>
@@ -1502,7 +1521,6 @@ Layout Inspector
     <string name="sidebar_tool_added">已添加到侧边栏</string>
     <string name="sidebar_tool_removed">已从侧边栏移除</string>
     <string name="plugin_create_shortcut">创建快捷方式</string>
-    <string name="plugin_expand">展开</string>
     <string name="plugin_info">插件信息</string>
     <string name="plugin_infos">插件是作为 Android 应用开发的。安装一个，它就会显示在此列表中。首次使用时，系统会提示您将它的证书指纹与开发者公布的指纹进行核对。如果指纹发生变化，您会收到警告。\n\n插件可以向侧边栏、设置、文件菜单、文本编辑器或 APK 对话框添加条目。每个插件都在自己的应用进程中以自己的权限运行，因此除非您明确授予存储访问权限，否则插件无法读取您的文件。\n\n要制作插件，请复制 samples/plugin-sample 模块，在清单中声明您使用的钩子，并遵循 PluginContracts 中的契约字符串。然后构建 APK，将其托管在任何位置，并与用户分享指纹。</string>
 
@@ -1546,25 +1564,13 @@ Layout Inspector
     <string name="tools_hub_cert_unavailable">（不可用）</string>
     <string name="tools_hub_certificate">证书 (SHA-256)：</string>
     <string name="tools_hub_disable">停用</string>
-    <string name="tools_hub_get">获取</string>
-    <string name="tools_hub_installed_toast">已安装 %1$s</string>
     <string name="tools_hub_loading">正在加载</string>
-    <string name="tools_hub_not_apk">不是 APK 文件</string>
     <string name="tools_hub_not_trusted">不受信任</string>
-    <string name="tools_hub_open">打开</string>
-    <string name="tools_hub_pick_apk">选择 %1$s.apk</string>
-    <string name="tools_hub_refresh_failed">无法刷新，保留缓存的目录</string>
-    <string name="tools_hub_refresh_packs">刷新包</string>
-    <string name="tools_hub_refreshing">正在刷新包目录…</string>
     <string name="tools_hub_remove">移除</string>
-    <string name="tools_hub_remove_msg">移除此包及其 %1$d 个工具？</string>
     <string name="tools_hub_status">状态：</string>
     <string name="tools_hub_theme">主题</string>
-    <string name="tools_hub_tool_packs">工具包</string>
     <string name="tools_hub_trust">信任</string>
     <string name="tools_hub_trusted">已信任</string>
-    <string name="tools_hub_update">更新</string>
-    <string name="tools_hub_updated">目录已更新</string>
     <string name="tools_section">工具</string>
     <string name="two_column_file_menu">双列文件菜单</string>
     <string name="unlock">解锁</string>
@@ -2120,6 +2126,7 @@ Layout Inspector
     <string name="logcat_save">保存</string>
     <string name="logcat_saved_to">已保存到 %s</string>
     <string name="logcat_save_failed">失败：%s</string>
+    <string name="shell_log_save_failed">保存失败：%1$s</string>
     <string name="logcat_empty">没有日志行</string>
     <string name="logcat_copy">复制</string>
     <string name="logcat_copied">已复制</string>
@@ -2309,8 +2316,12 @@ Layout Inspector
     <string name="split_result_preview">将创建 %1$d 个分卷（每个约 %2$s）</string>
     <string name="split_in_progress">正在拆分 %1$s…</string>
     <string name="split_success">拆分完成：已创建 %1$d 个分卷</string>
+    <string name="split_too_small">文件太小，无法拆分</string>
+    <string name="split_failed">拆分失败：%1$s</string>
+    <string name="split_no_parts_selected">未选择任何部分</string>
     <string name="merge_in_progress">正在合并分卷…</string>
     <string name="merge_success">合并成功：%1$s</string>
+    <string name="merge_failed">合并失败：%1$s</string>
     <string name="delete_original_after_split">拆分后删除原始文件</string>
     <string name="split_missing_parts">部分分卷缺失</string>
     <string name="flutter_tools">Flutter 工具</string>
@@ -2319,6 +2330,12 @@ Layout Inspector
     <string name="flutter_dart_version">Dart 快照哈希：%1$s</string>
     <string name="flutter_ssl_unpin">绕过 SSL 固定（通用）</string>
     <string name="flutter_ssl_unpin_success">已为 %1$s 绕过 SSL 固定</string>
+    <string name="flutter_no_patchable_lib">未找到可修补的 libflutter.so（已修补或版本未知）</string>
+    <string name="flutter_patch_failed">修补失败：%1$s</string>
+    <string name="flutter_extraction_error">提取错误：%1$s</string>
+    <string name="flutter_exported_to">已导出到 %1$s</string>
+    <string name="flutter_assets_extracted_to">资源已提取到 %1$s</string>
+    <string name="flutter_extract_failed">提取失败：%1$s</string>
     <string name="flutter_extract_strings">提取 Dart 字符串与端点</string>
     <string name="flutter_extract_assets">提取 Flutter 资源</string>
     <string name="flutter_snapshot_info">Dart 快照信息</string>
@@ -2564,6 +2581,8 @@ Layout Inspector
     <string name="dex_decrypt_strings">解密字符串</string>
     <string name="dex_decrypted_n">已在 %2$s 中解密 %1$d 个字符串</string>
     <string name="dex_no_strings_decrypted">未找到可解密的加密字符串</string>
+    <string name="dex_need_two_to_merge">至少需要 2 个 dex 文件才能合并</string>
+    <string name="dex_anti_confuse_noop">Anti Confuse：未找到混淆垃圾代码 — dex 未作更改（已扫描 %1$d 个方法，移除 0 个载荷）</string>
     <string name="drawable_bg_black">黑色</string>
     <string name="drawable_bg_checkerboard">棋盘格</string>
     <string name="drawable_bg_theme">主题</string>
@@ -2636,6 +2655,9 @@ Layout Inspector
     <string name="payload_extract_partition">提取分区（.img）</string>
     <string name="payload_extract_success">分区已提取：%1$s</string>
     <string name="payload_extracting">正在提取 %1$s…</string>
+    <string name="payload_parse_failed">解析载荷失败：%1$s</string>
+    <string name="payload_extract_failed">提取失败：%1$s</string>
+    <string name="payload_extract_error">提取出错：%1$s</string>
     <string name="payload_open_boot_inspector">提取并在 Boot Inspector 中打开</string>
     <string name="payload_partitions_count">找到 %1$d 个分区（%2$s 未压缩）</string>
     <string name="payload_search_hint">搜索分区（boot、vendor、system…）…</string>
@@ -2644,7 +2666,6 @@ Layout Inspector
     <string name="run_script">运行脚本</string>
     <string name="run_script_confirm">要运行此脚本吗？\n\n%s</string>
     <string name="safety_warning_title">⚠️ 安全警告</string>
-    <string name="same_pane_copy_hint">复制：在此窗格中导航到目标文件夹，然后点按粘贴</string>
     <string name="same_pane_invalid_target">无法将文件夹移动到其自身的子文件夹中</string>
     <string name="same_pane_move_hint">移动：在此窗格中导航到目标文件夹，然后点按粘贴</string>
     <string name="same_pane_target_gone">目标文件夹已不存在</string>
@@ -2725,6 +2746,39 @@ Layout Inspector
     <string name="unsparse_btn">📂 解包</string>
     <string name="unsparsing_progress">正在解包 %1$s…</string>
     <string name="unsparsed_success">解包成功：%1$s</string>
+    <string name="unsparse_failed">解包失败：%1$s</string>
+    <string name="fileopener_error">错误：%1$s</string>
+    <string name="split_install_unsupported">此 Android 版本不支持安装拆分 APK :(</string>
+    <string name="split_install_hint">您可以合并 APK 后再安装</string>
+    <string name="arm64_elf_not_found">未找到 ELF 文件：%1$s</string>
+    <string name="arm64_patch_mode_enabled">补丁模式已启用（点按行编辑字节）</string>
+    <string name="arm64_patch_mode_disabled">补丁模式已禁用</string>
+    <string name="arm64_disasm_error">反汇编错误：%1$s</string>
+    <string name="arm64_load_more_error">加载更多错误：%1$s</string>
+    <string name="arm64_invalid_hex_number">无效的十六进制数字</string>
+    <string name="arm64_target_out_of_bounds">目标偏移越界：0x%1$s</string>
+    <string name="arm64_back_to">&lt;- 返回 0x%1$s</string>
+    <string name="arm64_jumped_to">已跳转到 0x%1$08X（第 %2$d 行）</string>
+    <string name="arm64_jumped_to_name">已跳转到：%1$s</string>
+    <string name="arm64_invalid_hex_bytes">十六进制字节无效！必须为 %1$d 个字符。</string>
+    <string name="arm64_exported_to_download">已导出：%1$s 到下载目录</string>
+    <string name="arm64_export_failed">导出失败：%1$s</string>
+    <string name="arm64_patch_applied">补丁已应用：%1$s</string>
+    <string name="arm64_reverted_original">已还原为原始内容</string>
+    <string name="arm64_no_pending_patches">没有待审核的补丁</string>
+    <string name="arm64_all_reverted">所有补丁已还原</string>
+    <string name="arm64_discarded_patches">已丢弃所有补丁</string>
+    <string name="arm64_patches_saved">成功保存 %1$d 个补丁！</string>
+    <string name="arm64_copied_text">已复制：%1$s</string>
+    <string name="arm64_patched_bytes">已修补 0x%2$s 处 %1$d 字节</string>
+    <string name="arm64_no_patches_undo">没有可撤销的补丁</string>
+    <string name="arm64_patch_reverted_at">已还原 0x%1$s 处的补丁</string>
+    <string name="arm64_invalid_offset">偏移无效：%1$s</string>
+    <string name="arm64_patch_mode_on">补丁模式：开</string>
+    <string name="arm64_patch_mode_off">补丁模式：关</string>
+    <string name="arm64_copied_analysis">分析结果已复制到剪贴板</string>
+    <string name="arm64_match_found_line">在第 %1$d 行找到匹配</string>
+    <string name="arm64_no_match_found">未找到匹配：%1$s</string>
 
     <string name="dex_to_java">DEX 转 Java（JADX）</string>
     <string name="decompile_to_java_jadx">反编译为 Java（JADX）</string>
@@ -2997,6 +3051,7 @@ Layout Inspector
     <string name="dex_editor">DEX 编辑器</string>
     <string name="arm64_disassembler">ARM64 反汇编器</string>
     <string name="boot_image_inspector">Boot 镜像查看器</string>
+    <string name="boot_repacked_successfully">Boot 镜像重新打包并更新成功！</string>
     <string name="customize_open_with">打开方式排序</string>
     <string name="customize_open_with_hint">长按拖动条目；点击眼睛图标可隐藏或显示</string>
     <string name="ftp_security_sftp">SFTP (SSH)</string>
@@ -3052,6 +3107,20 @@ Layout Inspector
     <string name="video_size_warning">警告：嵌入视频会增大 APK 体积</string>
     <string name="video_too_large">视频超过 25 MB 限制</string>
     <string name="choose_video_required">请选择视频</string>
+    <string name="overlay_image_attached">图片已附加（%1$d KB）</string>
+    <string name="overlay_image_failed">图片失败：%1$s</string>
+    <string name="overlay_no_activities">此 APK 中未找到活动</string>
+    <string name="overlay_enter_message">请输入消息</string>
+    <string name="overlay_enter_title_or_message">请输入标题或消息</string>
+    <string name="overlay_add_widget_first">请至少添加一个小部件</string>
+    <string name="overlay_gradient_cleared">渐变已清除（长按清除）</string>
+    <string name="overlay_need_two_colors">至少需要 2 种颜色</string>
+    <string name="overlay_font_picker_unavailable">字体选择器不可用</string>
+    <string name="overlay_pick_font_file">请选择 .ttf 或 .otf 文件</string>
+    <string name="overlay_font_copy_failed">字体复制失败</string>
+    <string name="overlay_font_loaded">字体已加载：%1$s</string>
+    <string name="overlay_font_failed">字体失败：%1$s</string>
+    <string name="overlay_using_dialog_font">使用对话框字体</string>
     <string name="export_format">选择导出格式</string>
     <string name="output_directory">输出目录</string>
     <string name="browse">浏览</string>
@@ -3284,6 +3353,8 @@ Layout Inspector
     <string name="symlink_path_hint">符号链接路径</string>
     <string name="symlink_target_hint">目标路径</string>
     <string name="symlink_created">符号链接已创建</string>
+    <string name="symlink_updated">符号链接已更新</string>
+    <string name="symlink_update_failed">更新符号链接失败</string>
     <string name="symlink_create_failed">创建符号链接失败</string>
     <string name="symlink_exists">目标已存在</string>
     <string name="copy_config">复制配置</string>
@@ -3444,15 +3515,6 @@ Layout Inspector
     <string name="perm_desc_hardware">声明或访问设备硬件能力。</string>
     <string name="perm_desc_declared_by_apk">此 APK 内部声明的权限，用于保护自身的组件。</string>
     <string name="perm_desc_custom_fallback">由应用、SDK 或设备厂商定义的自定义权限。</string>
-    <string name="settings_section_general_appearance">常规 &amp; 外观</string>
-    <string name="settings_section_interface_bars">界面 &amp; 状态栏</string>
-    <string name="settings_section_files_folders">文件 &amp; 文件夹</string>
-    <string name="settings_section_behavior_haptics">行为 &amp; 触感</string>
-    <string name="settings_section_apk_signing">APK &amp; 签名</string>
-    <string name="settings_section_root">Root &amp; 提升权限</string>
-    <string name="settings_section_backup_about">备份、存储 &amp; 关于</string>
-    <string name="settings_card_file_menu_sidebar">文件菜单 &amp; 侧边栏</string>
-    <string name="settings_card_apk_install">APK &amp; 安装</string>
     <string name="search_settings">搜索设置…</string>
     <string name="settings_no_results">未找到匹配的设置</string>
     <string name="settings_layout">设置布局</string>
@@ -3682,7 +3744,6 @@ Layout Inspector
     <string name="refine_reset">重置</string>
     <string name="refine_no_matches">没有结果匹配此搜索</string>
     <string name="refine_searching_content">正在搜索 %1$d 个结果…</string>
-    <string name="err_technical_divider">─── 技术详情（供开发者 / AI 参考）───</string>
     <string name="err_title_generic">操作失败</string>
     <string name="err_summary_generic">完成此操作时发生意外错误。\n请重试，或复制下方技术详情以报告或排查问题。</string>
     <string name="err_title_permission">访问被拒绝</string>
@@ -3947,4 +4008,17 @@ Layout Inspector
     <string name="system_installer_install_detail_title">接管详情</string>
     <string name="system_installer_copy_detail">复制详情</string>
 <string name="installer_takeover_invalid_uri">安装请求中未包含有效的安装包 URI。</string>
+    <string name="privacy_signing_failed_kept">签名失败（%1$s）。未签名的清理后 APK 保存在：%2$s</string>
+    <string name="privacy_unsigned_kept_at">未签名的输出保存在：%1$s</string>
+    <string name="privacy_sanitize_cancelled_kept">清理已取消。未签名的输出保存在：%1$s</string>
+    <string name="privacy_sanitize_cancelled">清理已取消。</string>
+    <string name="dex_settings_input_key">输入密钥</string>
+    <string name="dex_settings_no_browser">未找到浏览器</string>
+    <string name="dex_settings_set_api_key_first">请先设置 API 密钥</string>
+    <string name="dex_settings_fetching_models">正在获取模型</string>
+    <string name="dex_settings_no_models_found">未找到 Gemini 模型</string>
+    <string name="dex_settings_models_loaded">已加载 %1$d 个模型</string>
+    <string name="setedit_key_empty">密钥不能为空</string>
+    <string name="editor_no_browser_available">无可用浏览器</string>
+    <string name="dialog_enter_output_path_manually">请手动输入输出目录路径</string>
 </resources>

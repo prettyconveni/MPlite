@@ -1,10 +1,21 @@
 package io.github.abdurazaaqmohammed.feature.apk;
 
+import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.apk.APKExtractorActivity;
+import io.github.abdurazaaqmohammed.feature.apk.ApkInfoUtil;
 import io.github.abdurazaaqmohammed.feature.apk.AppDetailsConfig;
 import io.github.abdurazaaqmohammed.feature.apk.AppInfo;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.re.apk.SignatureInfoDialog;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.MarqueeTextHelper;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
+import io.github.abdurazaaqmohammed.ui.main.AppRecyclerViewAdapter;
+import io.github.abdurazaaqmohammed.util.io.CopyUtil;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
-import io.github.abdurazaaqmohammed.feature.apk.ApkInfoUtil;
 
 import android.content.ClipData;
 import android.content.Context;
@@ -32,22 +43,13 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
 
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
-import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
-import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
-import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
-import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
-import io.github.abdurazaaqmohammed.ui.main.AppRecyclerViewAdapter;
-import io.github.abdurazaaqmohammed.feature.apk.SignatureInfoDialog;
-import io.github.abdurazaaqmohammed.util.io.CopyUtil;
-import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 
 import java.io.File;
 import java.util.List;
 import java.util.Set;
-import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 public final class AppDetailsDialog {
 
@@ -468,8 +470,9 @@ public final class AppDetailsDialog {
             iconRes = R.drawable.archive_24px;
         }
         rowIcon.setImageResource(iconRes);
-        rowText.setText(item.labelResId);
+        MarqueeTextHelper.configure(rowText);
         AppFont.applyTo(rowText);
+        MarqueeTextHelper.setTextPreservingMarquee(rowText, dialogContext.getString(item.labelResId), true);
         row.setFocusable(true);
 
         row.setOnClickListener(v -> {
@@ -541,8 +544,9 @@ public final class AppDetailsDialog {
             rowIcon.setImageResource(isHidden ? R.drawable.visibility_off_24px : item.defaultIconResId);
             rowIcon.setAlpha(isHidden ? 0.45f : 1f);
             rowIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            rowText.setText(item.labelResId);
+            MarqueeTextHelper.configure(rowText);
             AppFont.applyTo(rowText);
+            MarqueeTextHelper.setTextPreservingMarquee(rowText, act.getString(item.labelResId), true);
             rowText.setAlpha(isHidden ? 0.45f : 1f);
             row.setAlpha(isHidden ? 0.6f : 1f);
 
@@ -647,7 +651,8 @@ public final class AppDetailsDialog {
         int m = UiButtons.dp(context, 8);
         lp.setMargins(0, m, 0, m);
         divider.setLayoutParams(lp);
-        divider.setBackgroundColor(0x33FFFFFF);
+        divider.setBackgroundColor(MaterialColors.getColor(context,
+                com.google.android.material.R.attr.colorOutlineVariant, 0x22000000));
         root.addView(divider);
     }
 

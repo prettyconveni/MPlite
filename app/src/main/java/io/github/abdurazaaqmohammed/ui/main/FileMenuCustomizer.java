@@ -1,6 +1,7 @@
 package io.github.abdurazaaqmohammed.ui.main;
 
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.MarqueeTextHelper;
 
 import android.app.Activity;
 import android.util.DisplayMetrics;
@@ -27,11 +28,21 @@ import java.util.List;
 import java.util.Set;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.codehasan.colorpicker.extensions.Extensions;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 
 public final class FileMenuCustomizer {
 
     private FileMenuCustomizer() {
+    }
+
+    private static void feedback(Activity activity, CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
+    private static void feedback(Activity activity, @androidx.annotation.StringRes int resId) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        feedback(activity, activity.getString(resId));
     }
 
     public static void show(Activity context) {
@@ -54,7 +65,7 @@ public final class FileMenuCustomizer {
         int pad = (int) (4 * context.getResources().getDisplayMetrics().density + 0.5f);
         if (grid) {
             list.setLayoutManager(new GridLayoutManager(context, 2));
-            int edge = (int) (12 * context.getResources().getDisplayMetrics().density + 0.5f);
+            int edge = (int) (6 * context.getResources().getDisplayMetrics().density + 0.5f);
             list.setPadding(edge, pad, edge, pad);
         } else {
             list.setLayoutManager(new LinearLayoutManager(context));
@@ -116,17 +127,20 @@ public final class FileMenuCustomizer {
                 .setPositiveButton(android.R.string.ok, null)
                 .setNeutralButton(R.string.reset, (d, w) -> {
                     FileMenuOrder.save(context, new ArrayList<>(Arrays.asList(FileMenuOrder.DEFAULT_ORDER)));
-                    FileMenuOrder.setHiddenIds(context, new HashSet<>());
+                    Set<String> defaults = FileMenuOrder.defaultHiddenIds();
+                    FileMenuOrder.setHiddenIds(context, defaults);
                     hidden.clear();
+                    hidden.addAll(defaults);
                     items.clear();
                     for (String id : FileMenuOrder.load(context)) {
                         items.add(new FileMenuOrder.MenuItem(id, FileMenuOrder.labelFor(context, id, "->")));
                     }
                     adapter.notifyDataSetChanged();
-                    Extensions.showMessage(context, R.string.menu_order_reset);
+                    feedback(context, R.string.menu_order_reset);
                 })
                 .create();
         dialog.setOnDismissListener(d -> {
+            adapter.setMarqueeActive(false);
             List<String> ids = new ArrayList<>();
             for (FileMenuOrder.MenuItem item : items) ids.add(item.id());
             FileMenuOrder.save(context, ids);
@@ -149,6 +163,8 @@ public final class FileMenuCustomizer {
         /** Mirrors the real menu's 2-column grid (tile layout + all-direction drag). */
         final boolean grid;
         private ItemTouchHelper touchHelper;
+        private boolean marqueeActive = true;
+        private final Set<Holder> attachedHolders = new HashSet<>();
 
         OrderAdapter(Activity context, List<FileMenuOrder.MenuItem> items, Set<String> hidden, boolean grid) {
             this.context = context;
@@ -159,6 +175,14 @@ public final class FileMenuCustomizer {
 
         void setTouchHelper(ItemTouchHelper touchHelper) {
             this.touchHelper = touchHelper;
+        }
+
+        void setMarqueeActive(boolean active) {
+            if (marqueeActive == active) return;
+            marqueeActive = active;
+            for (Holder h : attachedHolders) {
+                MarqueeTextHelper.setActive(h.text, active);
+            }
         }
 
         @NonNull
@@ -173,7 +197,7 @@ public final class FileMenuCustomizer {
         @Override
         public void onBindViewHolder(@NonNull Holder holder, int position) {
             FileMenuOrder.MenuItem item = items.get(position);
-            holder.text.setText(item.label());
+            MarqueeTextHelper.setTextPreservingMarquee(holder.text, item.label(), marqueeActive);
             boolean isHidden = hidden.contains(item.id());
 
             int iconRes = FileMenuOrder.iconFor(context, item.id(), false, false);
@@ -205,6 +229,24 @@ public final class FileMenuCustomizer {
         }
 
         @Override
+        public void onViewAttachedToWindow(@NonNull Holder holder) {
+            attachedHolders.add(holder);
+            MarqueeTextHelper.setActive(holder.text, marqueeActive);
+        }
+
+        @Override
+        public void onViewDetachedFromWindow(@NonNull Holder holder) {
+            attachedHolders.remove(holder);
+            MarqueeTextHelper.setActive(holder.text, false);
+        }
+
+        @Override
+        public void onViewRecycled(@NonNull Holder holder) {
+            attachedHolders.remove(holder);
+            MarqueeTextHelper.setActive(holder.text, false);
+        }
+
+        @Override
         public int getItemCount() {
             return items.size();
         }
@@ -221,6 +263,7 @@ public final class FileMenuCustomizer {
                 text = itemView.findViewById(R.id.optionText);
                 hideButton = itemView.findViewById(R.id.optionHideButton);
                 dragHandle = itemView.findViewById(R.id.optionDragHandle);
+                MarqueeTextHelper.configure(text);
             }
         }
     }

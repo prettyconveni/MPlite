@@ -22,6 +22,7 @@ public final class FileMenuOrder {
     public static final String MOVE = "move";
     public static final String RENAME = "rename";
     public static final String DELETE = "delete";
+    public static final String TOOLS = "tools";
     public static final String COMPRESS = "compress";
     public static final String PROPERTIES = "properties";
     public static final String SHARE = "share";
@@ -61,12 +62,13 @@ public final class FileMenuOrder {
     public static final String WEB_PREVIEW_REFRESH = "web_preview_refresh";
 
     public static final String[] DEFAULT_ORDER = {
-            COPY, MOVE, RENAME, DELETE, SHARE, OPEN_WITH, COMPILE, OPEN_DATABASE,
+            COPY, MOVE, DELETE, RENAME, TOOLS, COMPRESS, PROPERTIES, SHARE, OPEN_WITH, BOOKMARK,
+            PIN_FOLDER, SYMLINK, SPLIT, MERGE_SPLIT, BATCH_CHMOD,
+            OPEN_DATABASE, EXTRACT, CHECK, VERIFY_ARCHIVE, RESTORE, CMD, HIDE,
+            BATCH_SIGN, BATCH_OPT, BATCH_INSTALL,
             WEB_PREVIEW_OPEN, WEB_PREVIEW_PROJECT, WEB_PREVIEW_ADD_LIBRARY,
             WEB_PREVIEW_INSPECT, WEB_PREVIEW_REFRESH,
-            COMPRESS, EXTRACT, SPLIT, MERGE_SPLIT, BOOKMARK, PIN_FOLDER, SYMLINK, BATCH_CHMOD, PROPERTIES,
-            RESTORE, CMD, CHECK, VERIFY_ARCHIVE, HIDE, BATCH_SIGN, BATCH_OPT, BATCH_INSTALL,
-            CMP_ZIP, CMP_ARSC, CMP_AXML, CMP_TEXT, CMP_HEX, CMP_HASH, CMP_APK, CMP_DEX,
+            CMP_ZIP, CMP_ARSC, CMP_AXML, CMP_TEXT, CMP_HEX, CMP_HASH, CMP_APK, CMP_DEX, COMPILE,
             BATCH_CROP, BATCH_EXIF, BATCH_STRIP_META
     };
 
@@ -102,6 +104,10 @@ public final class FileMenuOrder {
             }
         } catch (Exception ignored) {
         }
+        // Saved menus predate Tools, so the slot has to be reserved before the
+        // defaults are appended; appending defaults first would put Tools at
+        // the very bottom of every upgraded user's menu instead of after Rename.
+        if (!order.isEmpty()) ensureToolsSlot(order);
         for (String id : DEFAULT_ORDER) {
             if (!order.contains(id)) order.add(id);
         }
@@ -136,19 +142,86 @@ public final class FileMenuOrder {
         }
     }
 
+    /**
+     * Menus saved before Tools existed keep their user arrangement; the new
+     * row joins the group it belongs to in MT Manager, directly after
+     * Copy/Move/Delete/Rename.
+     */
+    // Package-private for FileMenuOrderToolsSlotTest.
+    static void ensureToolsSlot(List<String> order) {
+        if (order.contains(TOOLS)) return;
+        int insert = 0;
+        String[] group = {COPY, MOVE, DELETE, RENAME};
+        for (String id : group) {
+            int index = order.indexOf(id);
+            if (index >= 0 && index + 1 > insert) insert = index + 1;
+        }
+        order.add(Math.min(insert, order.size()), TOOLS);
+    }
+
+    private static final String LONG_PRESS_HINT_PREF = "filemenu_long_press_hint_dismissed";
+    private static final String PREF_HIDDEN = "filemenu_hidden";
+    private static final String PREF_DEFAULT_HIDDEN_TOOLS_APPLIED = "filemenu_default_hidden_tools_v1";
+    private static final Set<String> DEFAULT_HIDDEN_IDS = Set.of(SYMLINK, SPLIT, MERGE_SPLIT);
+
+    /** Returns the action ids that start hidden by default until the user enables them. */
+    public static Set<String> defaultHiddenIds() {
+        return new HashSet<>(DEFAULT_HIDDEN_IDS);
+    }
+
+    /**
+     * Merges {@link #DEFAULT_HIDDEN_IDS} into {@code stored} once before the user has
+     * explicitly configured visibility or migrated onto this version.
+     */
+    static Set<String> resolveHiddenIds(Set<String> stored, boolean defaultsApplied) {
+        Set<String> out = stored == null ? new HashSet<>() : new HashSet<>(stored);
+        if (!defaultsApplied) {
+            out.addAll(DEFAULT_HIDDEN_IDS);
+        }
+        return out;
+    }
+
+    /** The MT hint under the menu title stays until the user closes it. */
+    public static boolean showLongPressHint(Context context) {
+        try {
+            return !PreferenceManager.getDefaultSharedPreferences(context)
+                    .getBoolean(LONG_PRESS_HINT_PREF, false);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    public static void dismissLongPressHint(Context context) {
+        try {
+            PreferenceManager.getDefaultSharedPreferences(context).edit()
+                    .putBoolean(LONG_PRESS_HINT_PREF, true).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
     public static Set<String> getHiddenIds(Context context) {
         try {
             SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
-            return new HashSet<>(prefs.getStringSet("filemenu_hidden", new HashSet<>()));
+            boolean applied = prefs.getBoolean(PREF_DEFAULT_HIDDEN_TOOLS_APPLIED, false);
+            Set<String> resolved = resolveHiddenIds(prefs.getStringSet(PREF_HIDDEN, new HashSet<>()), applied);
+            if (!applied) {
+                prefs.edit()
+                        .putStringSet(PREF_HIDDEN, new HashSet<>(resolved))
+                        .putBoolean(PREF_DEFAULT_HIDDEN_TOOLS_APPLIED, true)
+                        .apply();
+            }
+            return resolved;
         } catch (Exception e) {
-            return new HashSet<>();
+            return new HashSet<>(DEFAULT_HIDDEN_IDS);
         }
     }
 
     public static void setHiddenIds(Context context, Set<String> hidden) {
         try {
             PreferenceManager.getDefaultSharedPreferences(context).edit()
-                    .putStringSet("filemenu_hidden", new HashSet<>(hidden)).apply();
+                    .putStringSet(PREF_HIDDEN, new HashSet<>(hidden))
+                    .putBoolean(PREF_DEFAULT_HIDDEN_TOOLS_APPLIED, true)
+                    .apply();
         } catch (Exception ignored) {
         }
     }
@@ -183,6 +256,7 @@ public final class FileMenuOrder {
             case MOVE -> context.getString(R.string.move) + ' ' + direction;
             case RENAME -> context.getString(R.string.rename);
             case DELETE -> context.getString(R.string.delete);
+            case TOOLS -> context.getString(R.string.file_tools_title);
             case COMPRESS -> context.getString(R.string.compress);
             case PROPERTIES -> context.getString(R.string.properties);
             case SHARE -> context.getString(R.string.share);
@@ -244,6 +318,7 @@ public final class FileMenuOrder {
             case MOVE -> R.drawable.baseline_content_cut_24;
             case RENAME -> R.drawable.baseline_drive_file_rename_outline_24;
             case DELETE -> R.drawable.baseline_delete_24;
+            case TOOLS -> R.drawable.tools_24px;
             case COMPRESS -> R.drawable.baseline_compress_24;
             case PROPERTIES -> R.drawable.baseline_info_24;
             case SHARE -> R.drawable.baseline_share_24;

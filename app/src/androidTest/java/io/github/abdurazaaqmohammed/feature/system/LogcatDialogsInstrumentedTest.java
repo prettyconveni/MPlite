@@ -7,6 +7,8 @@ import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
@@ -19,11 +21,14 @@ import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.widget.EditText;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inspector.WindowInspector;
+import android.widget.ListView;
 import android.widget.TextView;
 
+import androidx.core.widget.NestedScrollView;
 import androidx.lifecycle.Lifecycle;
 import androidx.preference.PreferenceManager;
 import androidx.test.filters.SdkSuppress;
@@ -42,9 +47,12 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -52,6 +60,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.feature.system.crash.AppCrash;
+import io.github.abdurazaaqmohammed.feature.system.crash.CrashType;
 import io.github.abdurazaaqmohammed.plugins.themes.ThemePacks;
 import io.github.abdurazaaqmohammed.ui.common.theme.BuiltInThemes;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
@@ -198,6 +208,207 @@ public class LogcatDialogsInstrumentedTest {
         }
     }
 
+    @Test public void crashDetailClearAndDeleteDialogs() throws Exception {
+        applyAppearance(BuiltInThemes.LIGHT_ID, true);
+        launch();
+        AppCrash crash = new AppCrash(987654321L, "com.probe.crash", CrashType.JAVA,
+                System.currentTimeMillis(), List.of());
+        instrumentation.runOnMainSync(() -> host.onCrash(crash));
+        await("Seeded crash visible", () -> visibleCrashCount() == 1);
+
+        // Crash detail: builder-context chrome, bounded body, copy lands on the clipboard.
+        invokeHost("showCrashDetail", new Class<?>[]{AppCrash.class}, crash);
+        View detail = pollDialog(R.string.logcat_crash_detail);
+        TextView content = findTextContaining(detail, "LogFox-style crash dump");
+        assertNotNull("Crash dump body rendered", content);
+        instrumentation.runOnMainSync(() -> {
+            assertHostFont(detail.findViewById(androidx.appcompat.R.id.alertTitle),
+                    "detail title");
+            assertHostFont(detail.findViewById(android.R.id.button1), "detail copy");
+            assertHostFont(detail.findViewById(android.R.id.button2), "detail save");
+            assertHostFont(detail.findViewById(android.R.id.button3), "detail cancel");
+            TextView info = findTextContaining(detail, "com.probe.crash");
+            assertNotNull("Detail info line rendered", info);
+            assertHostFont(info, "detail info");
+        });
+        NestedScrollView detailScroll = climbScroll(content);
+        assertNotNull("Bounded detail body present", detailScroll);
+        await("Detail body laid out", () -> detailScroll.getHeight() > 0 && detailScroll.isLaidOut());
+        int cap55 = Math.round(context.getResources().getDisplayMetrics().heightPixels * 0.55f);
+        instrumentation.runOnMainSync(() -> assertTrue("Detail body within the 55% cap (height="
+                        + detailScroll.getHeight() + ", cap=" + cap55 + ")",
+                detailScroll.getHeight() <= cap55 + 2));
+        tapBottom(detail.findViewById(android.R.id.button1));
+        await("Detail copy on clipboard", () -> {
+            ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) return false;
+            ClipData clip = cm.getPrimaryClip();
+            return clip != null && clip.getItemCount() > 0 && clip.getItemAt(0).getText() != null
+                    && clip.getItemAt(0).getText().toString().contains("com.probe.crash");
+        });
+        assertDismissed(detail);
+
+        // Clear-crashes confirmation (crashes tab): cancel keeps, OK clears.
+        setSelectedTab(1);
+        invokeHost("clearActiveTab", new Class<?>[]{});
+        View clear = pollDialog(R.string.logcat_clear);
+        instrumentation.runOnMainSync(() -> {
+            assertHostFont(clear.findViewById(androidx.appcompat.R.id.alertTitle), "clear title");
+            assertHostFont(clear.findViewById(android.R.id.message), "clear message");
+            assertHostFont(clear.findViewById(android.R.id.button1), "clear OK");
+            assertHostFont(clear.findViewById(android.R.id.button2), "clear cancel");
+            assertEquals("Clear message rendered",
+                    context.getString(R.string.logcat_crashes_clear_confirm),
+                    ((TextView) clear.findViewById(android.R.id.message)).getText().toString());
+        });
+        tapBottom(clear.findViewById(android.R.id.button2));
+        assertDismissed(clear);
+        assertEquals("Cancel keeps the seeded crash", 1, visibleCrashCount());
+
+        invokeHost("clearActiveTab", new Class<?>[]{});
+        View clearAgain = pollDialog(R.string.logcat_clear);
+        tapBottom(clearAgain.findViewById(android.R.id.button1));
+        assertDismissed(clearAgain);
+        await("Clear OK empties the crash list", () -> visibleCrashCount() == 0);
+
+        // Crash delete via its popup menu: cancel keeps, OK removes.
+        instrumentation.runOnMainSync(() -> host.onCrash(crash));
+        await("Crash reseeded", () -> visibleCrashCount() == 1);
+        openCrashMenuAndClickDelete(crash);
+        View delete = pollDialog(R.string.logcat_crash_delete);
+        instrumentation.runOnMainSync(() -> {
+            assertHostFont(delete.findViewById(androidx.appcompat.R.id.alertTitle), "delete title");
+            assertHostFont(delete.findViewById(android.R.id.message), "delete message");
+            assertHostFont(delete.findViewById(android.R.id.button1), "delete OK");
+            assertHostFont(delete.findViewById(android.R.id.button2), "delete cancel");
+            assertTrue("Delete message names the package",
+                    ((TextView) delete.findViewById(android.R.id.message)).getText().toString()
+                            .contains("com.probe.crash"));
+        });
+        tapBottom(delete.findViewById(android.R.id.button2));
+        assertDismissed(delete);
+        assertEquals("Delete cancel keeps the crash", 1, visibleCrashCount());
+
+        openCrashMenuAndClickDelete(crash);
+        View deleteAgain = pollDialog(R.string.logcat_crash_delete);
+        tapBottom(deleteAgain.findViewById(android.R.id.button1));
+        assertDismissed(deleteAgain);
+        await("Delete OK removes the crash", () -> visibleCrashCount() == 0);
+    }
+
+    private void openCrashMenuAndClickDelete(AppCrash crash) throws Exception {
+        View[] anchor = new View[1];
+        instrumentation.runOnMainSync(() -> anchor[0] =
+                find(host.getWindow().getDecorView(), MaterialToolbar.class));
+        assertNotNull("Toolbar anchor present", anchor[0]);
+        invokeHost("showCrashMenu", new Class<?>[]{AppCrash.class, View.class}, crash, anchor[0]);
+        AtomicReference<View> popup = new AtomicReference<>();
+        await("Crash popup menu shown", () -> {
+            for (View root : WindowInspector.getGlobalWindowViews()) {
+                if (ownerActivity(root) != host || !root.isShown() || !root.isLaidOut()
+                        || root == host.getWindow().peekDecorView()) continue;
+                if (findText(root, context.getString(R.string.logcat_crash_delete)) != null) {
+                    popup.set(root);
+                    return true;
+                }
+            }
+            return false;
+        });
+        instrumentation.runOnMainSync(() -> {
+            ListView list = find(popup.get(), ListView.class);
+            assertNotNull("Popup list present", list);
+            assertTrue("Popup has the delete item", list.getChildCount() > 3);
+            assertTrue("Delete item click handled",
+                    list.performItemClick(list.getChildAt(3), 3, 3));
+        });
+        instrumentation.waitForIdleSync();
+    }
+
+    private View pollDialog(int titleRes) {
+        String title = context.getString(titleRes);
+        AtomicReference<View> result = new AtomicReference<>();
+        await("Dialog laid out: " + title, () -> {
+            for (View root : WindowInspector.getGlobalWindowViews()) {
+                if (ownerActivity(root) != host || !root.hasWindowFocus()) continue;
+                TextView candidate = root.findViewById(androidx.appcompat.R.id.alertTitle);
+                if (candidate == null || candidate.getText() == null) continue;
+                if (!title.contentEquals(candidate.getText())) continue;
+                if (!candidate.isShown() || !candidate.isLaidOut() || candidate.isLayoutRequested()) {
+                    continue;
+                }
+                result.set(root);
+                return true;
+            }
+            return false;
+        });
+        return result.get();
+    }
+
+    private void invokeHost(String name, Class<?>[] types, Object... args) throws Exception {
+        Method method = LogcatActivity.class.getDeclaredMethod(name, types);
+        method.setAccessible(true);
+        instrumentation.runOnMainSync(() -> {
+            try {
+                method.invoke(host, args);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+        instrumentation.waitForIdleSync();
+    }
+
+    private int visibleCrashCount() {
+        try {
+            Field field = LogcatActivity.class.getDeclaredField("visibleCrashes");
+            field.setAccessible(true);
+            return ((List<?>) field.get(host)).size();
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private void setSelectedTab(int tab) throws Exception {
+        Field field = LogcatActivity.class.getDeclaredField("selectedTab");
+        field.setAccessible(true);
+        instrumentation.runOnMainSync(() -> {
+            try {
+                field.setInt(host, tab);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+    }
+
+    private void assertHostFont(TextView view, String role) {
+        assertNotNull("View present for " + role, view);
+        Typeface font = AppFont.typeface(host);
+        assertNotNull("Custom app font loaded for " + role, font);
+        int style = view.getTypeface() == null ? Typeface.NORMAL : view.getTypeface().getStyle();
+        assertEquals("App font applied to " + role, Typeface.create(font, style),
+                view.getTypeface());
+    }
+
+    private static TextView findTextContaining(View root, String needle) {
+        if (root instanceof TextView text && text.getText() != null
+                && text.getText().toString().contains(needle)) return text;
+        if (root instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                TextView found = findTextContaining(group.getChildAt(i), needle);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static NestedScrollView climbScroll(View from) {
+        View cursor = from;
+        while (cursor != null) {
+            if (cursor instanceof NestedScrollView found) return found;
+            cursor = cursor.getParent() instanceof View parent ? parent : null;
+        }
+        return null;
+    }
+
     private void applyAppearance(String theme, boolean custom) {
         assertTrue("Close Logcat before invalidating its font/theme", host == null);
         SharedPreferences.Editor edit = prefs.edit().putString(ThemeRegistry.PREF_KEY, theme)
@@ -209,6 +420,49 @@ public class LogcatDialogsInstrumentedTest {
             AppFont.invalidate();
             ThemeRegistry.reload(context);
         });
+    }
+
+    @Test public void searchAndTabRestoredAcrossRecreation() throws Exception {
+        launch();
+        instrumentation.runOnMainSync(() -> {
+            try {
+                Field searchField = LogcatActivity.class.getDeclaredField("searchBox");
+                searchField.setAccessible(true);
+                EditText search = (EditText) searchField.get(host);
+                search.setText("probe-filter");
+                Method selectTab = LogcatActivity.class.getDeclaredMethod("selectTab", int.class);
+                selectTab.setAccessible(true);
+                selectTab.invoke(host, 1);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        Instrumentation.ActivityMonitor monitor = instrumentation.addMonitor(
+                LogcatActivity.class.getName(), null, false);
+        try {
+            instrumentation.runOnMainSync(host::recreate);
+            LogcatActivity restored = (LogcatActivity)
+                    instrumentation.waitForMonitorWithTimeout(monitor, 15_000);
+            assertNotNull("Logcat recreated", restored);
+            host = restored;
+        } finally {
+            instrumentation.removeMonitor(monitor);
+        }
+        instrumentation.waitForIdleSync();
+        await("Search draft restored", () -> {
+            try {
+                Field searchField = LogcatActivity.class.getDeclaredField("searchBox");
+                searchField.setAccessible(true);
+                EditText search = (EditText) searchField.get(host);
+                return search != null && search.getText() != null
+                        && "probe-filter".contentEquals(search.getText());
+            } catch (ReflectiveOperationException e) {
+                return false;
+            }
+        });
+        Field tabField = LogcatActivity.class.getDeclaredField("selectedTab");
+        tabField.setAccessible(true);
+        assertEquals("Crashes tab restored", 1, tabField.getInt(host));
     }
 
     private void launch() {

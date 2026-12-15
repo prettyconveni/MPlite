@@ -1,12 +1,31 @@
 package io.github.abdurazaaqmohammed.ui.editor;
 
 
-import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
+import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.data.prefs.MinimizedEditors;
 import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
-
+import io.github.abdurazaaqmohammed.domain.files.FileSorting;
+import io.github.abdurazaaqmohammed.feature.webpreview.detector.WebProjectDetector;
+import io.github.abdurazaaqmohammed.feature.webpreview.integration.GlobalEditorPreviewHelper;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.re.apk.ManifestPermissionCommenter;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
+import io.github.abdurazaaqmohammed.ui.editor.UnifiedEditorFragment;
+import io.github.abdurazaaqmohammed.util.io.FileUtils;
+import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
+import io.github.abdurazaaqmohammed.util.misc.TextFileEncoding;
+import io.github.abdurazaaqmohammed.util.text.AbxUtil;
 import io.github.abdurazaaqmohammed.util.text.FileSize;
 
+
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -24,10 +43,6 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
-import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
-import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
-import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.Toolbar;
@@ -43,7 +58,6 @@ import com.apk.axml.aXMLDecoder;
 import com.apk.axml.aXMLEncoder;
 import com.apk.axml.aXMLUtils.StringPoolChunk;
 import com.apk.axml.serializableItems.ResEntry;
-import io.github.abdurazaaqmohammed.feature.apk.ManifestPermissionCommenter;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
@@ -78,19 +92,8 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.feature.webpreview.detector.WebProjectDetector;
-import io.github.abdurazaaqmohammed.feature.webpreview.integration.GlobalEditorPreviewHelper;
-import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
-import io.github.abdurazaaqmohammed.ui.editor.UnifiedEditorFragment;
-import io.github.abdurazaaqmohammed.util.text.AbxUtil;
-import io.github.abdurazaaqmohammed.domain.files.FileSorting;
-import io.github.abdurazaaqmohammed.util.io.FileUtils;
-import io.github.abdurazaaqmohammed.util.io.ProgressManager;
-import io.github.codehasan.colorpicker.extensions.Extensions;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import modder.hub.dexeditor.views.FastScrollerRecyclerView;
-import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
-import io.github.abdurazaaqmohammed.util.misc.TextFileEncoding;
 
 public class TextEditorActivity extends BaseActivity implements UnifiedEditorFragment.EditorCallback {
 
@@ -481,6 +484,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         tabsRecyclerView.setAdapter(tabAdapter);
 
         Toolbar toolbar = findViewById(R.id.toolbar);
+        toolbar.setNavigationContentDescription(getString(R.string.navigation_drawer_open));
         toolbar.setNavigationOnClickListener(v -> drawerLayout.openDrawer(GravityCompat.START));
     }
 
@@ -1013,7 +1017,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                     }
                     AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> {
                         if (tab.loadToken != token) return;
-                        new MaterialAlertDialogBuilder(this).setMessage(R.string.rest_chang).setTitle(R.string.unsaved_changes_found)
+                        applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this).setMessage(R.string.rest_chang).setTitle(R.string.unsaved_changes_found)
                                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                                     try {
                                         FileUtils.copyFile(cachedFile, tab.file);
@@ -1026,7 +1030,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                                         else applyLoadedText(tab, text, token);
                                     });
                                 })
-                                .setNegativeButton(android.R.string.cancel, (dialog, which) -> applyLoadedText(tab, fileText, token)).show();
+                                .setNegativeButton(android.R.string.cancel, (dialog, which) -> applyLoadedText(tab, fileText, token))));
                     });
                 } else {
                     Content text = readTabText(tab, token);
@@ -1079,10 +1083,28 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         return 0;
     }
 
+    private void feedback(CharSequence message) {
+        if (isFinishing() || isDestroyed()) return;
+        MpFeedback.show(this, message, findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(getString(resId));
+    }
+
+    private static void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
     private void offerLargeFileWarning(EditorTab tab, int token) {
         if (isFinishing() || isDestroyed() || tab.loadToken != token || !tabs.contains(tab)) return;
         String path = tab.file != null ? tab.file.getAbsolutePath() : null;
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this)
                 .setTitle(R.string.editor_large_file_title)
                 .setMessage(getString(R.string.editor_large_file_warning,
                         FileSize.getHumanReadableFileSize(tab.fileSize)))
@@ -1103,10 +1125,9 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                     if (tab.zipEntryPath != null) i.putExtra("zipEntryPath", tab.zipEntryPath);
                     startActivity(i);
                 });
-        AlertDialog dialog = builder.create();
+        AlertDialog dialog = DialogUtil.showHorizontal(builder);
         dialog.setOnDismissListener(d -> { if (tab.loadToken == token) tab.loading = false; });
-        dialog.show();
-        DialogUtil.keepButtonsHorizontal(dialog);
+        applyDialogChrome(dialog);
     }
 
     private boolean ensureReadableFile(EditorTab tab) {
@@ -1255,7 +1276,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             if (getCurrentTab() != tab) return;
             String message = error == null || error.getMessage() == null
                     ? getString(R.string.cannot_open_item) : error.getMessage();
-            Extensions.showMessage(this, message);
+            feedback( message);
         });
     }
 
@@ -1322,7 +1343,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             return;
         }
         if (tab.exportedCopyPath != null) {
-            DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(this)
+            AlertDialog shownDialog = DialogUtil.showHorizontal(BaseDialog.builder(this)
                     .setTitle(R.string.changes_made)
                     .setMessage(R.string.confirm_save_exported_or_original)
                     .setPositiveButton(R.string.save_to_original, (dialog, which) -> {
@@ -1331,9 +1352,10 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                     })
                     .setNegativeButton(R.string.keep_exported_copy_only, (dialog, which) -> removeTab(position))
                     .setNeutralButton(android.R.string.cancel, null));
+            applyDialogChrome(shownDialog);
             return;
         }
-        DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(this).setTitle(R.string.changes_made)
+        AlertDialog shownDialog = DialogUtil.showHorizontal(BaseDialog.builder(this).setTitle(R.string.changes_made)
                 .setPositiveButton(R.string.save_and_exit, (dialog, which) -> {
                     if (position == currentIndex) saveFile(() -> removeTabRef(tab)); // editor holds the latest text
                     else saveTabText(tab, tabText(tab), () -> removeTabRef(tab));
@@ -1341,6 +1363,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                 .setNegativeButton(R.string.dont_save, (dialog, which) -> removeTab(position))
                 .setNeutralButton(android.R.string.cancel, null)
                 .setMessage(getString(R.string.confirm_save, tab.title)));
+        applyDialogChrome(shownDialog);
     }
 
     private void saveTabText(EditorTab tab, String text) {
@@ -1349,7 +1372,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
 
     private void saveTabText(EditorTab tab, String text, Runnable onDone) {
         if (tab.fileUri == null && tab.file == null) {
-            Extensions.showMessage(this, getString(R.string.editor_no_file));
+            feedback( getString(R.string.editor_no_file));
             return;
         }
         if (guardTabWrite(tab, () -> saveTabTextAuthorized(tab, text, onDone))) return;
@@ -1373,7 +1396,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         }
         // Plain .xml that looks like Android XML: offer to compile as AXML on save.
         if (!tab.axml && !tab.abx && isXmlFile(tab) && FileUtils.looksLikeAxmlText(text)) {
-            DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(this)
+            AlertDialog dialog = DialogUtil.showHorizontal(BaseDialog.builder(this)
                     .setTitle(getString(R.string.compile_axml_title))
                     .setMessage(getString(R.string.compile_axml_msg))
                     .setPositiveButton(getString(R.string.save_axml), (d, w) -> {
@@ -1389,6 +1412,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                     .setNeutralButton(android.R.string.cancel, (d, w) -> {
                         if (onDone != null) { /* keep modified flag, don't close */ }
                     }));
+            applyDialogChrome(dialog);
             return;
         }
         writeTabText(tab, text, onDone);
@@ -1442,7 +1466,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             if (!tab.axml && !tab.abx) tab.readEncoding = encoding;
             tab.exportedCopyPath = null;
             AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> {
-                Extensions.showMessage(this, getString(R.string.saved));
+                feedback( getString(R.string.saved));
                 if (onDone != null && !tab.modified) onDone.run();
             });
         } catch (Exception e) {
@@ -1479,7 +1503,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             if (!tab.axml && !tab.abx) tab.readEncoding = tab.textEncoding;
             tab.exportedCopyPath = null;
             AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> {
-                Extensions.showMessage(this, getString(R.string.saved_elevated));
+                feedback( getString(R.string.saved_elevated));
                 if (onDone != null) onDone.run();
             });
             return true;
@@ -1512,7 +1536,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                 && tab.file != null
                 && PrivilegeManager.Shizuku.isAndroidDataPath(tab.file);
 
-        MaterialAlertDialogBuilder b = new MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder b = BaseDialog.builder(this)
                 .setTitle(R.string.save_denied_title)
                 .setMessage(detail + reason)
                 .setPositiveButton(R.string.save_copy, (d, w) -> pickSaveCopyDir(tab, text))
@@ -1524,7 +1548,8 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                 }
             });
         }
-        DialogUtil.showHorizontal(b);
+        AlertDialog dialog = DialogUtil.showHorizontal(b);
+        applyDialogChrome(dialog);
     }
 
     /** "Save a copy": pick a destination folder and write the buffer there. */
@@ -1564,12 +1589,15 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             }
 
             final String defaultName = initialName;
-            final EditText input = new EditText(this);
+            MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+            Context dialogContext = builder.getContext();
+            final EditText input = new EditText(dialogContext);
             input.setText(defaultName);
             input.setSelection(defaultName.length());
+            AppFont.applyTo(input);
 
             int pad = (int) (18 * getResources().getDisplayMetrics().density);
-            FrameLayout container = new FrameLayout(this);
+            FrameLayout container = new FrameLayout(dialogContext);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.leftMargin = pad;
@@ -1577,7 +1605,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             input.setLayoutParams(lp);
             container.addView(input);
 
-            new MaterialAlertDialogBuilder(this)
+            AlertDialog shownDialog = DialogUtil.showHorizontal(builder
                     .setTitle(R.string.save_copy)
                     .setMessage(targetDir.getAbsolutePath())
                     .setView(container)
@@ -1616,7 +1644,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                                 }
                                 AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> {
                                     updateTabsList();
-                                    Extensions.showMessage(this,
+                                    feedback(
                                             getString(R.string.saved_to_x, dest.getAbsolutePath()));
                                 });
                             } catch (Exception e) {
@@ -1624,8 +1652,8 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                             }
                         });
                     })
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show();
+                    .setNegativeButton(android.R.string.cancel, null));
+            applyDialogChrome(shownDialog);
         });
         picker.show();
     }
@@ -1671,7 +1699,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             encoding.validate(text);
             return true;
         } catch (IOException error) {
-            AppExecutors.runOnUiIfAlive(this, () -> Extensions.showMessage(this,
+            AppExecutors.runOnUiIfAlive(this, () -> feedback(
                     getString(R.string.editor_encoding_unrepresentable, encoding.displayName())));
             return false;
         }
@@ -1713,17 +1741,16 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         }
         tab.content = text;
         if (!tab.axml && !tab.abx) tab.readEncoding = tab.textEncoding;
-        AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> Extensions.showMessage(this, getString(R.string.editor_writing_root)));
+        AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> feedback( getString(R.string.editor_writing_root)));
         AppExecutors.io().execute(() -> {
             try {
                 if (text.isEmpty() && originalKnownNonEmpty(tab)) {
                     String target = tab.rootOriginalPath;
-                    AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> new MaterialAlertDialogBuilder(this)
+                    AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this)
                             .setTitle(getString(R.string.editor_overwrite_empty))
                             .setMessage(getString(R.string.editor_overwrite_empty_msg, target))
                             .setPositiveButton(getString(R.string.editor_overwrite), (d, w) -> AppExecutors.io().execute(() -> doRootWriteBack(tab, text, onDone)))
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .show());
+                            .setNegativeButton(android.R.string.cancel, null))));
                     return;
                 }
                 doRootWriteBack(tab, text, onDone);
@@ -1757,7 +1784,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                 tab.exportedCopyPath = null;
                 updateTabsList();
                 persistSession();
-                Extensions.showMessage(this, getString(R.string.editor_saved_root));
+                feedback( getString(R.string.editor_saved_root));
                 if (onDone != null) onDone.run();
             });
         } catch (Exception e) {
@@ -1925,12 +1952,11 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             persistSession();
         };
         if (t.modified) {
-            new MaterialAlertDialogBuilder(this)
+            applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this)
                     .setTitle(R.string.unsaved_changes)
                     .setMessage(R.string.hex_discard_unsaved)
                     .setPositiveButton(R.string.reload_file, (d, w) -> perform.run())
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show();
+                    .setNegativeButton(android.R.string.cancel, null)));
         } else {
             perform.run();
         }
@@ -1970,20 +1996,20 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             persistSession();
             UnifiedEditorFragment f = getFragment();
             if (f != null) f.refreshStatusStrip();
-            Extensions.showMessage(this, getString(R.string.encoding_set_to, encoding.displayName()));
+            feedback( getString(R.string.encoding_set_to, encoding.displayName()));
             return;
         }
         if (tab.file == null && tab.fileUri == null) {
-            Extensions.showMessage(this, R.string.editor_no_file);
+            feedback( R.string.editor_no_file);
             return;
         }
         Runnable action = () -> reloadWithEncoding(tab, encoding);
         if (tab.modified) {
-            new MaterialAlertDialogBuilder(this)
+            applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this)
                     .setTitle(R.string.reload_with_charset)
                     .setMessage(R.string.editor_encoding_reload_warning)
                     .setPositiveButton(android.R.string.ok, (dialog, which) -> action.run())
-                    .setNegativeButton(android.R.string.cancel, null).show();
+                    .setNegativeButton(android.R.string.cancel, null)));
         } else action.run();
     }
 
@@ -2001,14 +2027,14 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                 tab.loading = false;
                 if (text == null) {
                     tab.textEncoding = previous;
-                    Extensions.showMessage(this, R.string.editor_encoding_reload_failed);
+                    feedback( R.string.editor_encoding_reload_failed);
                     return;
                 }
                 tab.modified = false;
                 tab.readEncoding = encoding;
                 applyLoadedText(tab, text, token);
                 persistSession();
-                Extensions.showMessage(this, getString(R.string.encoding_set_to, tab.textEncoding.displayName()));
+                feedback( getString(R.string.encoding_set_to, tab.textEncoding.displayName()));
             });
         });
     }
@@ -2018,7 +2044,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         EditorTab t = getCurrentTab();
         if (t != null && t.modified) {
             if (t.exportedCopyPath != null) {
-                DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(this)
+                AlertDialog shownDialog = DialogUtil.showHorizontal(BaseDialog.builder(this)
                         .setTitle(R.string.changes_made)
                         .setMessage(R.string.confirm_save_exported_or_original)
                         .setPositiveButton(R.string.save_to_original, (dialog, which) ->
@@ -2030,9 +2056,10 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                         })
                         .setNeutralButton(R.string.minimize, (dialog, which) ->
                                 MinimizedEditors.minimize(this, R.string.text_editor, getTabMinimizeTitle(t))));
+                applyDialogChrome(shownDialog);
                 return;
             }
-            DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(this).setTitle(R.string.changes_made)
+            AlertDialog shownDialog = DialogUtil.showHorizontal(BaseDialog.builder(this).setTitle(R.string.changes_made)
                     .setPositiveButton(R.string.save_and_exit, (dialog, which) ->
                             saveFile(() -> completeSaveAndExitResult(t)))
                     .setNegativeButton(R.string.dont_save, (dialog, which) -> {
@@ -2043,6 +2070,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                     .setNeutralButton(R.string.minimize, (dialog, which) ->
                             MinimizedEditors.minimize(this, R.string.text_editor, getTabMinimizeTitle(t)))
                     .setMessage(getString(R.string.confirm_save, t.title)));
+            applyDialogChrome(shownDialog);
         } else if (!consumePendingArchiveUpdate(t)) {
             finish();
         }
@@ -2204,7 +2232,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
 
     /** Shallow COW snapshot + streaming encoded output: no full-file String or byte array. */
     private void savePlainDocument(EditorTab tab, Content document, Runnable onDone) {
-        if (tab.file == null && tab.fileUri == null) { Extensions.showMessage(this, R.string.editor_no_file); return; }
+        if (tab.file == null && tab.fileUri == null) { feedback( R.string.editor_no_file); return; }
         if (guardTabWrite(tab, () -> savePlainDocumentAuthorized(tab, document, onDone))) return;
         savePlainDocumentAuthorized(tab, document, onDone);
     }
@@ -2237,7 +2265,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                     tab.exportedCopyPath = null;
                     updateTabsList();
                     persistSession();
-                    Extensions.showMessage(this, R.string.saved);
+                    feedback( R.string.saved);
                     if (onDone != null && !tab.modified) onDone.run();
                 });
             } catch (Exception error) {
@@ -2364,7 +2392,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                 if (isFinishing() || isDestroyed()) return;
                 if (spec == null) {
                     updateWebPreviewButtonVisibility();
-                    Extensions.showMessage(this, getString(R.string.cannot_open_item));
+                    feedback( getString(R.string.cannot_open_item));
                     return;
                 }
                 GlobalEditorPreviewHelper.launchPreview(this, spec);

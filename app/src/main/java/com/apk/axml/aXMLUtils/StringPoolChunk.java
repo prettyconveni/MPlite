@@ -7,6 +7,7 @@ import android.text.TextUtils;
 import androidx.annotation.RequiresApi;
 
 import com.apk.axml.aXMLEncoder;
+import com.apk.axml.serializableItems.ResEntry;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -14,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedList;
+import java.util.List;
 
 public class StringPoolChunk extends Chunk<StringPoolChunk.H> {
 
@@ -29,6 +31,16 @@ public class StringPoolChunk extends Chunk<StringPoolChunk.H> {
 
     public void setEncoding(Encoding encoding) {
         if (encoding != null) this.encoding = encoding;
+    }
+
+    private AttributeIdIndex attributeIds = new AttributeIdIndex(null);
+
+    /**
+     * Attribute ids of the APK being edited. Preferences are read when the
+     * string is added, so this has to be set before the document is parsed.
+     */
+    public void setResourceEntries(List<ResEntry> entries) {
+        attributeIds = new AttributeIdIndex(entries);
     }
 
     public StringPoolChunk(Chunk parent) {
@@ -202,10 +214,32 @@ public class StringPoolChunk extends Chunk<StringPoolChunk.H> {
         @SuppressLint("DiscouragedApi")
         public void genId() {
             if (namespace == null) return;
-            String pkg="http://schemas.android.com/apk/res-auto".equals(namespace)?getContext().getPackageName():
+            boolean host = StringPoolChunk.this.hasContext();
+            String pkg="http://schemas.android.com/apk/res-auto".equals(namespace)?(host?getContext().getPackageName():null):
                     namespace.startsWith("http://schemas.android.com/apk/res/")?namespace.substring("http://schemas.android.com/apk/res/".length()):null;
-            if (pkg == null) return;
-            id = getContext().getResources().getIdentifier(string,"attr", pkg);
+            int resolved = -1;
+            if (host && "android".equals(pkg)) {
+                resolved = getContext().getResources().getIdentifier(string,"attr","android");
+            }
+            if (resolved <= 0 && "android".equals(pkg)) {
+                // No context (or the host package has no framework table):
+                // restore the framework id from the static table the decoder
+                // uses for ResourceMap-only names, so android attrs keep
+                // their ids in the written ResourceMap.
+                resolved = com.apk.axml.aXMLDecoder.frameworkAttrId(string);
+            }
+            if (resolved <= 0 && pkg != null) {
+                // The manifest being edited need not belong to this process, so
+                // the resource table of the opened APK is the authoritative
+                // name to id source for its own attributes. Only res/*
+                // namespaces have a package to look up; custom namespaces
+                // must not inherit an id by bare name match.
+                resolved = attributeIds.find(string);
+                if (resolved <= 0 && host) {
+                    resolved = getContext().getResources().getIdentifier(string,"attr",pkg);
+                }
+            }
+            id = resolved > 0 ? resolved : -1;
         }
     }
 
