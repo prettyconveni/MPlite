@@ -3938,7 +3938,9 @@ Layout Inspector
 <string name="xposed_fallback_summary">有些 ROM（如 ColorOS）在框架里就把安装请求钉死在系统安装器上，不改系统组件就只能靠模块拦截。模块已内嵌在本安装包里，可离线一键安装。</string>
 <string name="xposed_fallback_status_installed">模块已安装：InxLocker %1$s</string>
 <string name="xposed_fallback_status_missing">模块未安装</string>
-<string name="xposed_fallback_lsposed_missing">未检测到 LSPosed 管理器，模块装上也不会生效。</string>
+<string name="xposed_fallback_lsposed_missing">未检测到 LSPosed 框架，模块装上也不会生效。</string>
+<string name="xposed_fallback_lsposed_parasitic">检测到 LSPosed %1$s：以模块形式安装，管理器由框架托管（寄生模式），没有独立图标。可用下方按钮打开，或在 KernelSU/APatch 的模块操作里启动。</string>
+<string name="xposed_fallback_open_failed">打不开 LSPosed 管理器。</string>
 <string name="xposed_fallback_install">安装 InxLocker 模块</string>
 <string name="xposed_fallback_reinstall">重新安装 InxLocker 模块</string>
 <string name="xposed_fallback_steps">安装后还要三步：① 在 LSPosed 里启用模块；② 作用域勾选「系统框架」和需要转发的应用；③ 打开 InxLocker，选择 MPlite 作为目标安装器。模块 v1.6.75 · GPL-3.0 · github.com/Chimioo/InxLocker，安装包为未修改的上游原件。</string>

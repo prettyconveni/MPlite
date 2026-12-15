@@ -75,6 +75,93 @@ public final class XposedFallbackInstaller {
         return packageInfo(context, LSPOSED_PKG) != null;
     }
 
+    /** Module directories the KernelSU/APatch packaging of LSPosed uses. */
+    private static final String[] LSPOSED_MODULE_DIRS = {
+            "/data/adb/modules/zygisk_lsposed",
+            "/data/adb/modules/riru_lsposed",
+            "/data/adb/modules/lsposed",
+    };
+    private static final String LSPOSED_DAEMON_DIR = "/data/adb/lspd";
+
+    /** LSPosed 2.x opens its module-hosted manager through this secret code. */
+    private static final String LSPOSED_SECRET_CODE = "android_secret_code://5776733";
+
+    /** How the framework is present on this device. */
+    public enum FrameworkState {
+        /** No manager package and no module directory: nothing to hook with. */
+        ABSENT,
+        /** A regular manager package is installed. */
+        MANAGER,
+        /**
+         * The module is installed and the framework hosts the manager itself, so
+         * there is no launcher icon to start; LSPosed 2.x reaches it through a
+         * secret-code broadcast.
+         */
+        PARASITIC
+    }
+
+    @NonNull
+    public static FrameworkState frameworkState(@NonNull Context context) {
+        if (isLsposedInstalled(context)) return FrameworkState.MANAGER;
+        return lsposedModuleInstalled(context) ? FrameworkState.PARASITIC : FrameworkState.ABSENT;
+    }
+
+    private static boolean lsposedModuleInstalled(@NonNull Context context) {
+        if (!DefaultInstallerManager.hasRoot(context)) return false;
+        StringBuilder probe = new StringBuilder();
+        for (String dir : LSPOSED_MODULE_DIRS) {
+            probe.append("[ -d ").append(dir).append(" ] && exit 0\n");
+        }
+        probe.append("[ -d ").append(LSPOSED_DAEMON_DIR).append(" ] && exit 0\nexit 1\n");
+        return DefaultInstallerManager.runRoot(context, probe.toString(), 10).success;
+    }
+
+    /** Version the module reports in its {@code module.prop}, or null. */
+    @Nullable
+    public static String lsposedModuleVersion(@NonNull Context context) {
+        if (!DefaultInstallerManager.hasRoot(context)) return null;
+        StringBuilder script = new StringBuilder();
+        for (String dir : LSPOSED_MODULE_DIRS) {
+            script.append("[ -f ").append(dir).append("/module.prop ] && grep '^version=' ")
+                    .append(dir).append("/module.prop && exit 0\n");
+        }
+        script.append("exit 1\n");
+        DefaultInstallerManager.CommandResult res =
+                DefaultInstallerManager.runRoot(context, script.toString(), 10);
+        if (!res.success) return null;
+        for (String line : res.output.split("\n")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("version=")) {
+                String version = trimmed.substring("version=".length()).trim();
+                return version.isEmpty() ? null : version;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Starts the LSPosed manager. An installed manager gets a normal intent; a
+     * module-hosted one is opened with the framework's secret-code broadcast,
+     * which is the only entry point LSPosed 2.x exposes without a package.
+     */
+    @NonNull
+    public static DefaultInstallerManager.CommandResult openManager(@NonNull Context context) {
+        Intent direct = buildManagerIntent(context);
+        if (direct != null) {
+            try {
+                context.startActivity(direct);
+                return new DefaultInstallerManager.CommandResult(true, "");
+            } catch (Exception e) {
+                Log.w(TAG, "manager intent failed, falling back to the secret code", e);
+            }
+        }
+        String script = "am broadcast -a android.telephony.action.SECRET_CODE -d "
+                + LSPOSED_SECRET_CODE + " android || "
+                + "am broadcast -a android.provider.Telephony.SECRET_CODE -d "
+                + LSPOSED_SECRET_CODE + " android\n";
+        return DefaultInstallerManager.runRoot(context, script, 15);
+    }
+
     @Nullable
     private static PackageInfo packageInfo(@NonNull Context context, @NonNull String pkg) {
         try {

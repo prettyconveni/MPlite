@@ -167,6 +167,16 @@
                             android:tag="setting_item"
                             android:text="@string/xposed_fallback_install" />
 
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnOpenLsposed"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:tag="setting_item"
+                            android:visibility="gone"
+                            android:text="@string/xposed_fallback_open_manager" />
+
                         <TextView
                             android:id="@+id/xposedFallbackHintTv"
                             android:layout_width="match_parent"

@@ -2224,6 +2224,7 @@ public class SettingsController {
     private void setupXposedFallback(ViewFinder root) {
         TextView statusTv = root.findViewById(R.id.xposedFallbackStatusTv);
         MaterialButton installBtn = root.findViewById(R.id.btnInstallInxLocker);
+        MaterialButton openBtn = root.findViewById(R.id.btnOpenLsposed);
         if (statusTv == null || installBtn == null) return;
 
         final Runnable[] refreshRef = new Runnable[1];
@@ -2232,8 +2233,13 @@ public class SettingsController {
                     .isLockerInstalled(activity);
             String version = io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller
                     .installedLockerVersion(activity);
-            boolean lsposed = io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller
-                    .isLsposedInstalled(activity);
+            io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller.FrameworkState frame =
+                    io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller
+                            .frameworkState(activity);
+            String frameVersion = frame == io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller.FrameworkState.PARASITIC
+                    ? io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller
+                    .lsposedModuleVersion(activity)
+                    : null;
             boolean rootOk = io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager
                     .hasRoot(activity);
             AppExecutors.runOnUiIfAlive(activity, () -> {
@@ -2242,17 +2248,45 @@ public class SettingsController {
                         ? activity.getString(R.string.xposed_fallback_status_installed,
                         version == null ? "?" : version)
                         : activity.getString(R.string.xposed_fallback_status_missing));
-                if (!lsposed) {
+                if (frame == io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller.FrameworkState.ABSENT) {
                     sb.append("\n").append(activity.getString(R.string.xposed_fallback_lsposed_missing));
+                } else if (frame == io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller.FrameworkState.PARASITIC) {
+                    sb.append("\n").append(activity.getString(
+                            R.string.xposed_fallback_lsposed_parasitic,
+                            frameVersion == null ? "?" : frameVersion));
                 }
                 statusTv.setText(sb.toString());
                 installBtn.setText(installed
                         ? R.string.xposed_fallback_reinstall
                         : R.string.xposed_fallback_install);
                 installBtn.setEnabled(rootOk);
+                if (openBtn != null) {
+                    boolean canOpen = frame != io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller.FrameworkState.ABSENT;
+                    openBtn.setVisibility(canOpen ? android.view.View.VISIBLE : android.view.View.GONE);
+                    openBtn.setEnabled(rootOk || frame == io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller.FrameworkState.MANAGER);
+                }
             });
         });
         refreshRef[0] = refresh;
+
+        if (openBtn != null) {
+            openBtn.setOnClickListener(v -> {
+                openBtn.setEnabled(false);
+                AppExecutors.io().execute(() -> {
+                    io.github.abdurazaaqmohammed.feature.apk.DefaultInstallerManager.CommandResult res =
+                            io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller
+                                    .openManager(activity);
+                    AppExecutors.runOnUiIfAlive(activity, () -> {
+                        openBtn.setEnabled(true);
+                        if (!res.success) {
+                            showInstallerDetailDialog(res.output.isEmpty()
+                                    ? activity.getString(R.string.xposed_fallback_open_failed)
+                                    : res.output);
+                        }
+                    });
+                });
+            });
+        }
 
         installBtn.setOnClickListener(v -> {
             installBtn.setEnabled(false);
@@ -2269,10 +2303,10 @@ public class SettingsController {
                                 : res.output);
                         return;
                     }
-                    final android.content.Intent manager =
-                            io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller
-                                    .buildManagerIntent(activity);
-                    if (manager == null) {
+                    final boolean canOpen = io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller
+                            .frameworkState(activity)
+                            != io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller.FrameworkState.ABSENT;
+                    if (!canOpen) {
                         showInstallerDetailDialog(activity.getString(R.string.xposed_fallback_manual));
                         return;
                     }
@@ -2280,12 +2314,9 @@ public class SettingsController {
                             .setTitle(R.string.xposed_fallback_after_title)
                             .setMessage(R.string.xposed_fallback_after_install)
                             .setPositiveButton(R.string.xposed_fallback_open_manager,
-                                    (dialog, which) -> {
-                                        try {
-                                            activity.startActivity(manager);
-                                        } catch (Exception ignored) {
-                                        }
-                                    })
+                                    (dialog, which) -> AppExecutors.io().execute(() ->
+                                            io.github.abdurazaaqmohammed.feature.apk.XposedFallbackInstaller
+                                                    .openManager(activity)))
                             .setNegativeButton(android.R.string.cancel, null)
                             .show();
                 });

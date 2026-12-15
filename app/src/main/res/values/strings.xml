@@ -3883,7 +3883,9 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
 <string name="xposed_fallback_summary">Some ROMs (ColorOS among them) route installs inside the framework and never show the resolver. Without touching system components the only way through is a hook, so the module ships inside this APK and installs offline.</string>
 <string name="xposed_fallback_status_installed">Module installed: InxLocker %1$s</string>
 <string name="xposed_fallback_status_missing">Module not installed</string>
-<string name="xposed_fallback_lsposed_missing">No LSPosed manager found — the module will not do anything until it is enabled there.</string>
+<string name="xposed_fallback_lsposed_missing">No LSPosed framework found — the module will not do anything until LSPosed is installed and the module is enabled there.</string>
+    <string name="xposed_fallback_lsposed_parasitic">LSPosed %1$s found: installed as a module, with its manager hosted by the framework instead of a launcher icon. Open it with the button below, or from the module action in KernelSU/APatch.</string>
+    <string name="xposed_fallback_open_failed">Could not start the LSPosed manager.</string>
 <string name="xposed_fallback_install">Install the InxLocker module</string>
 <string name="xposed_fallback_reinstall">Reinstall the InxLocker module</string>
 <string name="xposed_fallback_steps">Three steps remain after installing: 1) enable the module in LSPosed; 2) tick “System Framework” and any app you want forwarded in its scope; 3) open InxLocker and pick MPlite as the target installer. Module v1.6.75 · GPL-3.0 · github.com/Chimioo/InxLocker — the bundled APK is the unmodified upstream build.</string>
