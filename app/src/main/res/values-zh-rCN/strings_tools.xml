@@ -16,4 +16,5 @@
     <string name="screen_ocr_subtitle">离线识别屏幕和图片中的文字</string>
     <string name="archive_passwords_tool_subtitle">已保存的加密压缩包密码</string>
     <string name="archive_passwords_tool_title">压缩包密码</string>
+    <string name="tools_hub_summary">%1$d 项工具</string>
 </resources>
