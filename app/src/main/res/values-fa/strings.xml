@@ -2216,14 +2216,12 @@
     <string name="tools_hub_certificate">گواهی (SHA-256):</string>
     <string name="tools_hub_disable">غیرفعال</string>
 
-    <string name="tools_hub_get">دریافت</string>
 
     <string name="tools_hub_loading">در حال بارگذاری</string>
 
     <string name="tools_hub_not_trusted">مورد اعتماد نیست</string>
 
     <string name="tools_hub_remove">حذف</string>
-    <string name="tools_hub_remove_msg">این بسته و %1$d ابزار آن حذف شود؟</string>
 
     <string name="tools_hub_status">وضعیت:</string>
 
