@@ -63,6 +63,8 @@ public final class InstallerXDialog {
 
     @Nullable
     private static WeakReference<AlertDialog> sActiveDialog;
+    @Nullable
+    private static WeakReference<Activity> sActiveActivity;
 
     private InstallerXDialog() {
     }
@@ -79,8 +81,17 @@ public final class InstallerXDialog {
             return;
         }
         AlertDialog existing = sActiveDialog != null ? sActiveDialog.get() : null;
+        Activity existingOwner = sActiveActivity != null ? sActiveActivity.get() : null;
         if (existing != null && existing.isShowing()) {
-            return;
+            if (existingOwner == activity && !activity.isFinishing() && !activity.isDestroyed()) {
+                return;
+            }
+            try {
+                existing.dismiss();
+            } catch (Throwable ignored) {
+            }
+            sActiveDialog = null;
+            sActiveActivity = null;
         }
 
         MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
@@ -110,16 +121,29 @@ public final class InstallerXDialog {
 
         AlertDialog dialog = builder.create();
         sActiveDialog = new WeakReference<>(dialog);
+        sActiveActivity = new WeakReference<>(activity);
         final InstallerXFacade.CancellableHandle[] activeHandle = new InstallerXFacade.CancellableHandle[1];
 
         dialog.setOnDismissListener(d -> {
             if (sActiveDialog != null && sActiveDialog.get() == dialog) {
                 sActiveDialog = null;
+                sActiveActivity = null;
             }
             if (activeHandle[0] != null) activeHandle[0].cancel();
             if (onDismiss != null) onDismiss.run();
         });
-        dialog.show();
+        try {
+            dialog.show();
+        } catch (Throwable t) {
+            if (sActiveDialog != null && sActiveDialog.get() == dialog) {
+                sActiveDialog = null;
+                sActiveActivity = null;
+            }
+            if (onDismiss != null) onDismiss.run();
+            MpFeedback.show(activity, ctx.getString(R.string.installerx_analyze_failed,
+                    t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()), null);
+            return;
+        }
 
         activeHandle[0] = InstallerXFacade.analyze(activity, files, new InstallerXFacade.AnalysisCallback() {
             @Override
