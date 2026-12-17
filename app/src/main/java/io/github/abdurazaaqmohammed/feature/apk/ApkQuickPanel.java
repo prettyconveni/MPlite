@@ -352,12 +352,14 @@ public final class ApkQuickPanel {
     // ---------------------------------------------------------------- install --
 
     private void install() {
-        if (splitArchive != null) {
-            installSplitArchive(splitArchive);
+        if (splitArchive != null && splitArchive.isFile()) {
+            io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge
+                    .installFile(activity, splitArchive);
             return;
         }
         if (apkFile != null && apkFile.isFile()) {
-            new ApkInstallDialogHelper(activity).installSingleApk(apkFile);
+            io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge
+                    .installFile(activity, apkFile);
         }
     }
 

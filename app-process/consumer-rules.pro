@@ -1,0 +1,12 @@
+# Keep app_process entry points, reflection targets, and AIDL binder proxies/stubs
+-keep class com.rosan.app_process.** { *; }
+-keep interface com.rosan.app_process.** { *; }
+-keep class org.apache.commons.cli.** { *; }
+-dontwarn org.apache.commons.cli.**
+-dontwarn android.os.ServiceManager
+-dontwarn android.app.ActivityThread
+-dontwarn android.app.ContextImpl
+-dontwarn android.app.IActivityManager
+-dontwarn android.content.pm.IPackageInstaller
+-dontwarn android.content.pm.IPackageInstallerSession
+-dontwarn android.content.pm.IPackageManager

@@ -1188,6 +1188,24 @@ public class FileOpener {
             if (staged) {
                 context.noteArchiveParent(readable, file, "");
             }
+            if (fileName.toLowerCase(Locale.ROOT).endsWith(".zip")
+                    && io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge.isModuleZip(readable)) {
+                String[] opts = new String[] {
+                        context.rss.getString(R.string.installerx_module_title),
+                        context.rss.getString(R.string.view)
+                };
+                dialogUtil.styleAlertDialog(
+                        dialogUtil.getDialogBuilder().setSingleChoiceItems(opts, -1, (d, which) -> {
+                            d.dismiss();
+                            if (which == 0) {
+                                io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge
+                                        .installFile(context, readable);
+                            } else {
+                                context.loadZipFolderInPane(readable, "", pane1, true);
+                            }
+                        }).setTitle(fileName).create());
+                return;
+            }
             context.loadZipFolderInPane(readable, "", pane1, true);
         });
     }
@@ -3387,40 +3405,8 @@ public class FileOpener {
                         switch (which) {
                             case 0:
                                 if (LegacyUtils.aboveSdk20) {
-                                    AppExecutors.io().execute(() -> {
-                                        try (ZipFile zf = new ZipFile(readable)) {
-                                            List<File> apkFiles = new ArrayList<>();
-                                            File tmpDir = new File(context.getCacheDir(), "split_install_" + System.currentTimeMillis());
-                                            //noinspection ResultOfMethodCallIgnored
-                                            tmpDir.mkdirs();
-                                            for (FileHeader fh : zf.getFileHeaders()) {
-                                                if (fh.getFileName().endsWith(".apk")) {
-                                                    File tmpApk = new File(tmpDir, new File(fh.getFileName()).getName());
-                                                    try (InputStream is = zf.getInputStream(fh);
-                                                         FileOutputStream fos = new FileOutputStream(tmpApk)) {
-                                                        byte[] buf = new byte[65536];
-                                                        int n;
-                                                        while ((n = is.read(buf)) != -1) fos.write(buf, 0, n);
-                                                    } catch (EOFException | ZipException cappedRead) {
-                                                        ZipCompat.extractEntryTolerant(readable, fh.getFileName(), tmpApk);
-                                                    }
-                                                    apkFiles.add(tmpApk);
-                                                }
-                                            }
-                                            if (!apkFiles.isEmpty()) {
-                                                InstallUtil.installSplitApksWithDialog(context, apkFiles, displayName);
-                                            } else {
-                                                AppExecutors.runOnUiIfAlive(context, () -> feedback(R.string.no_apk_files_found));
-                                            }
-                                        } catch (OutOfMemoryError oom) {
-                                            // Errors are not caught below; a huge
-                                            // .apks should fail with a message,
-                                            // not a crash.
-                                            AppExecutors.runOnUiIfAlive(context, () -> feedback(R.string.out_of_memory_operation));
-                                        } catch (Exception e) {
-                                            AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
-                                        }
-                                    });
+                                    io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge
+                                            .installFile(context, readable);
                                 } else {
                                     feedback(context.getString(R.string.split_install_unsupported));
                                     context.handler.postDelayed(() -> feedback(context.getString(R.string.split_install_hint)), 1500);

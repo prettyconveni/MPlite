@@ -26,6 +26,9 @@ def explicitModules = [
         ':apkkit',
         ':zero-symbol-input-view',
         ':zero-symbol-input-view-v2',
+        ':hidden-api',
+        ':app-process',
+        ':installerx-core',
 ]
 for (path in explicitModules) {
     include path

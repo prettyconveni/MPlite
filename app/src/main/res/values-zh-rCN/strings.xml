@@ -4142,4 +4142,52 @@ Layout Inspector
     <plurals name="file_tools_selected">
         <item quantity="other">已选择 %1$d 个文件</item>
     </plurals>
+
+    <!-- InstallerX-Revived ported installer UI -->
+    <string name="installerx_title">安装安装包</string>
+    <string name="installerx_analyzing">正在解析安装包…</string>
+    <string name="installerx_analyze_failed">安装包解析失败：%1$s</string>
+    <string name="installerx_status_new">全新安装</string>
+    <string name="installerx_status_upgrade">升级：%1$s → %2$s</string>
+    <string name="installerx_status_same">相同版本：%1$s</string>
+    <string name="installerx_status_downgrade">降级：%1$s → %2$s</string>
+    <string name="installerx_sig_new">签名：全新安装</string>
+    <string name="installerx_sig_match">签名：与已安装应用一致</string>
+    <string name="installerx_sig_mismatch">签名：与已安装应用不一致</string>
+    <string name="installerx_sig_unknown">签名：无法读取</string>
+    <string name="installerx_sig_details_title">签名 SHA-256</string>
+    <string name="installerx_backend_label">安装通道</string>
+    <string name="installerx_backend_auto">自动选择</string>
+    <string name="installerx_backend_root">Root (app_process)</string>
+    <string name="installerx_backend_shizuku">Shizuku</string>
+    <string name="installerx_backend_system">系统安装</string>
+    <string name="installerx_splits_header">分包选择（已选 %1$d/%2$d · %3$s）</string>
+    <string name="installerx_split_recommended">推荐</string>
+    <string name="installerx_options_header">安装选项</string>
+    <string name="installerx_opt_downgrade">允许降级安装</string>
+    <string name="installerx_opt_test_only">允许测试包 (testOnly)</string>
+    <string name="installerx_opt_bypass_sdk">绕过低 targetSdk 拦截</string>
+    <string name="installerx_opt_grant_perms">自动授予所有请求权限</string>
+    <string name="installerx_opt_dont_kill">安装时不终止运行中的应用</string>
+    <string name="installerx_opt_auto_delete">安装成功后删除安装包</string>
+    <string name="installerx_opt_uninstall_first">先卸载旧版本再安装</string>
+    <string name="installerx_opt_keep_data">卸载时保留应用数据</string>
+    <string name="installerx_installer_attribution">安装来源伪装：%1$s</string>
+    <string name="installerx_batch_summary">批量安装：共 %1$d 个应用</string>
+    <string name="installerx_phase_preparing">正在准备…</string>
+    <string name="installerx_phase_writing">正在写入 %1$s（%2$s / %3$s）</string>
+    <string name="installerx_phase_installing">正在提交安装…</string>
+    <string name="installerx_install_success">安装成功</string>
+    <string name="installerx_install_failed">安装失败：%1$s</string>
+    <string name="installerx_launch_app">打开</string>
+    <string name="installerx_retry">重试</string>
+    <string name="installerx_module_title">刷入 Root 模块</string>
+    <string name="installerx_module_flash">刷入</string>
+    <string name="installerx_module_flashing">正在刷入模块…</string>
+    <string name="installerx_module_success">模块刷入完成，重启后生效。</string>
+    <string name="installerx_module_failed">模块刷入失败：%1$s</string>
+    <string name="installerx_module_reboot">重启设备</string>
+    <string name="installerx_module_reboot_confirm">是否立即重启设备以启用该模块？</string>
+    <string name="installerx_module_mode_auto">自动识别</string>
+    <string name="installerx_mixed_flash_module">作为 Root 模块刷入</string>
 </resources>

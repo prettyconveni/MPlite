@@ -1,0 +1,14 @@
+# Keep installerx-core reflection/binder classes and models
+-keep class com.mplite.installerx.** { *; }
+-dontwarn android.content.IIntentSender
+-dontwarn android.content.IIntentSender$Stub
+-dontwarn android.content.IIntentReceiver
+-dontwarn android.content.pm.IPackageInstaller
+-dontwarn android.content.pm.IPackageInstaller$Stub
+-dontwarn android.content.pm.IPackageInstallerSession
+-dontwarn android.content.pm.IPackageInstallerSession$Stub
+-dontwarn android.content.pm.IPackageManager
+-dontwarn android.content.pm.IPackageManager$Stub
+-dontwarn android.content.pm.PackageInstallerHidden
+-dontwarn android.content.pm.PackageManagerHidden
+-dontwarn android.os.ServiceManager

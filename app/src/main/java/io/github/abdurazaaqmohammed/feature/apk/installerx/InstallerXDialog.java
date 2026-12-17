@@ -1,0 +1,561 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.abdurazaaqmohammed.feature.apk.installerx;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.os.Build;
+import android.text.TextUtils;
+import android.text.format.Formatter;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.checkbox.MaterialCheckBox;
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.mplite.installerx.InstallerXFacade;
+import com.mplite.installerx.model.AuthorizerMode;
+import com.mplite.installerx.model.ContainerType;
+import com.mplite.installerx.model.InstallOptions;
+import com.mplite.installerx.model.InstallPhase;
+import com.mplite.installerx.model.InstallProgress;
+import com.mplite.installerx.model.InstalledAppSnapshot;
+import com.mplite.installerx.model.PackageAnalysis;
+import com.mplite.installerx.model.SignatureStatus;
+import com.mplite.installerx.model.SplitEntry;
+import com.mplite.installerx.model.VersionStatus;
+
+import java.io.File;
+import java.util.List;
+import java.util.Locale;
+
+import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.feature.apk.InstallerConfig;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
+
+/**
+ * Native Material 3 Views installer dialog powered by {@code :installerx-core}.
+ * Replaces the legacy install info + progress dialog pair with a single cohesive
+ * flow: analysis -> preview/split/options -> live writing/commit -> launch/retry.
+ */
+public final class InstallerXDialog {
+
+    private InstallerXDialog() {
+    }
+
+    public static void show(@NonNull Activity activity, @NonNull List<File> files) {
+        if (activity.isFinishing() || activity.isDestroyed() || files.isEmpty()) return;
+
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        Context ctx = builder.getContext();
+        int pad = dp(ctx, 20);
+
+        LinearLayout container = new LinearLayout(ctx);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(pad, dp(ctx, 12), pad, dp(ctx, 12));
+
+        // Initial loading state
+        LinearProgressIndicator loadingBar = new LinearProgressIndicator(ctx);
+        loadingBar.setIndeterminate(true);
+        TextView loadingText = new TextView(ctx);
+        loadingText.setText(R.string.installerx_analyzing);
+        loadingText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        LinearLayout.LayoutParams ltlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ltlp.topMargin = dp(ctx, 10);
+        container.addView(loadingBar);
+        container.addView(loadingText, ltlp);
+        MPliteInstallerXBridge.applyFontTree(container);
+
+        builder.setTitle(R.string.installerx_title)
+                .setView(container)
+                .setCancelable(true);
+
+        AlertDialog dialog = builder.create();
+        final InstallerXFacade.CancellableHandle[] activeHandle = new InstallerXFacade.CancellableHandle[1];
+
+        dialog.setOnDismissListener(d -> {
+            if (activeHandle[0] != null) activeHandle[0].cancel();
+        });
+        dialog.show();
+
+        activeHandle[0] = InstallerXFacade.analyze(activity, files, new InstallerXFacade.AnalysisCallback() {
+            @Override
+            public void onSuccess(@NonNull PackageAnalysis analysis) {
+                if (activity.isFinishing() || activity.isDestroyed() || !dialog.isShowing()) return;
+                if (analysis.getContainerType() == ContainerType.MODULE_ZIP && analysis.getModuleInfo() != null) {
+                    dialog.dismiss();
+                    ModuleFlashDialog.show(activity, analysis.getModuleInfo());
+                    return;
+                }
+                bindAnalysisView(activity, ctx, dialog, container, analysis, activeHandle);
+            }
+
+            @Override
+            public void onError(@NonNull Throwable error) {
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                dialog.dismiss();
+                String msg = error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
+                MpFeedback.show(activity, ctx.getString(R.string.installerx_analyze_failed, msg), null);
+            }
+        });
+    }
+
+    private static void bindAnalysisView(@NonNull Activity activity,
+                                         @NonNull Context ctx,
+                                         @NonNull AlertDialog dialog,
+                                         @NonNull LinearLayout rootContainer,
+                                         @NonNull PackageAnalysis analysis,
+                                         @NonNull InstallerXFacade.CancellableHandle[] activeHandle) {
+        rootContainer.removeAllViews();
+
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout body = new LinearLayout(ctx);
+        body.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(body);
+
+        // 1. Header: icon + app label + package name + container badge
+        LinearLayout header = new LinearLayout(ctx);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView iconView = new ImageView(ctx);
+        int iconSize = dp(ctx, 48);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(iconSize, iconSize);
+        ilp.setMarginEnd(dp(ctx, 12));
+        if (analysis.getIcon() != null) {
+            iconView.setImageDrawable(analysis.getIcon());
+        } else {
+            iconView.setImageResource(android.R.drawable.sym_def_app_icon);
+        }
+        iconView.setContentDescription(analysis.getAppLabel());
+        header.addView(iconView, ilp);
+
+        LinearLayout titleCol = new LinearLayout(ctx);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        TextView appNameView = new TextView(ctx);
+        appNameView.setText(analysis.getAppLabel());
+        appNameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        appNameView.setTypeface(Typeface.DEFAULT_BOLD);
+        titleCol.addView(appNameView);
+
+        TextView pkgView = new TextView(ctx);
+        pkgView.setText(analysis.getPackageName() + " · " + analysis.getContainerType().name());
+        pkgView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        pkgView.setAlpha(0.72f);
+        pkgView.setTextIsSelectable(true);
+        titleCol.addView(pkgView);
+
+        header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        body.addView(header);
+
+        // Batch indicator if multi-APK
+        if (!analysis.getExtraPackages().isEmpty()) {
+            TextView batchView = new TextView(ctx);
+            batchView.setText(ctx.getString(R.string.installerx_batch_summary, analysis.getExtraPackages().size() + 1));
+            batchView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            batchView.setTypeface(Typeface.DEFAULT_BOLD);
+            batchView.setTextColor(colorPrimary(ctx));
+            addSpaced(body, batchView, dp(ctx, 8));
+        }
+
+        // 2. Version & SDK status line
+        TextView versionView = new TextView(ctx);
+        versionView.setText(buildVersionLine(ctx, analysis));
+        versionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        if (analysis.getVersionStatus() == VersionStatus.DOWNGRADE) {
+            versionView.setTextColor(colorError(ctx));
+        }
+        addSpaced(body, versionView, dp(ctx, 10));
+
+        TextView sdkSizeView = new TextView(ctx);
+        String sdkLine = String.format(Locale.getDefault(), "minSdk %d · targetSdk %d · %s",
+                analysis.getMinSdk(), analysis.getTargetSdk(),
+                Formatter.formatShortFileSize(ctx, analysis.getSelectedSizeBytes()));
+        sdkSizeView.setText(sdkLine);
+        sdkSizeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        sdkSizeView.setAlpha(0.75f);
+        addSpaced(body, sdkSizeView, dp(ctx, 3));
+
+        // 3. Signature status (clickable to inspect full SHA-256)
+        TextView sigView = new TextView(ctx);
+        sigView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        sigView.setMinHeight(dp(ctx, 36));
+        sigView.setGravity(Gravity.CENTER_VERTICAL);
+        switch (analysis.getSignatureStatus()) {
+            case NEW_INSTALL:
+                sigView.setText(R.string.installerx_sig_new);
+                break;
+            case MATCH:
+                sigView.setText(R.string.installerx_sig_match);
+                sigView.setTextColor(colorPrimary(ctx));
+                break;
+            case MISMATCH:
+                sigView.setText(R.string.installerx_sig_mismatch);
+                sigView.setTextColor(colorError(ctx));
+                sigView.setTypeface(Typeface.DEFAULT_BOLD);
+                break;
+            default:
+                sigView.setText(R.string.installerx_sig_unknown);
+                break;
+        }
+        sigView.setOnClickListener(v -> showSignatureDetails(activity, analysis));
+        addSpaced(body, sigView, dp(ctx, 6));
+
+        // 4. Backend selector
+        TextView backendLabel = new TextView(ctx);
+        backendLabel.setText(R.string.installerx_backend_label);
+        backendLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        backendLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        addSpaced(body, backendLabel, dp(ctx, 10));
+
+        RadioGroup backendGroup = new RadioGroup(ctx);
+        backendGroup.setOrientation(LinearLayout.VERTICAL);
+        RadioButton rbAuto = makeRadio(ctx, ctx.getString(R.string.installerx_backend_auto));
+        RadioButton rbRoot = makeRadio(ctx, ctx.getString(R.string.installerx_backend_root));
+        RadioButton rbShizuku = makeRadio(ctx, ctx.getString(R.string.installerx_backend_shizuku));
+        RadioButton rbSystem = makeRadio(ctx, ctx.getString(R.string.installerx_backend_system));
+        backendGroup.addView(rbAuto);
+        backendGroup.addView(rbRoot);
+        backendGroup.addView(rbShizuku);
+        backendGroup.addView(rbSystem);
+
+        AuthorizerMode defaultMode = MPliteInstallerXBridge.resolveDefaultAuthorizer(activity);
+        if (defaultMode == AuthorizerMode.ROOT) rbRoot.setChecked(true);
+        else if (defaultMode == AuthorizerMode.SHIZUKU) rbShizuku.setChecked(true);
+        else rbAuto.setChecked(true);
+        addSpaced(body, backendGroup, dp(ctx, 2));
+
+        // 5. Split APK selector (expandable)
+        List<SplitEntry> splits = analysis.getSplits();
+        if (!splits.isEmpty()) {
+            MaterialButton splitsToggle = UiButtons.create(ctx, buildSplitsHeader(ctx, analysis), UiButtons.Variant.TEXT);
+            LinearLayout splitsBox = new LinearLayout(ctx);
+            splitsBox.setOrientation(LinearLayout.VERTICAL);
+            splitsBox.setVisibility(View.GONE);
+            splitsBox.setPadding(dp(ctx, 6), 0, 0, 0);
+
+            for (SplitEntry split : splits) {
+                MaterialCheckBox cb = new MaterialCheckBox(ctx);
+                String recTag = split.getRecommended()
+                        ? " · " + ctx.getString(R.string.installerx_split_recommended) : "";
+                cb.setText(split.getDisplayLabel() + " (" + Formatter.formatShortFileSize(ctx, split.getSizeBytes()) + recTag + ")");
+                cb.setChecked(split.getSelected());
+                cb.setOnCheckedChangeListener((btn, checked) -> {
+                    split.setSelected(checked);
+                    splitsToggle.setText(buildSplitsHeader(ctx, analysis));
+                    sdkSizeView.setText(String.format(Locale.getDefault(), "minSdk %d · targetSdk %d · %s",
+                            analysis.getMinSdk(), analysis.getTargetSdk(),
+                            Formatter.formatShortFileSize(ctx, analysis.getSelectedSizeBytes())));
+                });
+                splitsBox.addView(cb);
+            }
+            splitsToggle.setOnClickListener(v ->
+                    splitsBox.setVisibility(splitsBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+            addSpaced(body, splitsToggle, dp(ctx, 8));
+            body.addView(splitsBox);
+        }
+
+        // 6. Install Options (expandable, auto-expanded on downgrade / signature mismatch / testOnly)
+        MaterialButton optsToggle = UiButtons.create(ctx, R.string.installerx_options_header, UiButtons.Variant.TEXT);
+        LinearLayout optsBox = new LinearLayout(ctx);
+        optsBox.setOrientation(LinearLayout.VERTICAL);
+        boolean autoExpandOpts = analysis.getVersionStatus() == VersionStatus.DOWNGRADE
+                || analysis.getSignatureStatus() == SignatureStatus.MISMATCH
+                || analysis.isTestOnly();
+        optsBox.setVisibility(autoExpandOpts ? View.VISIBLE : View.GONE);
+        optsBox.setPadding(dp(ctx, 6), 0, 0, 0);
+
+        MaterialCheckBox cbDowngrade = makeCheck(ctx, R.string.installerx_opt_downgrade,
+                analysis.getVersionStatus() == VersionStatus.DOWNGRADE);
+        MaterialCheckBox cbTestOnly = makeCheck(ctx, R.string.installerx_opt_test_only, analysis.isTestOnly());
+        MaterialCheckBox cbBypassSdk = makeCheck(ctx, R.string.installerx_opt_bypass_sdk,
+                Build.VERSION.SDK_INT >= 34 && analysis.getTargetSdk() > 0 && analysis.getTargetSdk() < 23);
+        MaterialCheckBox cbGrantPerms = makeCheck(ctx, R.string.installerx_opt_grant_perms, false);
+        MaterialCheckBox cbDontKill = makeCheck(ctx, R.string.installerx_opt_dont_kill, false);
+        MaterialCheckBox cbAutoDelete = makeCheck(ctx, R.string.installerx_opt_auto_delete, false);
+        MaterialCheckBox cbUninstallFirst = makeCheck(ctx, R.string.installerx_opt_uninstall_first,
+                analysis.getSignatureStatus() == SignatureStatus.MISMATCH);
+        MaterialCheckBox cbKeepData = makeCheck(ctx, R.string.installerx_opt_keep_data, false);
+        cbKeepData.setEnabled(cbUninstallFirst.isChecked());
+        cbUninstallFirst.setOnCheckedChangeListener((b, c) -> cbKeepData.setEnabled(c));
+
+        optsBox.addView(cbDowngrade);
+        optsBox.addView(cbTestOnly);
+        optsBox.addView(cbBypassSdk);
+        optsBox.addView(cbGrantPerms);
+        optsBox.addView(cbDontKill);
+        optsBox.addView(cbAutoDelete);
+        if (analysis.getInstalled() != null) {
+            optsBox.addView(cbUninstallFirst);
+            optsBox.addView(cbKeepData);
+        }
+
+        String attribution = InstallerConfig.describeInstallerPackage(activity);
+        if (!TextUtils.isEmpty(attribution)) {
+            TextView attrView = new TextView(ctx);
+            attrView.setText(ctx.getString(R.string.installerx_installer_attribution, attribution));
+            attrView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            attrView.setAlpha(0.72f);
+            addSpaced(optsBox, attrView, dp(ctx, 4));
+        }
+
+        optsToggle.setOnClickListener(v ->
+                optsBox.setVisibility(optsBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        addSpaced(body, optsToggle, dp(ctx, 4));
+        body.addView(optsBox);
+
+        // Mixed module+APK option
+        if (analysis.getContainerType() == ContainerType.MIXED_MODULE_APK && analysis.getModuleInfo() != null) {
+            MaterialButton flashModBtn = UiButtons.create(ctx, R.string.installerx_mixed_flash_module, UiButtons.Variant.OUTLINED);
+            flashModBtn.setOnClickListener(v -> {
+                dialog.dismiss();
+                ModuleFlashDialog.show(activity, analysis.getModuleInfo());
+            });
+            addSpaced(body, flashModBtn, dp(ctx, 8));
+        }
+
+        // 7. In-place progress & result area
+        LinearLayout progressBox = new LinearLayout(ctx);
+        progressBox.setOrientation(LinearLayout.VERTICAL);
+        progressBox.setVisibility(View.GONE);
+        LinearProgressIndicator progressBar = new LinearProgressIndicator(ctx);
+        progressBar.setMax(100);
+        TextView progressLabel = new TextView(ctx);
+        progressLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        addSpaced(progressBox, progressBar, dp(ctx, 8));
+        addSpaced(progressBox, progressLabel, dp(ctx, 6));
+        body.addView(progressBox);
+
+        // Scroll container with capped height so action buttons stay visible
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        rootContainer.addView(scroll, scrollLp);
+
+        // 8. Bottom action bar
+        LinearLayout actions = new LinearLayout(ctx);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        alp.topMargin = dp(ctx, 12);
+
+        MaterialButton cancelBtn = UiButtons.create(ctx, R.string.cancel, UiButtons.Variant.TEXT);
+        MaterialButton openBtn = UiButtons.create(ctx, R.string.installerx_launch_app, UiButtons.Variant.OUTLINED);
+        openBtn.setVisibility(View.GONE);
+        MaterialButton installBtn = UiButtons.create(ctx, R.string.install, UiButtons.Variant.PRIMARY);
+
+        actions.addView(cancelBtn);
+        actions.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+        actions.addView(openBtn);
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        btnLp.setMarginStart(dp(ctx, 8));
+        actions.addView(installBtn, btnLp);
+        rootContainer.addView(actions, alp);
+
+        MPliteInstallerXBridge.applyFontTree(rootContainer);
+
+        cancelBtn.setOnClickListener(v -> {
+            if (activeHandle[0] != null) activeHandle[0].cancel();
+            dialog.dismiss();
+        });
+
+        openBtn.setOnClickListener(v -> {
+            Intent launch = activity.getPackageManager().getLaunchIntentForPackage(analysis.getPackageName());
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.startActivity(launch);
+            }
+            dialog.dismiss();
+        });
+
+        installBtn.setOnClickListener(v -> {
+            AuthorizerMode mode = AuthorizerMode.AUTO;
+            int checkedId = backendGroup.getCheckedRadioButtonId();
+            if (checkedId == rbRoot.getId()) mode = AuthorizerMode.ROOT;
+            else if (checkedId == rbShizuku.getId()) mode = AuthorizerMode.SHIZUKU;
+            else if (checkedId == rbSystem.getId()) mode = AuthorizerMode.SYSTEM;
+
+            InstallOptions options = MPliteInstallerXBridge.buildDefaultOptions(
+                    activity,
+                    mode,
+                    cbDowngrade.isChecked(),
+                    cbTestOnly.isChecked(),
+                    cbBypassSdk.isChecked(),
+                    cbGrantPerms.isChecked(),
+                    cbDontKill.isChecked(),
+                    cbAutoDelete.isChecked(),
+                    cbUninstallFirst.isChecked(),
+                    cbKeepData.isChecked()
+            );
+
+            installBtn.setEnabled(false);
+            progressBox.setVisibility(View.VISIBLE);
+            progressBar.setIndeterminate(true);
+            progressLabel.setTextColor(colorOnSurface(ctx));
+            progressLabel.setText(R.string.installerx_phase_preparing);
+            dialog.setCancelable(false);
+
+            activeHandle[0] = InstallerXFacade.install(activity, analysis, options, new InstallerXFacade.InstallCallback() {
+                @Override
+                public void onProgress(@NonNull InstallProgress p) {
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                    if (p.getPhase() == InstallPhase.WRITING && p.getTotalBytes() > 0) {
+                        progressBar.setIndeterminate(false);
+                        progressBar.setProgress(Math.round(p.getFraction() * 100f));
+                        String name = p.getCurrentEntryName() != null ? p.getCurrentEntryName() : "";
+                        progressLabel.setText(ctx.getString(R.string.installerx_phase_writing,
+                                name,
+                                Formatter.formatShortFileSize(ctx, p.getBytesWritten()),
+                                Formatter.formatShortFileSize(ctx, p.getTotalBytes())));
+                    } else if (p.getPhase() == InstallPhase.INSTALLING) {
+                        progressBar.setIndeterminate(true);
+                        progressLabel.setText(R.string.installerx_phase_installing);
+                    } else if (p.getPhase() == InstallPhase.PREPARING) {
+                        progressBar.setIndeterminate(true);
+                        progressLabel.setText(R.string.installerx_phase_preparing);
+                    }
+                }
+
+                @Override
+                public void onSuccess() {
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                    dialog.setCancelable(true);
+                    progressBar.setIndeterminate(false);
+                    progressBar.setProgress(100);
+                    progressLabel.setTextColor(colorPrimary(ctx));
+                    progressLabel.setText(R.string.installerx_install_success);
+                    installBtn.setVisibility(View.GONE);
+                    cancelBtn.setText(android.R.string.ok);
+                    if (activity.getPackageManager().getLaunchIntentForPackage(analysis.getPackageName()) != null) {
+                        openBtn.setVisibility(View.VISIBLE);
+                    }
+                    MpFeedback.show(activity, ctx.getString(R.string.installerx_install_success), null);
+                }
+
+                @Override
+                public void onError(@NonNull Throwable error) {
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                    dialog.setCancelable(true);
+                    progressBar.setIndeterminate(false);
+                    progressBar.setProgress(0);
+                    String msg = error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
+                    progressLabel.setTextColor(colorError(ctx));
+                    progressLabel.setText(ctx.getString(R.string.installerx_install_failed, msg));
+                    installBtn.setEnabled(true);
+                    installBtn.setText(R.string.installerx_retry);
+                    scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+                }
+            });
+        });
+    }
+
+    private static String buildVersionLine(@NonNull Context ctx, @NonNull PackageAnalysis a) {
+        String newVer = formatVersion(a.getVersionName(), a.getVersionCode());
+        InstalledAppSnapshot inst = a.getInstalled();
+        if (inst == null) {
+            return ctx.getString(R.string.installerx_status_new) + " · " + newVer;
+        }
+        String oldVer = formatVersion(inst.getVersionName(), inst.getVersionCode());
+        switch (a.getVersionStatus()) {
+            case UPGRADE:
+                return ctx.getString(R.string.installerx_status_upgrade, oldVer, newVer);
+            case DOWNGRADE:
+                return ctx.getString(R.string.installerx_status_downgrade, oldVer, newVer);
+            case SAME:
+                return ctx.getString(R.string.installerx_status_same, newVer);
+            default:
+                return newVer;
+        }
+    }
+
+    private static String formatVersion(@Nullable String name, long code) {
+        String n = TextUtils.isEmpty(name) ? "?" : name;
+        return n + " (" + code + ")";
+    }
+
+    private static String buildSplitsHeader(@NonNull Context ctx, @NonNull PackageAnalysis analysis) {
+        int selected = 0;
+        for (SplitEntry e : analysis.getSplits()) {
+            if (e.getSelected()) selected++;
+        }
+        return ctx.getString(R.string.installerx_splits_header,
+                selected,
+                analysis.getSplits().size(),
+                Formatter.formatShortFileSize(ctx, analysis.getSelectedSizeBytes()));
+    }
+
+    private static void showSignatureDetails(@NonNull Activity activity, @NonNull PackageAnalysis analysis) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("APK SHA-256:\n").append(analysis.getSignatureSha256() != null ? analysis.getSignatureSha256() : "-");
+        if (analysis.getInstalled() != null) {
+            sb.append("\n\nInstalled SHA-256:\n")
+                    .append(analysis.getInstalled().getSignatureSha256() != null
+                            ? analysis.getInstalled().getSignatureSha256() : "-");
+        }
+        BaseDialog.builder(activity)
+                .setTitle(R.string.installerx_sig_details_title)
+                .setMessage(sb.toString())
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+
+    private static RadioButton makeRadio(@NonNull Context ctx, @NonNull String label) {
+        RadioButton rb = new RadioButton(ctx);
+        rb.setId(View.generateViewId());
+        rb.setText(label);
+        rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        rb.setMinHeight(dp(ctx, 42));
+        return rb;
+    }
+
+    private static MaterialCheckBox makeCheck(@NonNull Context ctx, int textRes, boolean checked) {
+        MaterialCheckBox cb = new MaterialCheckBox(ctx);
+        cb.setText(textRes);
+        cb.setChecked(checked);
+        cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        return cb;
+    }
+
+    private static void addSpaced(@NonNull LinearLayout parent, @NonNull View child, int topMargin) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = topMargin;
+        parent.addView(child, lp);
+    }
+
+    private static int dp(@NonNull Context ctx, int value) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, value, ctx.getResources().getDisplayMetrics()));
+    }
+
+    private static int colorPrimary(@NonNull Context ctx) {
+        return MaterialColors.getColor(ctx, androidx.appcompat.R.attr.colorPrimary, 0xFF1976D2);
+    }
+
+    private static int colorError(@NonNull Context ctx) {
+        return MaterialColors.getColor(ctx, androidx.appcompat.R.attr.colorError, 0xFFD32F2F);
+    }
+
+    private static int colorOnSurface(@NonNull Context ctx) {
+        return MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorOnSurface, 0xFF222222);
+    }
+}

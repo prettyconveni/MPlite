@@ -24,8 +24,8 @@ android {
         minSdk 23
         targetSdk 37
         multiDexEnabled true
-        versionCode 54
-        versionName "1.2.19"
+        versionCode 55
+        versionName "1.2.20"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // Locale pruning, opt-in via -PresLocales=en,zh-rCN passed explicitly
         // on the Gradle command line. Unset (IDE/debug builds) keeps every
@@ -309,6 +309,7 @@ dependencies {
     implementation project(':apkkit')
     implementation project(':zero-symbol-input-view')
     implementation project(':zero-symbol-input-view-v2')
+    implementation project(':installerx-core')
     implementation 'androidx.exifinterface:exifinterface:1.4.2'
     implementation 'androidx.startup:startup-runtime:1.2.0'
     implementation 'androidx.media:media:1.8.0'
