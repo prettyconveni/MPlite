@@ -1,8 +1,10 @@
 package io.github.abdurazaaqmohammed.feature.apk;
 
 import android.app.Activity;
+import android.content.ContentResolver;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.TextView;
@@ -17,8 +19,10 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TreeSet;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -62,6 +66,10 @@ public final class ApkQuickPanel {
     private ApkInfoLoader loader;
     /** Invalidates callbacks from a previous selection. */
     private int generation;
+    /** Caches content:// URIs already staged to app cache so re-binds do not re-copy. */
+    private final Map<String, File> stagedByUri = new HashMap<>();
+    @Nullable
+    private String stagingUriKey;
 
     public ApkQuickPanel(@NonNull Activity activity, @NonNull View card,
                          @NonNull TextView statusView, @NonNull TextView metaView,
@@ -86,19 +94,45 @@ public final class ApkQuickPanel {
      * @param mime     intent mime, may be null
      */
     public void bind(@Nullable File file, @Nullable String name, @Nullable String mime) {
+        bind(file, null, name, mime);
+    }
+
+    /**
+     * Shows the card when the selection is an installable package.
+     *
+     * <p>When {@code file} is null or unreadable in the app sandbox (for example
+     * a file inside another app's {@code Android/data/<pkg>/} directory), falls
+     * back to staging {@code uri} via {@link ContentResolver} so APK details and
+     * installation still work seamlessly.
+     */
+    public void bind(@Nullable File file, @Nullable Uri uri, @Nullable String name, @Nullable String mime) {
         int kind = kindOf(name, mime);
         if (kind == KIND_NONE) {
             hide();
             return;
         }
+        String uriKey = uri != null ? uri.toString() : null;
+        File usable = (file != null && file.isFile() && file.canRead()) ? file : null;
+        if (usable == null && uriKey != null) {
+            File cached = stagedByUri.get(uriKey);
+            if (cached != null && cached.isFile() && cached.canRead()) {
+                usable = cached;
+            }
+        }
+        // If we are already staging this exact URI, avoid canceling and restarting the copy.
+        if (usable == null && uriKey != null && uriKey.equals(stagingUriKey)) {
+            return;
+        }
+
         generation++;
         int token = generation;
+        stagingUriKey = null;
         if (loader != null) {
             loader.cancel();
             loader = null;
         }
-        apkFile = kind == KIND_APK ? file : null;
-        splitArchive = kind == KIND_SPLIT ? file : null;
+        apkFile = kind == KIND_APK ? usable : null;
+        splitArchive = kind == KIND_SPLIT ? usable : null;
         displayName = name;
 
         card.setVisibility(View.VISIBLE);
@@ -110,10 +144,14 @@ public final class ApkQuickPanel {
         hintView.setVisibility(View.GONE);
         installButton.setEnabled(true);
 
-        if (file == null || !file.isFile()) {
-            // Shared from a cloud/other-profile source: the install needs a real
-            // file, so this is a hard block with an explanation rather than a
-            // button that fails later.
+        if (usable == null) {
+            if (uri != null) {
+                stagingUriKey = uriKey;
+                installButton.setEnabled(false);
+                metaView.setText(R.string.installerx_analyzing);
+                stageContentUri(uri, uriKey, name, kind, token);
+                return;
+            }
             metaView.setText(R.string.shared_entry_apk_parse_failed);
             installButton.setEnabled(false);
             hintView.setVisibility(View.VISIBLE);
@@ -123,15 +161,90 @@ public final class ApkQuickPanel {
 
         if (kind == KIND_SPLIT) {
             installButton.setText(R.string.shared_entry_apk_install);
-            loadSplitSummary(file, token);
+            loadSplitSummary(usable, token);
             return;
         }
         installButton.setText(R.string.shared_entry_apk_install);
-        loadApkDetails(file, token);
+        loadApkDetails(usable, token);
+    }
+
+    private void stageContentUri(@NonNull Uri uri,
+                                 @NonNull String uriKey,
+                                 @Nullable String name,
+                                 int kind,
+                                 int token) {
+        AppExecutors.io().execute(() -> {
+            File staged = copyUriToCache(uri, name, kind);
+            AppExecutors.runOnUiIfAlive(activity, () -> {
+                if (uriKey.equals(stagingUriKey)) {
+                    stagingUriKey = null;
+                }
+                if (token != generation) return;
+                if (staged == null || !staged.isFile() || !staged.canRead()) {
+                    metaView.setText(R.string.shared_entry_apk_parse_failed);
+                    installButton.setEnabled(false);
+                    hintView.setVisibility(View.VISIBLE);
+                    hintView.setText(R.string.shared_entry_apk_need_path);
+                    return;
+                }
+                stagedByUri.put(uriKey, staged);
+                apkFile = kind == KIND_APK ? staged : null;
+                splitArchive = kind == KIND_SPLIT ? staged : null;
+                installButton.setEnabled(true);
+                installButton.setText(R.string.shared_entry_apk_install);
+                if (kind == KIND_SPLIT) {
+                    loadSplitSummary(staged, token);
+                } else {
+                    loadApkDetails(staged, token);
+                }
+            });
+        });
+    }
+
+    @Nullable
+    private File copyUriToCache(@NonNull Uri uri, @Nullable String name, int kind) {
+        File dir = new File(activity.getCacheDir(), "shared_entry_apk");
+        if (!dir.exists() && !dir.mkdirs()) return null;
+        long cutoff = System.currentTimeMillis() - 6L * 60L * 60L * 1000L;
+        File[] existing = dir.listFiles();
+        if (existing != null) {
+            for (File f : existing) {
+                if (f.isFile() && f.lastModified() < cutoff) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
+            }
+        }
+        String safe = (name == null || name.trim().isEmpty())
+                ? ("shared_" + Math.abs(uri.toString().hashCode()) + (kind == KIND_SPLIT ? ".apks" : ".apk"))
+                : name.replaceAll("[\\\\/:*?\"<>|]", "_");
+        String lower = safe.toLowerCase(Locale.ROOT);
+        if (!lower.endsWith(".apk") && !lower.endsWith(".apks")
+                && !lower.endsWith(".xapk") && !lower.endsWith(".apkm")) {
+            safe = safe + (kind == KIND_SPLIT ? ".apks" : ".apk");
+        }
+        File out = new File(dir, Math.abs(uri.toString().hashCode()) + "_" + safe);
+        ContentResolver resolver = activity.getContentResolver();
+        try (InputStream in = resolver.openInputStream(uri);
+             FileOutputStream fos = new FileOutputStream(out, false)) {
+            if (in == null) return null;
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                fos.write(buf, 0, n);
+            }
+            fos.flush();
+            return out.length() > 0 ? out : null;
+        } catch (Throwable ignored) {
+            //noinspection ResultOfMethodCallIgnored
+            out.delete();
+            return null;
+        }
     }
 
     public void hide() {
         generation++;
+        stagingUriKey = null;
         if (loader != null) {
             loader.cancel();
             loader = null;

@@ -693,7 +693,7 @@ public class SharedEntryActivity extends BaseActivity {
             File candidate = new File(item.resolved.path);
             if (candidate.isFile() && candidate.canRead()) installable = candidate;
         }
-        apkPanel.bind(installable, item.name, item.mime);
+        apkPanel.bind(installable, item.uri, item.name, item.mime);
     }
 
     private boolean allDone() {
