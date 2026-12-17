@@ -30,8 +30,17 @@ public final class MPliteInstallerXBridge {
     }
 
     public static void installFile(@NonNull Activity activity, @NonNull File file) {
-        if (activity.isFinishing() || activity.isDestroyed()) return;
-        InstallerXDialog.show(activity, Collections.singletonList(file));
+        installFile(activity, file, null);
+    }
+
+    public static void installFile(@NonNull Activity activity,
+                                   @NonNull File file,
+                                   @Nullable Runnable onDismiss) {
+        if (activity.isFinishing() || activity.isDestroyed()) {
+            if (onDismiss != null) onDismiss.run();
+            return;
+        }
+        InstallerXDialog.show(activity, Collections.singletonList(file), onDismiss);
     }
 
     public static void installFiles(@NonNull Activity activity, @NonNull List<File> files) {

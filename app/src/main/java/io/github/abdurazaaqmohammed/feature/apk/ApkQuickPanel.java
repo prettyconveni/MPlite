@@ -465,15 +465,17 @@ public final class ApkQuickPanel {
     // ---------------------------------------------------------------- install --
 
     private void install() {
-        if (splitArchive != null && splitArchive.isFile()) {
-            io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge
-                    .installFile(activity, splitArchive);
-            return;
-        }
-        if (apkFile != null && apkFile.isFile()) {
-            io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge
-                    .installFile(activity, apkFile);
-        }
+        File target = (splitArchive != null && splitArchive.isFile())
+                ? splitArchive
+                : (apkFile != null && apkFile.isFile() ? apkFile : null);
+        if (target == null || !installButton.isEnabled()) return;
+        installButton.setEnabled(false);
+        io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge
+                .installFile(activity, target, () -> {
+                    if (!activity.isFinishing() && !activity.isDestroyed()) {
+                        installButton.setEnabled(true);
+                    }
+                });
     }
 
     private void installSplitArchive(@NonNull File archive) {

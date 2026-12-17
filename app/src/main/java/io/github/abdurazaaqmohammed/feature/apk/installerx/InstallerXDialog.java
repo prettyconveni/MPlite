@@ -43,6 +43,7 @@ import com.mplite.installerx.model.SplitEntry;
 import com.mplite.installerx.model.VersionStatus;
 
 import java.io.File;
+import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.Locale;
 
@@ -60,6 +61,9 @@ import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
  */
 public final class InstallerXDialog {
 
+    @Nullable
+    private static WeakReference<AlertDialog> sActiveDialog;
+
     private InstallerXDialog() {
     }
 
@@ -72,6 +76,10 @@ public final class InstallerXDialog {
                             @Nullable Runnable onDismiss) {
         if (activity.isFinishing() || activity.isDestroyed() || files.isEmpty()) {
             if (onDismiss != null) onDismiss.run();
+            return;
+        }
+        AlertDialog existing = sActiveDialog != null ? sActiveDialog.get() : null;
+        if (existing != null && existing.isShowing()) {
             return;
         }
 
@@ -101,9 +109,13 @@ public final class InstallerXDialog {
                 .setCancelable(true);
 
         AlertDialog dialog = builder.create();
+        sActiveDialog = new WeakReference<>(dialog);
         final InstallerXFacade.CancellableHandle[] activeHandle = new InstallerXFacade.CancellableHandle[1];
 
         dialog.setOnDismissListener(d -> {
+            if (sActiveDialog != null && sActiveDialog.get() == dialog) {
+                sActiveDialog = null;
+            }
             if (activeHandle[0] != null) activeHandle[0].cancel();
             if (onDismiss != null) onDismiss.run();
         });
@@ -345,7 +357,12 @@ public final class InstallerXDialog {
             addSpaced(body, flashModBtn, dp(ctx, 8));
         }
 
-        // 7. In-place progress & result area
+        // Scroll container with capped height so progress bar and action buttons stay always visible
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        rootContainer.addView(scroll, scrollLp);
+
+        // 7. Pinned progress & result area (outside ScrollView so it is always visible during install)
         LinearLayout progressBox = new LinearLayout(ctx);
         progressBox.setOrientation(LinearLayout.VERTICAL);
         progressBox.setVisibility(View.GONE);
@@ -353,14 +370,9 @@ public final class InstallerXDialog {
         progressBar.setMax(100);
         TextView progressLabel = new TextView(ctx);
         progressLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        addSpaced(progressBox, progressBar, dp(ctx, 8));
+        addSpaced(progressBox, progressBar, dp(ctx, 10));
         addSpaced(progressBox, progressLabel, dp(ctx, 6));
-        body.addView(progressBox);
-
-        // Scroll container with capped height so action buttons stay visible
-        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        rootContainer.addView(scroll, scrollLp);
+        rootContainer.addView(progressBox);
 
         // 8. Bottom action bar
         LinearLayout actions = new LinearLayout(ctx);
@@ -399,7 +411,11 @@ public final class InstallerXDialog {
             dialog.dismiss();
         });
 
+        final boolean[] installing = {false};
         installBtn.setOnClickListener(v -> {
+            if (installing[0]) return;
+            installing[0] = true;
+
             AuthorizerMode mode = AuthorizerMode.AUTO;
             int checkedId = backendGroup.getCheckedRadioButtonId();
             if (checkedId == rbRoot.getId()) mode = AuthorizerMode.ROOT;
@@ -420,6 +436,9 @@ public final class InstallerXDialog {
             );
 
             installBtn.setEnabled(false);
+            installBtn.setText(R.string.installerx_phase_preparing);
+            setEnabledRecursive(backendGroup, false);
+            setEnabledRecursive(optsBox, false);
             progressBox.setVisibility(View.VISIBLE);
             progressBar.setIndeterminate(true);
             progressLabel.setTextColor(colorOnSurface(ctx));
@@ -431,18 +450,23 @@ public final class InstallerXDialog {
                 public void onProgress(@NonNull InstallProgress p) {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
                     if (p.getPhase() == InstallPhase.WRITING && p.getTotalBytes() > 0) {
+                        int pct = Math.max(0, Math.min(99, Math.round(p.getFraction() * 100f)));
                         progressBar.setIndeterminate(false);
-                        progressBar.setProgress(Math.round(p.getFraction() * 100f));
+                        progressBar.setProgress(pct);
+                        installBtn.setText(pct + "%");
                         String name = p.getCurrentEntryName() != null ? p.getCurrentEntryName() : "";
                         progressLabel.setText(ctx.getString(R.string.installerx_phase_writing,
                                 name,
                                 Formatter.formatShortFileSize(ctx, p.getBytesWritten()),
-                                Formatter.formatShortFileSize(ctx, p.getTotalBytes())));
+                                Formatter.formatShortFileSize(ctx, p.getTotalBytes()))
+                                + " (" + pct + "%)");
                     } else if (p.getPhase() == InstallPhase.INSTALLING) {
                         progressBar.setIndeterminate(true);
+                        installBtn.setText(R.string.installerx_phase_installing);
                         progressLabel.setText(R.string.installerx_phase_installing);
                     } else if (p.getPhase() == InstallPhase.PREPARING) {
                         progressBar.setIndeterminate(true);
+                        installBtn.setText(R.string.installerx_phase_preparing);
                         progressLabel.setText(R.string.installerx_phase_preparing);
                     }
                 }
@@ -450,6 +474,7 @@ public final class InstallerXDialog {
                 @Override
                 public void onSuccess() {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
+                    installing[0] = false;
                     dialog.setCancelable(true);
                     progressBar.setIndeterminate(false);
                     progressBar.setProgress(100);
@@ -466,7 +491,11 @@ public final class InstallerXDialog {
                 @Override
                 public void onError(@NonNull Throwable error) {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
+                    installing[0] = false;
                     dialog.setCancelable(true);
+                    setEnabledRecursive(backendGroup, true);
+                    setEnabledRecursive(optsBox, true);
+                    cbKeepData.setEnabled(cbUninstallFirst.isChecked());
                     progressBar.setIndeterminate(false);
                     progressBar.setProgress(0);
                     progressLabel.setTextColor(colorError(ctx));
@@ -480,7 +509,6 @@ public final class InstallerXDialog {
                     }
                     installBtn.setEnabled(true);
                     installBtn.setText(R.string.installerx_retry);
-                    scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
                 }
             });
         });
@@ -558,6 +586,16 @@ public final class InstallerXDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = topMargin;
         parent.addView(child, lp);
+    }
+
+    private static void setEnabledRecursive(@NonNull View view, boolean enabled) {
+        view.setEnabled(enabled);
+        if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                setEnabledRecursive(vg.getChildAt(i), enabled);
+            }
+        }
     }
 
     private static int dp(@NonNull Context ctx, int value) {
