@@ -4190,4 +4190,5 @@ Layout Inspector
     <string name="installerx_module_reboot_confirm">是否立即重启设备以启用该模块？</string>
     <string name="installerx_module_mode_auto">自动识别</string>
     <string name="installerx_mixed_flash_module">作为 Root 模块刷入</string>
+    <string name="installerx_error_confirm_hijacked">系统安装确认页被劫持回 MPlite（默认安装器或 InxLocker）。请在上方切换为 Root (app_process) 或 Shizuku 通道后重试。</string>
 </resources>

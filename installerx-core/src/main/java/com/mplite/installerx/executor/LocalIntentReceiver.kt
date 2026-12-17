@@ -20,7 +20,7 @@ class LocalIntentReceiver {
         private const val RESULT_TIMEOUT_MS = 5 * 60 * 1000L
     }
 
-    private val channel = Channel<Intent>(Channel.BUFFERED)
+    internal val channel = Channel<Intent>(Channel.BUFFERED)
 
     private val localSender = object : IIntentSender.Stub() {
         override fun send(

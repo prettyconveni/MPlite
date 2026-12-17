@@ -4076,4 +4076,5 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="installerx_module_reboot_confirm">Reboot device now to activate this module?</string>
     <string name="installerx_module_mode_auto">Auto detect</string>
     <string name="installerx_mixed_flash_module">Flash as Root module</string>
+    <string name="installerx_error_confirm_hijacked">System confirmation was redirected back to MPlite (default installer / InxLocker). Please select Root (app_process) or Shizuku above and retry.</string>
 </resources>

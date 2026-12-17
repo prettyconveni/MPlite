@@ -138,6 +138,26 @@ object InstallerXFacade {
     fun resolveEffectiveAuthorizer(requested: AuthorizerMode): AuthorizerMode =
         BinderPackageInstaller.resolveEffectiveMode(requested)
 
+    @JvmStatic
+    fun approveSession(
+        context: Context,
+        sessionId: Int,
+        granted: Boolean,
+        requestedMode: AuthorizerMode,
+        onDone: Runnable?,
+    ): CancellableHandle {
+        val appContext = context.applicationContext
+        val job = scope.launch {
+            runCatching {
+                BinderPackageInstaller.approveSession(appContext, sessionId, granted, requestedMode)
+            }
+            if (onDone != null) {
+                postMain { onDone.run() }
+            }
+        }
+        return JobHandle(job)
+    }
+
     private fun postMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             block()

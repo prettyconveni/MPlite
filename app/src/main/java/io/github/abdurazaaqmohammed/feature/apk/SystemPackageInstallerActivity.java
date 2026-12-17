@@ -1,8 +1,8 @@
 package io.github.abdurazaaqmohammed.feature.apk;
 
-import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.Intent;
+import android.content.pm.PackageInstaller;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
@@ -12,28 +12,37 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.mplite.installerx.InstallerXFacade;
+import com.mplite.installerx.executor.ActiveSessionRegistry;
+import com.mplite.installerx.model.AuthorizerMode;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.util.Collections;
 import java.util.Locale;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.ui.viewer.SharedEntryActivity;
+import io.github.abdurazaaqmohammed.feature.apk.installerx.InstallerXDialog;
+import io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
- * Headless relay for install intents that reached this app — either because the
- * user picked it in the system resolver and tapped "Always" (see
- * {@link DefaultInstallerManager}), or because an Xposed module such as InxLocker
+ * Translucent installer host for APK install intents that reach MPlite — either
+ * because the user set MPlite as the default APK handler (see
+ * {@link DefaultInstallerManager}) or because an Xposed module such as InxLocker
  * redirected the install here.
  *
- * <p>Deliberately a plain {@link Activity} with the translucent manifest theme:
- * it never inflates a layout, and going through {@code BaseActivity} would
- * reinstall the opaque app theme (ThemeRegistry.applySaved) before the window
- * is created, which is exactly the flash this relay must not show.
+ * <p>Handles {@code ACTION_CONFIRM_INSTALL} / {@code ACTION_CONFIRM_PERMISSIONS}
+ * first to break self-hijack loops immediately, and hosts {@link InstallerXDialog}
+ * directly without bouncing through {@code SharedEntryActivity}.
  */
-public class SystemPackageInstallerActivity extends Activity {
+public class SystemPackageInstallerActivity extends AppCompatActivity {
+
+    private static final String ACTION_CONFIRM_INSTALL = "android.content.pm.action.CONFIRM_INSTALL";
+    private static final String ACTION_CONFIRM_PERMISSIONS = "android.content.pm.action.CONFIRM_PERMISSIONS";
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -42,7 +51,7 @@ public class SystemPackageInstallerActivity extends Activity {
     }
 
     @Override
-    protected void onNewIntent(Intent intent) {
+    protected void onNewIntent(@NonNull Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
         handleIncomingIntent(intent);
@@ -53,6 +62,13 @@ public class SystemPackageInstallerActivity extends Activity {
             finish();
             return;
         }
+
+        String action = incoming.getAction();
+        if (ACTION_CONFIRM_INSTALL.equals(action) || ACTION_CONFIRM_PERMISSIONS.equals(action)) {
+            handleConfirmInstall(incoming);
+            return;
+        }
+
         Uri dataUri = incoming.getData();
         if (dataUri == null) {
             Object stream = incoming.getParcelableExtra(Intent.EXTRA_STREAM);
@@ -61,34 +77,49 @@ public class SystemPackageInstallerActivity extends Activity {
             }
         }
         if (dataUri == null) {
-            // No APK URI (e.g. a session-confirmation Intent): nothing to stage.
-            // A Toast is used instead of the app's Snackbar helper because this
-            // window is translucent and finishes immediately.
+            int sessionId = incoming.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
+            if (sessionId >= 0) {
+                handleConfirmInstall(incoming);
+                return;
+            }
             Toast.makeText(this, R.string.installer_takeover_invalid_uri, Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
 
         final Uri targetUri = dataUri;
-        final String mime = incoming.getType();
         AppExecutors.io().execute(() -> {
             File stagedFile = stageUriToCache(targetUri);
             AppExecutors.runOnUiIfAlive(this, () -> {
-                Intent forward = new Intent(this, SharedEntryActivity.class);
-                forward.setAction(Intent.ACTION_VIEW);
-                String resolvedMime = !TextUtils.isEmpty(mime)
-                        ? mime
-                        : "application/vnd.android.package-archive";
                 if (stagedFile != null && stagedFile.isFile()) {
-                    forward.setDataAndType(Uri.fromFile(stagedFile), resolvedMime);
+                    InstallerXDialog.show(this, Collections.singletonList(stagedFile), this::finish);
                 } else {
-                    forward.setDataAndType(targetUri, resolvedMime);
-                    forward.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    Toast.makeText(this, R.string.installer_takeover_invalid_uri, Toast.LENGTH_SHORT).show();
+                    finish();
                 }
-                startActivity(forward);
-                finish();
             });
         });
+    }
+
+    private void handleConfirmInstall(@NonNull Intent incoming) {
+        int sessionId = incoming.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
+        if (sessionId >= 0 && ActiveSessionRegistry.isSelfSession(sessionId)) {
+            // Self-hijack loop detected (SYSTEM confirmation redirected back to MPlite).
+            // Signal the waiting BinderPackageInstaller and exit immediately.
+            ActiveSessionRegistry.notifyLoopDetected(sessionId);
+            finish();
+            return;
+        }
+
+        if (sessionId >= 0) {
+            AuthorizerMode mode = MPliteInstallerXBridge.resolveDefaultAuthorizer(this);
+            if (mode == AuthorizerMode.ROOT || mode == AuthorizerMode.SHIZUKU) {
+                InstallerXFacade.approveSession(this, sessionId, true, mode, this::finish);
+                return;
+            }
+        }
+        Toast.makeText(this, R.string.installerx_error_confirm_hijacked, Toast.LENGTH_LONG).show();
+        finish();
     }
 
     @Nullable

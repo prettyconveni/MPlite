@@ -6,6 +6,7 @@
 -dontwarn android.os.ServiceManager
 -dontwarn android.app.ActivityThread
 -dontwarn android.app.ContextImpl
+-dontwarn android.app.LoadedApk
 -dontwarn android.app.IActivityManager
 -dontwarn android.content.pm.IPackageInstaller
 -dontwarn android.content.pm.IPackageInstallerSession

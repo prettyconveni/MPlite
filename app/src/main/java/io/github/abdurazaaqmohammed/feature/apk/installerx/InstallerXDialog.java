@@ -29,12 +29,14 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.mplite.installerx.InstallerXFacade;
+import com.mplite.installerx.executor.BinderPackageInstaller;
 import com.mplite.installerx.model.AuthorizerMode;
 import com.mplite.installerx.model.ContainerType;
 import com.mplite.installerx.model.InstallOptions;
 import com.mplite.installerx.model.InstallPhase;
 import com.mplite.installerx.model.InstallProgress;
 import com.mplite.installerx.model.InstalledAppSnapshot;
+import com.mplite.installerx.model.InstallerXException;
 import com.mplite.installerx.model.PackageAnalysis;
 import com.mplite.installerx.model.SignatureStatus;
 import com.mplite.installerx.model.SplitEntry;
@@ -62,7 +64,16 @@ public final class InstallerXDialog {
     }
 
     public static void show(@NonNull Activity activity, @NonNull List<File> files) {
-        if (activity.isFinishing() || activity.isDestroyed() || files.isEmpty()) return;
+        show(activity, files, null);
+    }
+
+    public static void show(@NonNull Activity activity,
+                            @NonNull List<File> files,
+                            @Nullable Runnable onDismiss) {
+        if (activity.isFinishing() || activity.isDestroyed() || files.isEmpty()) {
+            if (onDismiss != null) onDismiss.run();
+            return;
+        }
 
         MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
         Context ctx = builder.getContext();
@@ -94,6 +105,7 @@ public final class InstallerXDialog {
 
         dialog.setOnDismissListener(d -> {
             if (activeHandle[0] != null) activeHandle[0].cancel();
+            if (onDismiss != null) onDismiss.run();
         });
         dialog.show();
 
@@ -457,9 +469,15 @@ public final class InstallerXDialog {
                     dialog.setCancelable(true);
                     progressBar.setIndeterminate(false);
                     progressBar.setProgress(0);
-                    String msg = error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
                     progressLabel.setTextColor(colorError(ctx));
-                    progressLabel.setText(ctx.getString(R.string.installerx_install_failed, msg));
+                    if (error instanceof InstallerXException
+                            && BinderPackageInstaller.ERROR_SYSTEM_CONFIRM_HIJACKED.equals(
+                                    ((InstallerXException) error).getErrorCode())) {
+                        progressLabel.setText(R.string.installerx_error_confirm_hijacked);
+                    } else {
+                        String msg = error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
+                        progressLabel.setText(ctx.getString(R.string.installerx_install_failed, msg));
+                    }
                     installBtn.setEnabled(true);
                     installBtn.setText(R.string.installerx_retry);
                     scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));

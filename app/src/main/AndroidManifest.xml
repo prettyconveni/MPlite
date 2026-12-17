@@ -805,7 +805,7 @@
              only ordering, never another app's state. -->
         <activity
             android:name="io.github.abdurazaaqmohammed.feature.apk.SystemPackageInstallerActivity"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:theme="@style/Theme.MPlite.TranslucentInstaller"
             android:exported="true"
             android:label="@string/installer_takeover_handler_label"
             android:launchMode="singleTop"

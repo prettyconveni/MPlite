@@ -3,8 +3,10 @@
 package com.mplite.installerx.executor
 
 import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.IPackageInstaller
 import android.content.pm.IPackageInstallerSession
 import android.content.pm.IPackageManager
@@ -28,8 +30,10 @@ import com.mplite.installerx.model.PackageAnalysis
 import com.mplite.installerx.model.SplitEntry
 import com.mplite.installerx.reflect.HiddenApiHelper
 import com.mplite.installerx.reflect.HiddenApiHelper.installFlagsCompat
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
@@ -45,11 +49,12 @@ import kotlin.coroutines.coroutineContext
  * Supports:
  * - ROOT: Binder proxy via `:app-process` (`AppProcessHost`)
  * - SHIZUKU: Binder proxy via `ShizukuBinderWrapper`
- * - SYSTEM: Standard `PackageInstaller` session with user confirmation
+ * - SYSTEM: Standard `PackageInstaller` session with self-loop protection
  */
 object BinderPackageInstaller {
     private const val TAG = "InstallerX.Executor"
     private const val DELETE_KEEP_DATA = 0x00000001
+    const val ERROR_SYSTEM_CONFIRM_HIJACKED = "SYSTEM_CONFIRM_HIJACKED"
 
     fun isShizukuReady(): Boolean {
         return try {
@@ -66,6 +71,37 @@ object BinderPackageInstaller {
         if (AppProcessHost.isRootSuAvailable()) return AuthorizerMode.ROOT
         if (isShizukuReady()) return AuthorizerMode.SHIZUKU
         return AuthorizerMode.SYSTEM
+    }
+
+    suspend fun approveSession(
+        context: Context,
+        sessionId: Int,
+        granted: Boolean,
+        requestedMode: AuthorizerMode = AuthorizerMode.AUTO,
+    ) = withContext(Dispatchers.IO) {
+        HiddenApiHelper.ensureBypassed()
+        val appContext = context.applicationContext
+        val mode = resolveEffectiveMode(requestedMode)
+        when (mode) {
+            AuthorizerMode.ROOT -> {
+                AppProcessHost.openRoot(appContext).use { host ->
+                    val iPi = resolveIPackageInstaller(host::wrapBinder)
+                    iPi.setPermissionsResult(sessionId, granted)
+                }
+            }
+            AuthorizerMode.SHIZUKU -> {
+                if (!isShizukuReady()) {
+                    throw InstallerXException(-1, "SHIZUKU_UNAVAILABLE", "Shizuku is not ready")
+                }
+                val iPi = resolveIPackageInstaller { ShizukuBinderWrapper(it) }
+                iPi.setPermissionsResult(sessionId, granted)
+            }
+            else -> throw InstallerXException(
+                -1,
+                ERROR_SYSTEM_CONFIRM_HIJACKED,
+                "Approving a session directly requires Root or Shizuku",
+            )
+        }
     }
 
     suspend fun install(
@@ -87,9 +123,9 @@ object BinderPackageInstaller {
                 AppProcessHost.openRoot(appContext).use { host ->
                     executeBatchWithWrapper(
                         context = appContext,
+                        mode = AuthorizerMode.ROOT,
                         packages = allPackages,
                         options = options,
-                        isPrivileged = true,
                         wrapBinder = host::wrapBinder,
                         onProgress = onProgress,
                     )
@@ -101,9 +137,9 @@ object BinderPackageInstaller {
                 }
                 executeBatchWithWrapper(
                     context = appContext,
+                    mode = AuthorizerMode.SHIZUKU,
                     packages = allPackages,
                     options = options,
-                    isPrivileged = true,
                     wrapBinder = { ShizukuBinderWrapper(it) },
                     onProgress = onProgress,
                 )
@@ -161,20 +197,28 @@ object BinderPackageInstaller {
             AuthorizerMode.SYSTEM, AuthorizerMode.AUTO -> {
                 val receiver = LocalIntentReceiver()
                 appContext.packageManager.packageInstaller.uninstall(packageName, receiver.getIntentSender())
-                awaitAndVerifyResult(appContext, receiver, isUninstall = true)
+                awaitAndVerifyResult(
+                    context = appContext,
+                    mode = AuthorizerMode.SYSTEM,
+                    sessionId = -1,
+                    iPackageInstaller = null,
+                    receiver = receiver,
+                    isUninstall = true,
+                )
             }
         }
     }
 
     private suspend fun executeBatchWithWrapper(
         context: Context,
+        mode: AuthorizerMode,
         packages: List<PackageAnalysis>,
         options: InstallOptions,
-        isPrivileged: Boolean,
         wrapBinder: (IBinder) -> IBinder,
         onProgress: (InstallProgress) -> Unit,
     ) {
-        val packageInstaller = createWrappedPackageInstaller(context, options, wrapBinder)
+        val iPackageInstaller = resolveIPackageInstaller(wrapBinder)
+        val packageInstaller = createWrappedPackageInstaller(context, mode, options, iPackageInstaller)
         packages.forEachIndexed { idx, pkg ->
             coroutineContext.ensureActive()
             if (options.uninstallFirst && pkg.installed != null) {
@@ -192,10 +236,12 @@ object BinderPackageInstaller {
 
             installSinglePackage(
                 context = context,
+                mode = mode,
                 packageInstaller = packageInstaller,
+                iPackageInstaller = iPackageInstaller,
                 pkg = pkg,
                 options = options,
-                isPrivileged = isPrivileged,
+                isPrivileged = true,
                 wrapSession = { session -> wrapSessionBinder(session, wrapBinder) },
                 pkgIndex = idx,
                 pkgCount = packages.size,
@@ -224,12 +270,21 @@ object BinderPackageInstaller {
                 )
                 val receiver = LocalIntentReceiver()
                 packageInstaller.uninstall(pkg.packageName, receiver.getIntentSender())
-                awaitAndVerifyResult(context, receiver, isUninstall = true)
+                awaitAndVerifyResult(
+                    context = context,
+                    mode = AuthorizerMode.SYSTEM,
+                    sessionId = -1,
+                    iPackageInstaller = null,
+                    receiver = receiver,
+                    isUninstall = true,
+                )
             }
 
             installSinglePackage(
                 context = context,
+                mode = AuthorizerMode.SYSTEM,
                 packageInstaller = packageInstaller,
+                iPackageInstaller = null,
                 pkg = pkg,
                 options = options,
                 isPrivileged = false,
@@ -244,7 +299,9 @@ object BinderPackageInstaller {
     @SuppressLint("RequestInstallPackagesPolicy")
     private suspend fun installSinglePackage(
         context: Context,
+        mode: AuthorizerMode,
         packageInstaller: PackageInstaller,
+        iPackageInstaller: IPackageInstaller?,
         pkg: PackageAnalysis,
         options: InstallOptions,
         isPrivileged: Boolean,
@@ -265,11 +322,11 @@ object BinderPackageInstaller {
             params.setSize(totalBytes)
         }
         val installerPkg = options.installerPackageName?.takeIf { it.isNotBlank() }
-        if (installerPkg != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            params.setInstallerPackageName(installerPkg)
+        if (isPrivileged && installerPkg != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching { params.setInstallerPackageName(installerPkg) }
         }
         if (options.requestUpdateOwnership && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            params.setRequestUpdateOwnership(true)
+            runCatching { params.setRequestUpdateOwnership(true) }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
@@ -277,16 +334,16 @@ object BinderPackageInstaller {
 
         if (isPrivileged) {
             var flags = params.installFlagsCompat or options.buildInstallFlags()
-            // Only allow GRANT_ALL_REQUESTED_PERMISSIONS on fresh installs
             if (pkg.installed != null) {
                 flags = flags and PackageManagerHidden.INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS.inv()
             }
             params.installFlagsCompat = flags
         }
 
+        var sessionId = -1
         var session: PackageInstaller.Session? = null
         try {
-            val sessionId = packageInstaller.createSession(params)
+            sessionId = packageInstaller.createSession(params)
             session = packageInstaller.openSession(sessionId)
             wrapSession?.invoke(session)
 
@@ -319,9 +376,19 @@ object BinderPackageInstaller {
 
             val receiver = LocalIntentReceiver()
             session.commit(receiver.getIntentSender())
-            awaitAndVerifyResult(context, receiver, isUninstall = false)
+            awaitAndVerifyResult(
+                context = context,
+                mode = mode,
+                sessionId = sessionId,
+                iPackageInstaller = iPackageInstaller,
+                receiver = receiver,
+                isUninstall = false,
+            )
         } catch (e: Exception) {
             runCatching { session?.abandon() }
+            if (sessionId >= 0) {
+                runCatching { iPackageInstaller?.abandonSession(sessionId) }
+            }
             throw e
         } finally {
             runCatching { session?.close() }
@@ -393,14 +460,24 @@ object BinderPackageInstaller {
         }
     }
 
+    /**
+     * Strictly separates PackageInstaller callingPackage per privilege UID so AppOps never
+     * rejects Shizuku (uid 2000) with SecurityException when spoofing Play Store attribution.
+     */
+    private fun resolveCallerPackage(context: Context, mode: AuthorizerMode, options: InstallOptions): String = when (mode) {
+        AuthorizerMode.SHIZUKU -> "com.android.shell"
+        AuthorizerMode.ROOT -> options.installerPackageName?.takeIf { it.isNotBlank() } ?: "com.android.shell"
+        else -> context.packageName
+    }
+
     private fun createWrappedPackageInstaller(
         context: Context,
+        mode: AuthorizerMode,
         options: InstallOptions,
-        wrapBinder: (IBinder) -> IBinder,
+        iPackageInstaller: IPackageInstaller,
     ): PackageInstaller {
-        val iPackageInstaller = resolveIPackageInstaller(wrapBinder)
         val userId = Process.myUid() / 100000
-        val callerPkg = options.installerPackageName?.takeIf { it.isNotBlank() } ?: context.packageName
+        val callerPkg = resolveCallerPackage(context, mode, options)
 
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val ctor = HiddenApiHelper.getDeclaredConstructor(
@@ -446,37 +523,138 @@ object BinderPackageInstaller {
         val receiver = LocalIntentReceiver()
         val userId = Process.myUid() / 100000
         val versioned = VersionedPackage(packageName, PackageManager.VERSION_CODE_HIGHEST)
-        iPackageInstaller.uninstall(versioned, context.packageName, flags, receiver.getIntentSender(), userId)
-        awaitAndVerifyResult(context, receiver, isUninstall = true)
+        iPackageInstaller.uninstall(versioned, "com.android.shell", flags, receiver.getIntentSender(), userId)
+        awaitAndVerifyResult(
+            context = context,
+            mode = AuthorizerMode.ROOT,
+            sessionId = -1,
+            iPackageInstaller = iPackageInstaller,
+            receiver = receiver,
+            isUninstall = true,
+        )
+    }
+
+    private sealed class WaitOutcome {
+        data class Broadcast(val intent: Intent) : WaitOutcome()
+        data object SelfLoopDetected : WaitOutcome()
     }
 
     private suspend fun awaitAndVerifyResult(
         context: Context,
+        mode: AuthorizerMode,
+        sessionId: Int,
+        iPackageInstaller: IPackageInstaller?,
         receiver: LocalIntentReceiver,
         isUninstall: Boolean,
     ) {
-        while (true) {
-            val intent = receiver.getResult()
-            val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-            if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-                val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                } ?: throw InstallerXException(status, "PENDING_ACTION_MISSING", "Missing confirmation intent")
-                context.startActivity(action.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                continue
-            }
-            if (status == PackageInstaller.STATUS_SUCCESS) {
-                return
-            }
-            val legacyStatus = intent.getIntExtra(PackageInstallerHidden.EXTRA_LEGACY_STATUS, status)
-            val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
-            val code = if (isUninstall) "UNINSTALL_FAILED_$legacyStatus" else InstallerXException.classifyLegacyStatus(legacyStatus)
-            val detail = if (msg.isNotBlank()) "$code: $msg" else "$code (status=$status, legacy=$legacyStatus)"
-            Log.w(TAG, detail)
-            throw InstallerXException(legacyStatus, code, detail)
+        val loopSignal: CompletableDeferred<Unit>? = if (sessionId >= 0) {
+            ActiveSessionRegistry.register(sessionId)
+        } else {
+            null
         }
+        var pendingActionHandled = false
+
+        try {
+            while (true) {
+                val outcome: WaitOutcome = if (loopSignal != null) {
+                    select {
+                        receiver.channel.onReceive { WaitOutcome.Broadcast(it) }
+                        loopSignal.onAwait { WaitOutcome.SelfLoopDetected }
+                    }
+                } else {
+                    WaitOutcome.Broadcast(receiver.getResult())
+                }
+
+                if (outcome is WaitOutcome.SelfLoopDetected) {
+                    throw InstallerXException(
+                        PackageInstaller.STATUS_FAILURE_ABORTED,
+                        ERROR_SYSTEM_CONFIRM_HIJACKED,
+                        "System install confirmation was redirected back to MPlite. Switch installer backend to Root or Shizuku.",
+                    )
+                }
+
+                val intent = (outcome as WaitOutcome.Broadcast).intent
+                val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+                if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                    if (pendingActionHandled) {
+                        throw InstallerXException(
+                            status,
+                            ERROR_SYSTEM_CONFIRM_HIJACKED,
+                            "Repeated confirmation loop detected. Switch installer backend to Root or Shizuku.",
+                        )
+                    }
+                    pendingActionHandled = true
+
+                    if ((mode == AuthorizerMode.ROOT || mode == AuthorizerMode.SHIZUKU) &&
+                        iPackageInstaller != null && sessionId >= 0
+                    ) {
+                        val approved = runCatching {
+                            iPackageInstaller.setPermissionsResult(sessionId, true)
+                        }.isSuccess
+                        if (approved) continue
+                    }
+
+                    val rawAction = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                    } ?: throw InstallerXException(status, "PENDING_ACTION_MISSING", "Missing confirmation intent")
+
+                    val safeAction = resolveSafeSystemConfirmIntent(context, rawAction)
+                        ?: throw InstallerXException(
+                            status,
+                            ERROR_SYSTEM_CONFIRM_HIJACKED,
+                            "System install confirmation resolves to MPlite itself. Switch installer backend to Root or Shizuku.",
+                        )
+
+                    context.startActivity(safeAction.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    continue
+                }
+
+                if (status == PackageInstaller.STATUS_SUCCESS) {
+                    return
+                }
+
+                val legacyStatus = intent.getIntExtra(PackageInstallerHidden.EXTRA_LEGACY_STATUS, status)
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+                val code = if (isUninstall) "UNINSTALL_FAILED_$legacyStatus" else InstallerXException.classifyLegacyStatus(legacyStatus)
+                val detail = if (msg.isNotBlank()) "$code: $msg" else "$code (status=$status, legacy=$legacyStatus)"
+                Log.w(TAG, detail)
+                throw InstallerXException(legacyStatus, code, detail)
+            }
+        } finally {
+            if (sessionId >= 0) {
+                ActiveSessionRegistry.unregister(sessionId)
+            }
+        }
+    }
+
+    /**
+     * Prevents SYSTEM-mode confirmation intents from resolving back to MPlite itself
+     * when MPlite is registered as the default package installer.
+     */
+    private fun resolveSafeSystemConfirmIntent(context: Context, raw: Intent): Intent? {
+        val pm = context.packageManager
+        val explicitPkg = raw.component?.packageName ?: raw.`package`
+        if (explicitPkg != null && explicitPkg != context.packageName) {
+            return raw
+        }
+
+        val resolved = pm.resolveActivity(raw, PackageManager.MATCH_DEFAULT_ONLY)
+        if (resolved?.activityInfo?.packageName != context.packageName) {
+            return raw
+        }
+
+        val candidates = pm.queryIntentActivities(raw, PackageManager.MATCH_ALL)
+        val systemInstaller = candidates.firstOrNull { info ->
+            val pkg = info.activityInfo.packageName
+            val isSys = (info.activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+            pkg != context.packageName && isSys
+        } ?: return null
+
+        return Intent(raw).setComponent(
+            ComponentName(systemInstaller.activityInfo.packageName, systemInstaller.activityInfo.name),
+        )
     }
 }
