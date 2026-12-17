@@ -179,7 +179,7 @@ public class SystemPackageInstallerActivity extends AppCompatActivity {
 
     @NonNull
     private static String sanitizeFileName(@NonNull String raw) {
-        String clean = raw.replaceAll("[\\\\/:*?\"<>|]", "_");
+        String clean = ApkIconHelper.stripObfuscatedPackageSuffix(raw.replaceAll("[\\\\/:*?\"<>|]", "_"));
         String lower = clean.toLowerCase(Locale.ROOT);
         if (!lower.endsWith(".apk") && !lower.endsWith(".apks")
                 && !lower.endsWith(".xapk") && !lower.endsWith(".apkm")) {

@@ -53,8 +53,20 @@ public final class ApkIconHelper {
      * (.apks/.xapk/.apkm/.aspk) are containers, so signing one rewrites the
      * container rather than the app inside it.
      */
+    /**
+     * Strips trailing numeric suffixes appended by IM apps such as WeChat
+     * (e.g. {@code foo.apk.1}, {@code foo.apk.1.1}, {@code foo.xapk.1}) so
+     * package detection and staging recognize the real package extension.
+     */
+    public static String stripObfuscatedPackageSuffix(String name) {
+        if (name == null || name.isEmpty()) return "";
+        String stripped = name.replaceFirst("(?i)(\\.(?:apk|apks|xapk|apkm))(?:\\.\\d+)+$", "$1");
+        return stripped;
+    }
+
     public static boolean isApkArchiveName(String name) {
-        return name != null && name.toLowerCase(Locale.ROOT).endsWith(".apk");
+        if (name == null) return false;
+        return stripObfuscatedPackageSuffix(name).toLowerCase(Locale.ROOT).endsWith(".apk");
     }
 
     public static Drawable getApkIcon(Context context, String path) {

@@ -217,7 +217,7 @@ public final class ApkQuickPanel {
         }
         String safe = (name == null || name.trim().isEmpty())
                 ? ("shared_" + Math.abs(uri.toString().hashCode()) + (kind == KIND_SPLIT ? ".apks" : ".apk"))
-                : name.replaceAll("[\\\\/:*?\"<>|]", "_");
+                : ApkIconHelper.stripObfuscatedPackageSuffix(name.replaceAll("[\\\\/:*?\"<>|]", "_"));
         String lower = safe.toLowerCase(Locale.ROOT);
         if (!lower.endsWith(".apk") && !lower.endsWith(".apks")
                 && !lower.endsWith(".xapk") && !lower.endsWith(".apkm")) {
@@ -263,7 +263,7 @@ public final class ApkQuickPanel {
     private static final int KIND_SPLIT = 2;
 
     private static int kindOf(@Nullable String name, @Nullable String mime) {
-        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        String lower = name == null ? "" : ApkIconHelper.stripObfuscatedPackageSuffix(name).toLowerCase(Locale.ROOT);
         if (lower.endsWith(".apks") || lower.endsWith(".xapk") || lower.endsWith(".apkm")) {
             return KIND_SPLIT;
         }
