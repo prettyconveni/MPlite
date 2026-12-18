@@ -286,10 +286,18 @@ public final class InstallerXDialog {
         backendGroup.addView(rbShizuku);
         backendGroup.addView(rbSystem);
 
-        AuthorizerMode defaultMode = MPliteInstallerXBridge.resolveDefaultAuthorizer(activity);
+        AuthorizerMode defaultMode = InstallerXPrefs.getAuthorizerMode(activity);
         if (defaultMode == AuthorizerMode.ROOT) rbRoot.setChecked(true);
         else if (defaultMode == AuthorizerMode.SHIZUKU) rbShizuku.setChecked(true);
+        else if (defaultMode == AuthorizerMode.SYSTEM) rbSystem.setChecked(true);
         else rbAuto.setChecked(true);
+        backendGroup.setOnCheckedChangeListener((group, checkedId) -> {
+            AuthorizerMode chosen = AuthorizerMode.AUTO;
+            if (checkedId == rbRoot.getId()) chosen = AuthorizerMode.ROOT;
+            else if (checkedId == rbShizuku.getId()) chosen = AuthorizerMode.SHIZUKU;
+            else if (checkedId == rbSystem.getId()) chosen = AuthorizerMode.SYSTEM;
+            InstallerXPrefs.setAuthorizerMode(activity, chosen);
+        });
         addSpaced(body, backendGroup, dp(ctx, 2));
 
         // 5. Split APK selector (expandable)
@@ -332,20 +340,43 @@ public final class InstallerXDialog {
         optsBox.setVisibility(autoExpandOpts ? View.VISIBLE : View.GONE);
         optsBox.setPadding(dp(ctx, 6), 0, 0, 0);
 
+        MaterialCheckBox cbSilentBg = makeCheck(ctx, R.string.installerx_opt_silent_bg,
+                InstallerXPrefs.isSilentBackgroundInstall(activity));
         MaterialCheckBox cbDowngrade = makeCheck(ctx, R.string.installerx_opt_downgrade,
-                analysis.getVersionStatus() == VersionStatus.DOWNGRADE);
-        MaterialCheckBox cbTestOnly = makeCheck(ctx, R.string.installerx_opt_test_only, analysis.isTestOnly());
+                InstallerXPrefs.isAllowDowngrade(activity)
+                        || analysis.getVersionStatus() == VersionStatus.DOWNGRADE);
+        MaterialCheckBox cbTestOnly = makeCheck(ctx, R.string.installerx_opt_test_only,
+                InstallerXPrefs.isAllowTestOnly(activity) || analysis.isTestOnly());
         MaterialCheckBox cbBypassSdk = makeCheck(ctx, R.string.installerx_opt_bypass_sdk,
-                Build.VERSION.SDK_INT >= 34 && analysis.getTargetSdk() > 0 && analysis.getTargetSdk() < 23);
-        MaterialCheckBox cbGrantPerms = makeCheck(ctx, R.string.installerx_opt_grant_perms, false);
-        MaterialCheckBox cbDontKill = makeCheck(ctx, R.string.installerx_opt_dont_kill, false);
-        MaterialCheckBox cbAutoDelete = makeCheck(ctx, R.string.installerx_opt_auto_delete, false);
+                InstallerXPrefs.isBypassLowTargetSdk(activity)
+                        || (Build.VERSION.SDK_INT >= 34 && analysis.getTargetSdk() > 0 && analysis.getTargetSdk() < 23));
+        MaterialCheckBox cbGrantPerms = makeCheck(ctx, R.string.installerx_opt_grant_perms,
+                InstallerXPrefs.isGrantAllPermissions(activity));
+        MaterialCheckBox cbDontKill = makeCheck(ctx, R.string.installerx_opt_dont_kill,
+                InstallerXPrefs.isDontKillApp(activity));
+        MaterialCheckBox cbAutoDelete = makeCheck(ctx, R.string.installerx_opt_auto_delete,
+                InstallerXPrefs.isAutoDeleteSource(activity));
         MaterialCheckBox cbUninstallFirst = makeCheck(ctx, R.string.installerx_opt_uninstall_first,
-                analysis.getSignatureStatus() == SignatureStatus.MISMATCH);
-        MaterialCheckBox cbKeepData = makeCheck(ctx, R.string.installerx_opt_keep_data, false);
+                InstallerXPrefs.isUninstallFirst(activity)
+                        || analysis.getSignatureStatus() == SignatureStatus.MISMATCH);
+        MaterialCheckBox cbKeepData = makeCheck(ctx, R.string.installerx_opt_keep_data,
+                InstallerXPrefs.isKeepDataOnUninstall(activity));
         cbKeepData.setEnabled(cbUninstallFirst.isChecked());
-        cbUninstallFirst.setOnCheckedChangeListener((b, c) -> cbKeepData.setEnabled(c));
 
+        cbSilentBg.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setSilentBackgroundInstall(activity, c));
+        cbDowngrade.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setAllowDowngrade(activity, c));
+        cbTestOnly.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setAllowTestOnly(activity, c));
+        cbBypassSdk.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setBypassLowTargetSdk(activity, c));
+        cbGrantPerms.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setGrantAllPermissions(activity, c));
+        cbDontKill.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setDontKillApp(activity, c));
+        cbAutoDelete.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setAutoDeleteSource(activity, c));
+        cbUninstallFirst.setOnCheckedChangeListener((b, c) -> {
+            cbKeepData.setEnabled(c);
+            InstallerXPrefs.setUninstallFirst(activity, c);
+        });
+        cbKeepData.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setKeepDataOnUninstall(activity, c));
+
+        optsBox.addView(cbSilentBg);
         optsBox.addView(cbDowngrade);
         optsBox.addView(cbTestOnly);
         optsBox.addView(cbBypassSdk);
@@ -406,12 +437,14 @@ public final class InstallerXDialog {
         alp.topMargin = dp(ctx, 12);
 
         MaterialButton cancelBtn = UiButtons.create(ctx, R.string.cancel, UiButtons.Variant.TEXT);
+        MaterialButton bgBtn = UiButtons.create(ctx, R.string.installerx_btn_background, UiButtons.Variant.TONAL);
         MaterialButton openBtn = UiButtons.create(ctx, R.string.installerx_launch_app, UiButtons.Variant.OUTLINED);
         openBtn.setVisibility(View.GONE);
         MaterialButton installBtn = UiButtons.create(ctx, R.string.install, UiButtons.Variant.PRIMARY);
 
         actions.addView(cancelBtn);
         actions.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+        actions.addView(bgBtn);
         actions.addView(openBtn);
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -436,17 +469,15 @@ public final class InstallerXDialog {
         });
 
         final boolean[] installing = {false};
-        installBtn.setOnClickListener(v -> {
-            if (installing[0]) return;
-            installing[0] = true;
 
+        final java.util.function.Supplier<InstallOptions> buildCurrentOptions = () -> {
             AuthorizerMode mode = AuthorizerMode.AUTO;
             int checkedId = backendGroup.getCheckedRadioButtonId();
             if (checkedId == rbRoot.getId()) mode = AuthorizerMode.ROOT;
             else if (checkedId == rbShizuku.getId()) mode = AuthorizerMode.SHIZUKU;
             else if (checkedId == rbSystem.getId()) mode = AuthorizerMode.SYSTEM;
 
-            InstallOptions options = MPliteInstallerXBridge.buildDefaultOptions(
+            return MPliteInstallerXBridge.buildDefaultOptions(
                     activity,
                     mode,
                     cbDowngrade.isChecked(),
@@ -458,8 +489,29 @@ public final class InstallerXDialog {
                     cbUninstallFirst.isChecked(),
                     cbKeepData.isChecked()
             );
+        };
+
+        bgBtn.setOnClickListener(v -> {
+            if (installing[0]) return;
+            installing[0] = true;
+            InstallOptions options = buildCurrentOptions.get();
+            dialog.dismiss();
+            SilentBackgroundInstaller.startAnalyzed(activity, analysis, options);
+        });
+
+        installBtn.setOnClickListener(v -> {
+            if (installing[0]) return;
+            installing[0] = true;
+
+            InstallOptions options = buildCurrentOptions.get();
+            if (cbSilentBg.isChecked()) {
+                dialog.dismiss();
+                SilentBackgroundInstaller.startAnalyzed(activity, analysis, options);
+                return;
+            }
 
             installBtn.setEnabled(false);
+            bgBtn.setVisibility(View.GONE);
             installBtn.setText(R.string.installerx_phase_preparing);
             setEnabledRecursive(backendGroup, false);
             setEnabledRecursive(optsBox, false);
@@ -533,6 +585,7 @@ public final class InstallerXDialog {
                     }
                     installBtn.setEnabled(true);
                     installBtn.setText(R.string.installerx_retry);
+                    bgBtn.setVisibility(View.VISIBLE);
                 }
             });
         });

@@ -4082,4 +4082,6 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="installerx_silent_started">Installing %1$s in background…</string>
     <string name="installerx_silent_success">Installed %1$s</string>
     <string name="installerx_silent_failed">Failed to install %1$s: %2$s</string>
+    <string name="installerx_opt_silent_bg">Silent background install</string>
+    <string name="installerx_btn_background">Background</string>
 </resources>
