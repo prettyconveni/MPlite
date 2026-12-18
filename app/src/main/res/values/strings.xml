@@ -4077,4 +4077,9 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="installerx_module_mode_auto">Auto detect</string>
     <string name="installerx_mixed_flash_module">Flash as Root module</string>
     <string name="installerx_error_confirm_hijacked">System confirmation was redirected back to MPlite (default installer / InxLocker). Please select Root (app_process) or Shizuku above and retry.</string>
+    <string name="shared_entry_apk_silent_install">Silent background install</string>
+    <string name="installerx_silent_channel_name">Background app installation</string>
+    <string name="installerx_silent_started">Installing %1$s in background…</string>
+    <string name="installerx_silent_success">Installed %1$s</string>
+    <string name="installerx_silent_failed">Failed to install %1$s: %2$s</string>
 </resources>

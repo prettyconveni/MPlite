@@ -209,6 +209,17 @@
                 app:iconGravity="textStart"
                 android:text="@string/shared_entry_apk_install" />
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/sharedEntrySilentInstall"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:visibility="gone"
+                app:icon="@drawable/ic_package"
+                app:iconGravity="textStart"
+                android:text="@string/shared_entry_apk_silent_install" />
+
             <TextView
                 android:id="@+id/sharedEntryInstallHint"
                 android:layout_width="match_parent"

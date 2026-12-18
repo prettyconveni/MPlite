@@ -149,6 +149,7 @@ public class SharedEntryActivity extends BaseActivity {
     private TextView apkSignatureView;
     private TextView apkPermissionsView;
     private MaterialButton installBtn;
+    private MaterialButton silentInstallBtn;
     private TextView installHintView;
     private ApkQuickPanel apkPanel;
 
@@ -205,12 +206,13 @@ public class SharedEntryActivity extends BaseActivity {
         apkSignatureView = findViewById(R.id.sharedEntryApkSignature);
         apkPermissionsView = findViewById(R.id.sharedEntryApkPermissions);
         installBtn = findViewById(R.id.sharedEntryInstall);
+        silentInstallBtn = findViewById(R.id.sharedEntrySilentInstall);
         installHintView = findViewById(R.id.sharedEntryInstallHint);
         if (apkCard != null && apkStatusView != null && apkMetaView != null
                 && apkSignatureView != null && apkPermissionsView != null
                 && installBtn != null && installHintView != null) {
             apkPanel = new ApkQuickPanel(this, apkCard, apkStatusView, apkMetaView,
-                    apkSignatureView, apkPermissionsView, installBtn, installHintView);
+                    apkSignatureView, apkPermissionsView, installBtn, silentInstallBtn, installHintView);
         }
 
         parseIntent(getIntent());

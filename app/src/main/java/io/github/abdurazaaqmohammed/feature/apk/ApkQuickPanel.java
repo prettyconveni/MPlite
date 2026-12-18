@@ -55,6 +55,8 @@ public final class ApkQuickPanel {
     private final TextView permissionView;
     private final TextView hintView;
     private final MaterialButton installButton;
+    @Nullable
+    private final MaterialButton silentInstallButton;
 
     @Nullable
     private File apkFile;
@@ -75,6 +77,16 @@ public final class ApkQuickPanel {
                          @NonNull TextView statusView, @NonNull TextView metaView,
                          @NonNull TextView signatureView, @NonNull TextView permissionView,
                          @NonNull MaterialButton installButton, @NonNull TextView hintView) {
+        this(activity, card, statusView, metaView, signatureView, permissionView,
+                installButton, null, hintView);
+    }
+
+    public ApkQuickPanel(@NonNull Activity activity, @NonNull View card,
+                         @NonNull TextView statusView, @NonNull TextView metaView,
+                         @NonNull TextView signatureView, @NonNull TextView permissionView,
+                         @NonNull MaterialButton installButton,
+                         @Nullable MaterialButton silentInstallButton,
+                         @NonNull TextView hintView) {
         this.activity = activity;
         this.card = card;
         this.statusView = statusView;
@@ -82,8 +94,12 @@ public final class ApkQuickPanel {
         this.signatureView = signatureView;
         this.permissionView = permissionView;
         this.installButton = installButton;
+        this.silentInstallButton = silentInstallButton;
         this.hintView = hintView;
         installButton.setOnClickListener(v -> install());
+        if (silentInstallButton != null) {
+            silentInstallButton.setOnClickListener(v -> silentInstall());
+        }
     }
 
     /**
@@ -137,23 +153,24 @@ public final class ApkQuickPanel {
 
         card.setVisibility(View.VISIBLE);
         installButton.setVisibility(View.VISIBLE);
+        if (silentInstallButton != null) silentInstallButton.setVisibility(View.VISIBLE);
         statusView.setText(R.string.shared_entry_apk_status_new);
         metaView.setText("");
         signatureView.setVisibility(View.GONE);
         permissionView.setText("");
         hintView.setVisibility(View.GONE);
-        installButton.setEnabled(true);
+        setInstallButtonsEnabled(true);
 
         if (usable == null) {
             if (uri != null) {
                 stagingUriKey = uriKey;
-                installButton.setEnabled(false);
+                setInstallButtonsEnabled(false);
                 metaView.setText(R.string.installerx_analyzing);
                 stageContentUri(uri, uriKey, name, kind, token);
                 return;
             }
             metaView.setText(R.string.shared_entry_apk_parse_failed);
-            installButton.setEnabled(false);
+            setInstallButtonsEnabled(false);
             hintView.setVisibility(View.VISIBLE);
             hintView.setText(R.string.shared_entry_apk_need_path);
             return;
@@ -182,7 +199,7 @@ public final class ApkQuickPanel {
                 if (token != generation) return;
                 if (staged == null || !staged.isFile() || !staged.canRead()) {
                     metaView.setText(R.string.shared_entry_apk_parse_failed);
-                    installButton.setEnabled(false);
+                    setInstallButtonsEnabled(false);
                     hintView.setVisibility(View.VISIBLE);
                     hintView.setText(R.string.shared_entry_apk_need_path);
                     return;
@@ -190,7 +207,7 @@ public final class ApkQuickPanel {
                 stagedByUri.put(uriKey, staged);
                 apkFile = kind == KIND_APK ? staged : null;
                 splitArchive = kind == KIND_SPLIT ? staged : null;
-                installButton.setEnabled(true);
+                setInstallButtonsEnabled(true);
                 installButton.setText(R.string.shared_entry_apk_install);
                 if (kind == KIND_SPLIT) {
                     loadSplitSummary(staged, token);
@@ -253,6 +270,7 @@ public final class ApkQuickPanel {
         splitArchive = null;
         card.setVisibility(View.GONE);
         installButton.setVisibility(View.GONE);
+        if (silentInstallButton != null) silentInstallButton.setVisibility(View.GONE);
         hintView.setVisibility(View.GONE);
     }
 
@@ -453,7 +471,7 @@ public final class ApkQuickPanel {
                 metaView.setText(activity.getString(R.string.shared_entry_apk_meta_size) + ": "
                         + android.text.format.Formatter.formatShortFileSize(activity, archive.length()));
                 installButton.setText(activity.getString(R.string.shared_entry_apk_install_splits, finalCount));
-                installButton.setEnabled(finalCount > 0);
+                setInstallButtonsEnabled(finalCount > 0);
                 if (finalCount == 0) {
                     hintView.setVisibility(View.VISIBLE);
                     hintView.setText(R.string.shared_entry_apk_extract_failed);
@@ -464,18 +482,35 @@ public final class ApkQuickPanel {
 
     // ---------------------------------------------------------------- install --
 
+    private void setInstallButtonsEnabled(boolean enabled) {
+        installButton.setEnabled(enabled);
+        if (silentInstallButton != null) {
+            silentInstallButton.setEnabled(enabled);
+        }
+    }
+
     private void install() {
         File target = (splitArchive != null && splitArchive.isFile())
                 ? splitArchive
                 : (apkFile != null && apkFile.isFile() ? apkFile : null);
         if (target == null || !installButton.isEnabled()) return;
-        installButton.setEnabled(false);
+        setInstallButtonsEnabled(false);
         io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge
                 .installFile(activity, target, () -> {
                     if (!activity.isFinishing() && !activity.isDestroyed()) {
-                        installButton.setEnabled(true);
+                        setInstallButtonsEnabled(true);
                     }
                 });
+    }
+
+    private void silentInstall() {
+        File target = (splitArchive != null && splitArchive.isFile())
+                ? splitArchive
+                : (apkFile != null && apkFile.isFile() ? apkFile : null);
+        if (target == null || (silentInstallButton != null && !silentInstallButton.isEnabled())) return;
+        setInstallButtonsEnabled(false);
+        io.github.abdurazaaqmohammed.feature.apk.installerx.SilentBackgroundInstaller
+                .start(activity, target);
     }
 
     private void installSplitArchive(@NonNull File archive) {
