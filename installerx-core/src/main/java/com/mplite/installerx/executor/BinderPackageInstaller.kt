@@ -30,11 +30,13 @@ import com.mplite.installerx.model.PackageAnalysis
 import com.mplite.installerx.model.SplitEntry
 import com.mplite.installerx.reflect.HiddenApiHelper
 import com.mplite.installerx.reflect.HiddenApiHelper.installFlagsCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
 import java.io.File
@@ -120,13 +122,32 @@ object BinderPackageInstaller {
 
         when (mode) {
             AuthorizerMode.ROOT -> {
-                AppProcessHost.openRoot(appContext).use { host ->
-                    executeBatchWithWrapper(
-                        context = appContext,
-                        mode = AuthorizerMode.ROOT,
+                try {
+                    AppProcessHost.openRoot(appContext).use { host ->
+                        executeBatchWithWrapper(
+                            context = appContext,
+                            mode = AuthorizerMode.ROOT,
+                            packages = allPackages,
+                            options = options,
+                            wrapBinder = host::wrapBinder,
+                            onProgress = onProgress,
+                        )
+                    }
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    if (t is InstallerXException && (
+                            t.errorCode.startsWith("INSTALL_FAILED_") ||
+                                t.errorCode.startsWith("INSTALL_PARSE_FAILED_") ||
+                                t.errorCode.startsWith("UNINSTALL_FAILED_") ||
+                                t.errorCode == "NO_APK_SELECTED"
+                            )
+                    ) {
+                        throw t
+                    }
+                    Log.w(TAG, "Root app_process install failed, falling back to pm shell", t)
+                    executeBatchRootShell(
                         packages = allPackages,
                         options = options,
-                        wrapBinder = host::wrapBinder,
                         onProgress = onProgress,
                     )
                 }
@@ -557,9 +578,11 @@ object BinderPackageInstaller {
         try {
             while (true) {
                 val outcome: WaitOutcome = if (loopSignal != null) {
-                    select {
-                        receiver.channel.onReceive { WaitOutcome.Broadcast(it) }
-                        loopSignal.onAwait { WaitOutcome.SelfLoopDetected }
+                    withTimeout(180_000L) {
+                        select {
+                            receiver.channel.onReceive { WaitOutcome.Broadcast(it) }
+                            loopSignal.onAwait { WaitOutcome.SelfLoopDetected }
+                        }
                     }
                 } else {
                     WaitOutcome.Broadcast(receiver.getResult())
@@ -657,4 +680,176 @@ object BinderPackageInstaller {
             ComponentName(systemInstaller.activityInfo.packageName, systemInstaller.activityInfo.name),
         )
     }
+
+    private suspend fun executeBatchRootShell(
+        packages: List<PackageAnalysis>,
+        options: InstallOptions,
+        onProgress: (InstallProgress) -> Unit,
+    ) {
+        val sessionRegex = Regex("""\[(\d+)]""")
+        val failureRegex = Regex("""Failure \[([A-Z0-9_]+)(?::\s*(.*))?]""")
+
+        packages.forEachIndexed { idx, pkg ->
+            coroutineContext.ensureActive()
+            val entries = pkg.selectedEntries
+            if (entries.isEmpty()) {
+                throw InstallerXException(-1, "NO_APK_SELECTED", "No APK entries selected for ${pkg.packageName}")
+            }
+
+            if (options.uninstallFirst && pkg.installed != null) {
+                onProgress(
+                    InstallProgress(
+                        phase = InstallPhase.PREPARING,
+                        currentPackageName = pkg.packageName,
+                        packageIndex = idx,
+                        packageCount = packages.size,
+                    ),
+                )
+                val keepFlag = if (options.keepDataOnUninstall) "-k " else ""
+                runSuCommand("pm uninstall $keepFlag${shellQuote(pkg.packageName)}")
+            }
+
+            val totalBytes = entries.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+            val cmd = StringBuilder("pm install-create -r")
+            if (options.allowDowngrade) cmd.append(" -d")
+            if (options.allowTestOnly) cmd.append(" -t")
+            if (options.grantAllRequestedPermissions && pkg.installed == null) cmd.append(" -g")
+            if (options.bypassLowTargetSdk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                cmd.append(" --bypass-low-target-sdk-block")
+            }
+            if (options.dontKillApp) cmd.append(" --dont-kill")
+            if (totalBytes > 0L) cmd.append(" -S ").append(totalBytes)
+
+            val (createExit, createOut) = runSuCommand(cmd.toString())
+            val sessionId = sessionRegex.find(createOut)?.groupValues?.get(1)?.toIntOrNull()
+            if (createExit != 0 || sessionId == null) {
+                throw InstallerXException(
+                    -1,
+                    "ROOT_SHELL_CREATE_FAILED",
+                    "pm install-create failed (exit=$createExit): ${createOut.trim()}",
+                )
+            }
+
+            val openZips = HashMap<File, ZipFile>()
+            var writtenTotal = 0L
+            var lastEmitTime = 0L
+            try {
+                onProgress(
+                    InstallProgress(
+                        phase = InstallPhase.WRITING,
+                        bytesWritten = 0L,
+                        totalBytes = totalBytes,
+                        fraction = 0f,
+                        currentPackageName = pkg.packageName,
+                        currentEntryName = entries.first().fileName,
+                        packageIndex = idx,
+                        packageCount = packages.size,
+                    ),
+                )
+
+                for (entry in entries) {
+                    coroutineContext.ensureActive()
+                    val input: InputStream
+                    val sizeBytes: Long
+                    if (entry.zipEntryName != null) {
+                        val zip = openZips.getOrPut(entry.sourceFile) { ZipFile(entry.sourceFile) }
+                        val ze = zip.getEntry(entry.zipEntryName)
+                            ?: throw InstallerXException(-1, "ZIP_ENTRY_MISSING", "Missing ZIP entry: ${entry.zipEntryName}")
+                        input = zip.getInputStream(ze)
+                        sizeBytes = ze.size
+                    } else {
+                        input = FileInputStream(entry.sourceFile)
+                        sizeBytes = entry.sourceFile.length()
+                    }
+
+                    val rawName = entry.entryName.ifBlank { entry.fileName }
+                    val safeName = rawName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "base.apk" }
+                    val writeCmd = "pm install-write -S $sizeBytes $sessionId ${shellQuote(safeName)} -"
+
+                    val proc = ProcessBuilder("su", "-c", writeCmd)
+                        .redirectErrorStream(true)
+                        .start()
+                    try {
+                        input.use { stream ->
+                            proc.outputStream.use { out ->
+                                val buf = ByteArray(65536)
+                                var n: Int
+                                while (stream.read(buf).also { n = it } != -1) {
+                                    coroutineContext.ensureActive()
+                                    out.write(buf, 0, n)
+                                    writtenTotal += n
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastEmitTime >= 80L) {
+                                        lastEmitTime = now
+                                        val frac = if (totalBytes > 0L) (writtenTotal.toFloat() / totalBytes).coerceIn(0f, 0.94f) else 0f
+                                        onProgress(
+                                            InstallProgress(
+                                                phase = InstallPhase.WRITING,
+                                                bytesWritten = writtenTotal,
+                                                totalBytes = totalBytes,
+                                                fraction = frac,
+                                                currentPackageName = pkg.packageName,
+                                                currentEntryName = entry.fileName,
+                                                packageIndex = idx,
+                                                packageCount = packages.size,
+                                            ),
+                                        )
+                                    }
+                                }
+                                out.flush()
+                            }
+                        }
+                        val writeOut = proc.inputStream.bufferedReader().use { it.readText() }
+                        val writeExit = proc.waitFor()
+                        if (writeExit != 0 || !writeOut.contains("Success", ignoreCase = true)) {
+                            throw InstallerXException(
+                                -1,
+                                "ROOT_SHELL_WRITE_FAILED",
+                                "pm install-write failed (exit=$writeExit): ${writeOut.trim()}",
+                            )
+                        }
+                    } finally {
+                        proc.destroy()
+                    }
+                }
+
+                onProgress(
+                    InstallProgress(
+                        phase = InstallPhase.INSTALLING,
+                        bytesWritten = totalBytes,
+                        totalBytes = totalBytes,
+                        fraction = 0.95f,
+                        currentPackageName = pkg.packageName,
+                        packageIndex = idx,
+                        packageCount = packages.size,
+                    ),
+                )
+
+                val (commitExit, commitOut) = runSuCommand("pm install-commit $sessionId")
+                if (commitExit != 0 || !commitOut.contains("Success", ignoreCase = true)) {
+                    val match = failureRegex.find(commitOut)
+                    val code = match?.groupValues?.get(1)?.takeIf { it.isNotBlank() } ?: "INSTALL_FAILED_SHELL"
+                    val msg = match?.groupValues?.get(2)?.trim()?.takeIf { it.isNotBlank() } ?: commitOut.trim()
+                    throw InstallerXException(-1, code, "$code: $msg")
+                }
+            } catch (e: Throwable) {
+                runCatching { runSuCommand("pm install-abandon $sessionId") }
+                throw e
+            } finally {
+                openZips.values.forEach { runCatching { it.close() } }
+            }
+        }
+    }
+
+    private fun runSuCommand(command: String): Pair<Int, String> {
+        val proc = ProcessBuilder("su", "-c", command)
+            .redirectErrorStream(true)
+            .start()
+        val output = proc.inputStream.bufferedReader().use { it.readText() }
+        val exit = proc.waitFor()
+        return exit to output
+    }
+
+    private fun shellQuote(value: String): String =
+        "'" + value.replace("'", "'\"'\"'") + "'"
 }

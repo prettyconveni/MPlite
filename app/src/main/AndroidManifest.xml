@@ -693,6 +693,10 @@
                 android:foregroundServiceType="dataSync"
                 android:exported="false" />
             <service
+                android:name="io.github.abdurazaaqmohammed.feature.apk.installerx.SilentInstallService"
+                android:foregroundServiceType="dataSync"
+                android:exported="false" />
+            <service
                 android:name="io.github.abdurazaaqmohammed.feature.system.ScreenCaptureService"
                 android:enabled="true"
                 android:exported="false"

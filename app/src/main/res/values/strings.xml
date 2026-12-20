@@ -4079,9 +4079,12 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="installerx_error_confirm_hijacked">System confirmation was redirected back to MPlite (default installer / InxLocker). Please select Root (app_process) or Shizuku above and retry.</string>
     <string name="shared_entry_apk_silent_install">Silent background install</string>
     <string name="installerx_silent_channel_name">Background app installation</string>
+    <string name="installerx_silent_result_channel_name">Background installation results</string>
     <string name="installerx_silent_started">Installing %1$s in background…</string>
     <string name="installerx_silent_success">Installed %1$s</string>
     <string name="installerx_silent_failed">Failed to install %1$s: %2$s</string>
+    <string name="installerx_silent_verify_mismatch">Install did not apply for %1$s (still %2$s, expected %3$s)</string>
+    <string name="installerx_silent_need_privilege">Silent background install requires Root or Shizuku</string>
     <string name="installerx_opt_silent_bg">Silent background install</string>
     <string name="installerx_btn_background">Background</string>
 </resources>
