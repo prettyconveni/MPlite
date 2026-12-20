@@ -57,9 +57,17 @@ public class SystemPackageInstallerActivity extends AppCompatActivity {
         handleIncomingIntent(intent);
     }
 
+    private void finishCleanly() {
+        if (isTaskRoot()) {
+            finishAndRemoveTask();
+        } else {
+            finish();
+        }
+    }
+
     private void handleIncomingIntent(@Nullable Intent incoming) {
         if (incoming == null) {
-            finish();
+            finishCleanly();
             return;
         }
 
@@ -83,7 +91,7 @@ public class SystemPackageInstallerActivity extends AppCompatActivity {
                 return;
             }
             Toast.makeText(this, R.string.installer_takeover_invalid_uri, Toast.LENGTH_SHORT).show();
-            finish();
+            finishCleanly();
             return;
         }
 
@@ -92,10 +100,10 @@ public class SystemPackageInstallerActivity extends AppCompatActivity {
             File stagedFile = stageUriToCache(targetUri);
             AppExecutors.runOnUiIfAlive(this, () -> {
                 if (stagedFile != null && stagedFile.isFile()) {
-                    InstallerXDialog.show(this, Collections.singletonList(stagedFile), this::finish);
+                    InstallerXDialog.show(this, Collections.singletonList(stagedFile), this::finishCleanly);
                 } else {
                     Toast.makeText(this, R.string.installer_takeover_invalid_uri, Toast.LENGTH_SHORT).show();
-                    finish();
+                    finishCleanly();
                 }
             });
         });
@@ -107,19 +115,19 @@ public class SystemPackageInstallerActivity extends AppCompatActivity {
             // Self-hijack loop detected (SYSTEM confirmation redirected back to MPlite).
             // Signal the waiting BinderPackageInstaller and exit immediately.
             ActiveSessionRegistry.notifyLoopDetected(sessionId);
-            finish();
+            finishCleanly();
             return;
         }
 
         if (sessionId >= 0) {
             AuthorizerMode mode = MPliteInstallerXBridge.resolveDefaultAuthorizer(this);
             if (mode == AuthorizerMode.ROOT || mode == AuthorizerMode.SHIZUKU) {
-                InstallerXFacade.approveSession(this, sessionId, true, mode, this::finish);
+                InstallerXFacade.approveSession(this, sessionId, true, mode, this::finishCleanly);
                 return;
             }
         }
         Toast.makeText(this, R.string.installerx_error_confirm_hijacked, Toast.LENGTH_LONG).show();
-        finish();
+        finishCleanly();
     }
 
     @Nullable

@@ -723,6 +723,7 @@
               <activity
                   android:name="io.github.abdurazaaqmohammed.ui.viewer.SharedEntryActivity"
                   android:exported="true"
+                  android:taskAffinity=""
                   android:excludeFromRecents="true"
                   android:noHistory="true"
                   android:label="@string/shared_entry_title"
@@ -807,6 +808,7 @@
             android:name="io.github.abdurazaaqmohammed.feature.apk.SystemPackageInstallerActivity"
             android:theme="@style/Theme.MPlite.TranslucentInstaller"
             android:exported="true"
+            android:taskAffinity=""
             android:label="@string/installer_takeover_handler_label"
             android:launchMode="singleTop"
             android:excludeFromRecents="true">

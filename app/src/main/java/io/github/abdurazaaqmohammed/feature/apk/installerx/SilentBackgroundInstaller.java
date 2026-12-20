@@ -44,6 +44,23 @@ public final class SilentBackgroundInstaller {
     private SilentBackgroundInstaller() {
     }
 
+    public static void dismissHostActivity(@NonNull Activity activity) {
+        if (!activity.isFinishing() && !activity.isDestroyed()) {
+            if (activity.isTaskRoot()) {
+                activity.finishAndRemoveTask();
+            } else {
+                activity.finish();
+            }
+        }
+    }
+
+    public static void dismissIfExternalEntry(@NonNull Activity activity) {
+        if (activity instanceof io.github.abdurazaaqmohammed.ui.viewer.SharedEntryActivity
+                || activity instanceof io.github.abdurazaaqmohammed.feature.apk.SystemPackageInstallerActivity) {
+            dismissHostActivity(activity);
+        }
+    }
+
     public static void start(@NonNull Activity activity, @NonNull File file) {
         final Context appContext = activity.getApplicationContext();
         final String fallbackName = file.getName();
@@ -56,9 +73,7 @@ public final class SilentBackgroundInstaller {
                 appContext.getString(R.string.installerx_silent_started, fallbackName),
                 Toast.LENGTH_SHORT).show();
 
-        if (!activity.isFinishing() && !activity.isDestroyed()) {
-            activity.finish();
-        }
+        dismissHostActivity(activity);
 
         InstallerXFacade.analyze(appContext, Collections.singletonList(file), new InstallerXFacade.AnalysisCallback() {
             @Override
@@ -117,6 +132,10 @@ public final class SilentBackgroundInstaller {
         Toast.makeText(appContext,
                 appContext.getString(R.string.installerx_silent_started, label),
                 Toast.LENGTH_SHORT).show();
+
+        if (context instanceof Activity) {
+            dismissIfExternalEntry((Activity) context);
+        }
 
         runInstall(appContext, notifId, analysis, options);
     }

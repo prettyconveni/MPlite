@@ -53,6 +53,7 @@ import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
+import io.github.abdurazaaqmohammed.ui.common.views.ResponsiveButtonBar;
 
 /**
  * Native Material 3 Views installer dialog powered by {@code :installerx-core}.
@@ -430,8 +431,9 @@ public final class InstallerXDialog {
         rootContainer.addView(progressBox);
 
         // 8. Bottom action bar
-        LinearLayout actions = new LinearLayout(ctx);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
+        ResponsiveButtonBar actions = new ResponsiveButtonBar(ctx);
+        actions.setAlignEnd(true);
+        actions.setGapsDp(8, 8);
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         alp.topMargin = dp(ctx, 12);
@@ -442,14 +444,15 @@ public final class InstallerXDialog {
         openBtn.setVisibility(View.GONE);
         MaterialButton installBtn = UiButtons.create(ctx, R.string.install, UiButtons.Variant.PRIMARY);
 
+        styleDialogActionButton(ctx, cancelBtn, true);
+        styleDialogActionButton(ctx, bgBtn, false);
+        styleDialogActionButton(ctx, openBtn, false);
+        styleDialogActionButton(ctx, installBtn, false);
+
         actions.addView(cancelBtn);
-        actions.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
         actions.addView(bgBtn);
         actions.addView(openBtn);
-        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        btnLp.setMarginStart(dp(ctx, 8));
-        actions.addView(installBtn, btnLp);
+        actions.addView(installBtn);
         rootContainer.addView(actions, alp);
 
         MPliteInstallerXBridge.applyFontTree(rootContainer);
@@ -672,6 +675,18 @@ public final class InstallerXDialog {
             for (int i = 0; i < vg.getChildCount(); i++) {
                 setEnabledRecursive(vg.getChildAt(i), enabled);
             }
+        }
+    }
+
+    private static void styleDialogActionButton(@NonNull Context ctx,
+                                                @NonNull MaterialButton btn,
+                                                boolean textVariant) {
+        UiButtons.configureCompactPill(btn);
+        btn.setMinWidth(0);
+        btn.setMinimumWidth(0);
+        btn.setSingleLine(true);
+        if (textVariant) {
+            btn.setPaddingRelative(dp(ctx, 12), dp(ctx, 6), dp(ctx, 12), dp(ctx, 6));
         }
     }
 

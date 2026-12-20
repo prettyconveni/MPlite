@@ -174,7 +174,7 @@ public class SharedEntryActivity extends BaseActivity {
 
         MaterialToolbar toolbar = findViewById(R.id.sharedEntryToolbar);
         toolbar.setNavigationContentDescription(getString(R.string.close));
-        toolbar.setNavigationOnClickListener(v -> finish());
+        toolbar.setNavigationOnClickListener(v -> finishCleanly());
         iconView = findViewById(R.id.sharedEntryIcon);
         nameView = findViewById(R.id.sharedEntryName);
         metaView = findViewById(R.id.sharedEntryMeta);
@@ -746,6 +746,14 @@ public class SharedEntryActivity extends BaseActivity {
 
     // ------------------------------------------------------------ actions
 
+    private void finishCleanly() {
+        if (isTaskRoot()) {
+            finishAndRemoveTask();
+        } else {
+            finish();
+        }
+    }
+
     private void feedback(CharSequence message) {
         if (isFinishing() || isDestroyed()) return;
         MpFeedback.show(this, message, findViewById(R.id.bottomBar));
@@ -759,7 +767,7 @@ public class SharedEntryActivity extends BaseActivity {
             String path = rootRemapForElevated(item.resolved.path);
             Intent open = new Intent(this, MainActivity.class);
             open.putExtra("locatePath", path);
-            open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             startActivity(open);
             finish();
         } catch (Exception e) {
@@ -979,7 +987,7 @@ public class SharedEntryActivity extends BaseActivity {
             // instead of opening the parent folder.
             open.putExtra("locatePath", path);
             open.putExtra("openArchivePath", path);
-            open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             startActivity(open);
             return true;
         } catch (Exception e) {
