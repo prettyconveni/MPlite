@@ -540,7 +540,6 @@
     <string name="docs_no_picker">در این دستگاه انتخابگر پرونده سیستمی در دسترس نیست</string>
     <string name="docs_tool_subtitle">مکان‌های SAF را در پنجره مرور کنید، مثلاً اطلاعات یک برنامه وصله شده</string>
     <string name="docs_tool_title">ارائه‌دهندگان اسناد</string>
-    <string name="donate">حمایت مالی</string>
     <string name="done">انجام شد</string>
     <string name="done_organizing_sidebar">سازماندهی تمام شد</string>
     <string name="dont_decode_dex">پرونده DEX رمزگشایی نشود</string>
@@ -2154,7 +2153,6 @@
     <string name="text_empty_none">متن (خالی = هیچ)</string>
     <string name="text_html_allowed">متن (HTML مجاز است)</string>
     <string name="text_to_find">متن برای پیدا کردن</string>
-    <string name="tg">بحث تلگرام</string>
     <string name="theme">پوسته</string>
     <string name="tips">۱. هم متن و هم نماد روی ذره‌بین قابل لمس هستند. ۲. برای تنظیم دقیقتر، روی ذره‌بین بکشید. ۳. اگر گوشی شما هنگام انتخاب رنگ تأخیر دارد، سرعت ضبط را کاهش دهید. ۴. اگر از شما خواسته شد که یک برنامه یا کل صفحه را انتخاب کنید، کل صفحه را انتخاب کنید.</string>
     <string name="tips_label">نکات</string>
@@ -4339,7 +4337,7 @@
     <string name="nine_patch_edit_regions">مناطق کششی را ویرایش کنید</string>
     <string name="nine_patch_edit_image">برش / تنظیم تصویر</string>
     <string name="nine_patch_hint">برای افزودن یک خط کششی روی تصویر ضربه بزنید. نزدیک یک خط ضربه بزنید تا حذف شود. با فوکوس کردن تصویر، کلیدهای جهت دار خط را حرکت می دهند، Enter آن را تغییر می دهد و Delete نزدیکترین خط را حذف می کند.</string>
-    <string name="nine_patch_canvas_description">بوم نه وصله، محور %1$s. X divs: %2$d، Y divs: %3$d. محتوا در سمت چپ %4$d، بالا %5$d، راست %6$d، پایین %7$d. کلیدهای پیکان خط ویرایش را حرکت می دهند، Enter خطی ​​را اضافه یا حذف می کند، Delete نزدیکترین خط را حذف می کند.</string>
+    <string name="nine_patch_canvas_description">بوم نه وصله، محور %1$s. X divs: %2$d، Y divs: %3$d. کلیدهای پیکان خط ویرایش را حرکت می دهند، Enter خطی ​​را اضافه یا حذف می کند، Delete نزدیکترین خط را حذف می کند.</string>
     <string name="nine_patch_padding_title">بالشتک محتوا (px)</string>
     <string name="nine_patch_padding_left">سمت چپ</string>
     <string name="nine_patch_padding_right">درسته</string>
@@ -4588,8 +4586,6 @@
     <string name="dead_man_title">هشدار ایمنی مرد مرده</string>
     <string name="dead_man_title_critical">DFRoot Critical System Guard</string>
     <string name="dead_man_critical_banner">مهم: اصلاح پارتیشن های سیستم محافظت شده یا دستگاه های بلوک خام می تواند دستگاه شما را آجر کند (حفاظ DFRoot / DirtyFlag).</string>
-    <string name="dead_man_countdown_hint">قبل از تأیید، %1$d ثانیه صبر کنید تا مسیرها و خطرات هدف را بررسی کنید.</string>
-    <string name="dead_man_wait_seconds">صبر کنید (%1$ds)</string>
     <string name="dead_man_proceed">به هر حال ادامه بده</string>
     <string name="dead_man_disable_warning_summary">غیرفعال کردن محافظت Dead Man / DFRoot شمارش معکوس ایمنی قبل از اجرا را حذف می کند.</string>
     <string name="dead_man_disable_warning_reason">نصب مجدد با خطر بالا، نوشتن /dev/block/ و دستورات سیستم مخرب بدون گیت ایمنی 5 ثانیه اجرا می شود.</string>
@@ -4691,8 +4687,6 @@
     <string name="ocr_no_action_app">هیچ برنامه ای برای این عمل در دسترس نیست</string>
     <string name="partition_guard_title">پارتیشن بحرانی و محافظ کوه</string>
     <string name="partition_guard_critical_banner">مهم: دسترسی مستقیم به پارتیشن‌های خام /dev/block/ یا تصاویر بوت/سیستم می‌تواند باعث خرابی راه‌اندازی غیرقابل برگشت شود.</string>
-    <string name="partition_guard_countdown_hint">قبل از ادامه، در حین تأیید اهداف پارتیشن، %1$d ثانیه صبر کنید.</string>
-    <string name="partition_guard_wait">صبر کنید (%1$ds)</string>
     <string name="partition_guard_flash_proceed">فلش پارتیشن</string>
     <string name="partition_guard_mount_proceed">Mount Image</string>
     <string name="process_monitor_title">رم و مانیتور فرآیند</string>
@@ -4742,8 +4736,6 @@
     <string name="refine_searching_content">جستجوی %1$d نتیجه…</string>
     <string name="shell_guard_title">هشدار فرماندهی پوسته پرخطر</string>
     <string name="shell_guard_critical_banner">مهم: این دستور پوسته پارتیشن های محافظت شده سیستم، حالت های نصب یا دستگاه های بلوک خام را اصلاح می کند و ممکن است دستگاه شما را آجر کند.</string>
-    <string name="shell_guard_countdown_hint">قبل از ادامه، در حین بررسی خطوط فرمان پرچم‌گذاری شده، %1$d ثانیه صبر کنید.</string>
-    <string name="shell_guard_wait">صبر کنید (%1$ds)</string>
     <string name="shell_guard_run_anyway">به هر حال فرار کن</string>
     <string name="shell_exit_running">در حال اجرا</string>
     <string name="shell_exit_stopping">توقف</string>

@@ -215,7 +215,6 @@
 <string name="ftp_security_ftps_explicit">FTPS (TLS explicite)</string>
 <string name="ftp_security_ftps_implicit">FTPS (TLS implicite)</string>
 <string name="screen_capture_permission_needed_for_color_picker">Autorisation de capture d’écran requise pour la sélection de couleurs</string>
-<string name="tg">Discussion Telegram</string>
 <string name="enter_name">Saisir le nom</string>
 <string name="failed_to_create_folder">Échec de la création du dossier %1$s</string>
 <string name="failed_to_create_file">Échec de la création du fichier %1$s</string>
@@ -1827,7 +1826,6 @@ Les chaînes sont envoyées au service externe que vous avez configuré.</string
 <string name="edpref_custom_prompt_summary">Modifier le prompt avant de générer la réponse de l’IA</string>
 <string name="edpref_get_api_key">Obtenir une clé d’API</string>
 <string name="edpref_get_api_key_summary">Visitez le site de Gemini pour obtenir votre clé d’API</string>
-<string name="donate">Faire un don</string>
 <string name="setup">Configuration</string>
 <string name="recycle_bin">Corbeille</string>
 <string name="ask">Demander</string>
@@ -4073,7 +4071,7 @@ L’application stub est remplacée par la vraie application trouvée dans le du
     <string name="nine_patch_edit_regions">Modifier les régions étirées</string>
     <string name="nine_patch_edit_image">Recadrer/ajuster l\'image</string>
     <string name="nine_patch_hint">Appuyez sur l\'image pour ajouter une ligne d\'étirement ; appuyez près d’une ligne pour la supprimer. Avec l\'image focalisée, les touches fléchées déplacent la ligne, Entrée la fait basculer et Supprimer supprime la ligne la plus proche.</string>
-    <string name="nine_patch_canvas_description">Canevas de neuf patchs, axe %1$s. Divs X : %2$d, Divins Y : %3$d. Remplissage du contenu à gauche %4$d, en haut %5$d, à droite %6$d, en bas %7$d. Les touches fléchées déplacent la ligne d\'édition, Entrée ajoute ou supprime une ligne, Supprimer supprime la ligne la plus proche.</string>
+    <string name="nine_patch_canvas_description">Canevas de neuf patchs, axe %1$s. Divs X : %2$d, Divins Y : %3$d. Les touches fléchées déplacent la ligne d\'édition, Entrée ajoute ou supprime une ligne, Supprimer supprime la ligne la plus proche.</string>
     <string name="nine_patch_padding_title">Remplissage du contenu (px)</string>
     <string name="nine_patch_padding_left">Gauche</string>
     <string name="nine_patch_padding_right">Droite</string>
@@ -4322,8 +4320,6 @@ L’application stub est remplacée par la vraie application trouvée dans le du
     <string name="dead_man_title">Avertissement de sécurité en cas d\'homme mort</string>
     <string name="dead_man_title_critical">Garde système critique DFroot</string>
     <string name="dead_man_critical_banner">CRITIQUE : La modification de partitions système protégées ou de périphériques de bloc brut peut bloquer votre appareil (garde DFRoot / DirtyFlag).</string>
-    <string name="dead_man_countdown_hint">Attendez %1$d secondes pour examiner les chemins cibles et les risques avant de confirmer.</string>
-    <string name="dead_man_wait_seconds">Attendez (%1$ds)</string>
     <string name="dead_man_proceed">Continuer quand même</string>
     <string name="dead_man_disable_warning_summary">La désactivation de la protection Dead Man / DFRoot supprime les comptes à rebours de sécurité avant l\'exécution.</string>
     <string name="dead_man_disable_warning_reason">Les remontages de montage à haut risque, les écritures /dev/block/ et les commandes système destructrices s\'exécuteront sans barrière de sécurité de 5 secondes.</string>
@@ -4361,8 +4357,6 @@ L’application stub est remplacée par la vraie application trouvée dans le du
     <string name="keystore_copyright">© Radhé Krushna</string>
     <string name="partition_guard_title">Partition critique et garde de montage</string>
     <string name="partition_guard_critical_banner">CRITIQUE : l\'accès direct aux partitions brutes /dev/block/ ou aux images de démarrage/système peut provoquer un échec de démarrage irréversible.</string>
-    <string name="partition_guard_countdown_hint">Attendez %1$d secondes pendant la vérification des cibles de partition avant de continuer.</string>
-    <string name="partition_guard_wait">Attendez (%1$ds)</string>
     <string name="partition_guard_flash_proceed">Écrire la partition</string>
     <string name="partition_guard_mount_proceed">Monter l\'image</string>
     <string name="process_monitor_title">Moniteur de RAM et de processus</string>
@@ -4412,8 +4406,6 @@ L’application stub est remplacée par la vraie application trouvée dans le du
     <string name="refine_searching_content">Recherche de %1$d résultats…</string>
     <string name="shell_guard_title">Avertissement de commande Shell à haut risque</string>
     <string name="shell_guard_critical_banner">CRITIQUE : cette commande shell modifie les partitions système protégées, les états de montage ou les périphériques de bloc brut et peut bloquer votre périphérique.</string>
-    <string name="shell_guard_countdown_hint">Attendez %1$d secondes pendant que vous examinez les lignes de commande signalées avant de continuer.</string>
-    <string name="shell_guard_wait">Attendez (%1$ds)</string>
     <string name="shell_guard_run_anyway">Courez quand même</string>
     <string name="shell_exit_running">EN COURS D\'EXÉCUTION</string>
     <string name="shell_exit_stopping">ARRÊT</string>

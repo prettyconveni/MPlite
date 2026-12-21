@@ -217,7 +217,6 @@
     <item>@string/ftp_security_sftp</item>
 </string-array>
     <string name="screen_capture_permission_needed_for_color_picker">Renk seçici için ekran yakalama izni gerekiyor</string>
-    <string name="tg">Telegram Tartışma Grubu</string>
     <string name="enter_name">Ad girin</string>
     <string name="failed_to_create_folder">%1$s klasörü oluşturulamadı</string>
     <string name="failed_to_create_file">%1$s dosyası oluşturulamadı</string>
@@ -1844,7 +1843,6 @@ Dizeler yapılandırdığınız harici hizmete gönderilir.</string>
     <string name="edpref_custom_prompt_summary">Yapay zeka yanıtı oluşturmadan önce istemi düzenleyin</string>
     <string name="edpref_get_api_key">API Anahtarı Al</string>
     <string name="edpref_get_api_key_summary">API anahtarınızı almak için Gemini web sitesini ziyaret edin</string>
-    <string name="donate">Bağış Yap</string>
     <string name="setup">Kurulum</string>
     <string name="recycle_bin">Geri dönüşüm kutusu</string>
     <string name="ask">Sor</string>
@@ -4141,7 +4139,7 @@ Saplama uygulaması dökümde bulunan gerçek uygulamayla değiştirilir ve ekle
     <string name="nine_patch_edit_regions">Uzatma bölgelerini düzenleyin</string>
     <string name="nine_patch_edit_image">Resmi kırp / ayarla</string>
     <string name="nine_patch_hint">Uzatma çizgisi eklemek için görüntüye dokunun; kaldırmak için bir çizginin yanına dokunun. Görüntü odaklıyken, ok tuşları satırı hareket ettirir, Enter tuşu geçiş yapar ve Sil en yakın satırı kaldırır.</string>
-    <string name="nine_patch_canvas_description">Dokuz parçalı tuval, %1$s ekseni. X bölüm: %2$d, Y bölüm: %3$d. İçerik dolgusu sol %4$d, üst %5$d, sağ %6$d, alt %7$d. Ok tuşları düzenleme satırını hareket ettirir, Enter bir satırı ekler veya kaldırır, Sil en yakın satırı kaldırır.</string>
+    <string name="nine_patch_canvas_description">Dokuz parçalı tuval, %1$s ekseni. X bölüm: %2$d, Y bölüm: %3$d. Ok tuşları düzenleme satırını hareket ettirir, Enter bir satırı ekler veya kaldırır, Sil en yakın satırı kaldırır.</string>
     <string name="nine_patch_padding_title">İçerik dolgusu (px)</string>
     <string name="nine_patch_padding_left">Sol</string>
     <string name="nine_patch_padding_right">Sağ</string>
@@ -4390,8 +4388,6 @@ Saplama uygulaması dökümde bulunan gerçek uygulamayla değiştirilir ve ekle
     <string name="dead_man_title">Ölü Adam Güvenlik Uyarısı</string>
     <string name="dead_man_title_critical">DFRroot Kritik Sistem Koruması</string>
     <string name="dead_man_critical_banner">KRİTİK: Korunan sistem bölümlerini veya ham blok cihazlarını değiştirmek, cihazınızı tuğlalayabilir (DFRoot / DirtyFlag koruması).</string>
-    <string name="dead_man_countdown_hint">Onaylamadan önce hedef yolları ve riskleri incelemek için %1$d saniye bekleyin.</string>
-    <string name="dead_man_wait_seconds">Bekle (%1$ds)</string>
     <string name="dead_man_proceed">Yine de Devam Et</string>
     <string name="dead_man_disable_warning_summary">Dead Man / DFRoot korumasını devre dışı bırakmak, yürütme öncesi güvenlik geri sayımlarını kaldırır.</string>
     <string name="dead_man_disable_warning_reason">Yüksek riskli yeniden bağlama işlemleri, /dev/block/ yazma işlemleri ve yıkıcı sistem komutları, 5 saniyelik bir güvenlik kapısı olmadan çalışacaktır.</string>
@@ -4429,8 +4425,6 @@ Saplama uygulaması dökümde bulunan gerçek uygulamayla değiştirilir ve ekle
     <string name="keystore_copyright">© Radhe Krushna</string>
     <string name="partition_guard_title">Kritik Bölme ve Montaj Koruması</string>
     <string name="partition_guard_critical_banner">KRİTİK: Ham /dev/block/ bölümlere veya önyükleme/sistem görüntülerine doğrudan erişim, geri dönüşü olmayan önyükleme hatasına neden olabilir.</string>
-    <string name="partition_guard_countdown_hint">Devam etmeden önce bölüm hedeflerini doğrularken %1$d saniye bekleyin.</string>
-    <string name="partition_guard_wait">Bekle (%1$ds)</string>
     <string name="partition_guard_flash_proceed">Bölüme Yaz</string>
     <string name="partition_guard_mount_proceed">Görüntüyü Bağla</string>
     <string name="process_monitor_title">RAM ve İşlem Monitörü</string>
@@ -4480,8 +4474,6 @@ Saplama uygulaması dökümde bulunan gerçek uygulamayla değiştirilir ve ekle
     <string name="refine_searching_content">%1$d sonuç aranıyor…</string>
     <string name="shell_guard_title">Yüksek Riskli Kabuk Komutanlığı Uyarısı</string>
     <string name="shell_guard_critical_banner">KRİTİK: Bu kabuk komutu, korumalı sistem bölümlerini, bağlama durumlarını veya ham blok cihazlarını değiştirir ve cihazınızı tuğlalayabilir.</string>
-    <string name="shell_guard_countdown_hint">Devam etmeden önce işaretlenen komut satırlarını incelerken %1$d saniye bekleyin.</string>
-    <string name="shell_guard_wait">Bekle (%1$ds)</string>
     <string name="shell_guard_run_anyway">Yine de Çalıştır</string>
     <string name="shell_exit_running">KOŞMA</string>
     <string name="shell_exit_stopping">DURDURMA</string>

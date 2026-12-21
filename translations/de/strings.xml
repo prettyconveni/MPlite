@@ -215,7 +215,6 @@
 <string name="ftp_security_ftps_explicit">FTPS (explizites TLS)</string>
 <string name="ftp_security_ftps_implicit">FTPS (implizites TLS)</string>
 <string name="screen_capture_permission_needed_for_color_picker">Für die Farbauswahl wird die Berechtigung zur Bildschirmaufnahme benötigt</string>
-<string name="tg">Telegram-Diskussion</string>
 <string name="enter_name">Namen eingeben</string>
 <string name="failed_to_create_folder">Ordner %1$s konnte nicht erstellt werden</string>
 <string name="failed_to_create_file">Datei %1$s konnte nicht erstellt werden</string>
@@ -1827,7 +1826,6 @@ Die Strings werden an den von dir konfigurierten externen Dienst gesendet.</stri
 <string name="edpref_custom_prompt_summary">Prompt vor dem Generieren der KI-Antwort bearbeiten</string>
 <string name="edpref_get_api_key">API-Schlüssel holen</string>
 <string name="edpref_get_api_key_summary">Besuche die Gemini-Website, um deinen API-Schlüssel zu erhalten</string>
-<string name="donate">Spenden</string>
 <string name="setup">Einrichtung</string>
 <string name="recycle_bin">Papierkorb</string>
 <string name="ask">Fragen</string>
@@ -4003,7 +4001,7 @@ Die Stub-Anwendung wird durch die im Dump gefundene echte ersetzt und alle injiz
     <string name="nine_patch_edit_regions">Bearbeiten Sie Dehnungsbereiche</string>
     <string name="nine_patch_edit_image">Bild zuschneiden/anpassen</string>
     <string name="nine_patch_hint">Tippen Sie auf das Bild, um eine Dehnungslinie hinzuzufügen. Tippen Sie in die Nähe einer Linie, um sie zu entfernen. Wenn das Bild fokussiert ist, verschieben Sie die Linie mit den Pfeiltasten, die Eingabetaste schaltet sie um und mit der Entf-Taste wird die nächstgelegene Linie entfernt.</string>
-    <string name="nine_patch_canvas_description">Neun-Patch-Canvas, %1$s-Achse. X-Teile: %2$d, Y-Teile: %3$d. Inhaltsauffüllung links %4$d, oben %5$d, rechts %6$d, unten %7$d. Mit den Pfeiltasten wird die Bearbeitungszeile verschoben, mit der Eingabetaste wird eine Zeile hinzugefügt oder entfernt, mit der Entf-Taste wird die nächstgelegene Zeile entfernt.</string>
+    <string name="nine_patch_canvas_description">Neun-Patch-Canvas, %1$s-Achse. X-Teile: %2$d, Y-Teile: %3$d. Mit den Pfeiltasten wird die Bearbeitungszeile verschoben, mit der Eingabetaste wird eine Zeile hinzugefügt oder entfernt, mit der Entf-Taste wird die nächstgelegene Zeile entfernt.</string>
     <string name="nine_patch_padding_title">Inhaltsauffüllung (px)</string>
     <string name="nine_patch_padding_left">Links</string>
     <string name="nine_patch_padding_right">Rechts</string>
@@ -4252,8 +4250,6 @@ Die Stub-Anwendung wird durch die im Dump gefundene echte ersetzt und alle injiz
     <string name="dead_man_title">Sicherheitswarnung für tote Männer</string>
     <string name="dead_man_title_critical">DFRoot Critical System Guard</string>
     <string name="dead_man_critical_banner">KRITISCH: Das Ändern geschützter Systempartitionen oder Raw-Block-Geräte kann Ihr Gerät beschädigen (DFRoot/DirtyFlag-Schutz).</string>
-    <string name="dead_man_countdown_hint">Warten Sie %1$d Sekunden, um die Zielpfade und Risiken zu überprüfen, bevor Sie bestätigen.</string>
-    <string name="dead_man_wait_seconds">Warten (%1$ds)</string>
     <string name="dead_man_proceed">Fahren Sie trotzdem fort</string>
     <string name="dead_man_disable_warning_summary">Durch Deaktivieren des Dead Man-/DFRoot-Schutzes werden die Sicherheits-Countdowns vor der Ausführung entfernt.</string>
     <string name="dead_man_disable_warning_reason">Hochriskante Mount-Remounts, /dev/block/-Schreibvorgänge und destruktive Systembefehle werden ohne 5-Sekunden-Sicherheitstür ausgeführt.</string>
@@ -4291,8 +4287,6 @@ Die Stub-Anwendung wird durch die im Dump gefundene echte ersetzt und alle injiz
     <string name="keystore_copyright">© Radhe Krushna</string>
     <string name="partition_guard_title">Kritischer Partitions- und Mountschutz</string>
     <string name="partition_guard_critical_banner">KRITISCH: Der direkte Zugriff auf unformatierte /dev/block/-Partitionen oder Boot-/System-Images kann zu irreversiblen Boot-Fehlern führen.</string>
-    <string name="partition_guard_countdown_hint">Warten Sie %1$d Sekunden, während Sie die Partitionsziele überprüfen, bevor Sie fortfahren.</string>
-    <string name="partition_guard_wait">Warten (%1$ds)</string>
     <string name="partition_guard_flash_proceed">Partition flashen</string>
     <string name="partition_guard_mount_proceed">Bild mounten</string>
     <string name="process_monitor_title">RAM- und Prozessmonitor</string>
@@ -4342,8 +4336,6 @@ Die Stub-Anwendung wird durch die im Dump gefundene echte ersetzt und alle injiz
     <string name="refine_searching_content">Suche nach %1$d Ergebnissen…</string>
     <string name="shell_guard_title">Warnung vor Shell-Befehlen mit hohem Risiko</string>
     <string name="shell_guard_critical_banner">KRITISCH: Dieser Shell-Befehl ändert geschützte Systempartitionen, Mount-Status oder Raw-Block-Geräte und kann Ihr Gerät blockieren.</string>
-    <string name="shell_guard_countdown_hint">Warten Sie %1$d Sekunden, während Sie die markierten Befehlszeilen überprüfen, bevor Sie fortfahren.</string>
-    <string name="shell_guard_wait">Warten (%1$ds)</string>
     <string name="shell_guard_run_anyway">Lauf trotzdem</string>
     <string name="shell_exit_running">LÄUFT</string>
     <string name="shell_exit_stopping">STOPPEN</string>

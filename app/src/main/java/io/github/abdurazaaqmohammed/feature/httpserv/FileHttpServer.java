@@ -540,14 +540,26 @@ public final class FileHttpServer implements Closeable {
         if (path.indexOf('\0') >= 0) throw new SecurityException("Invalid path");
         while (path.startsWith("/")) path = path.substring(1);
         File candidate = path.isEmpty() ? root : new File(root, path);
-        File canonical = candidate.getCanonicalFile();
-        String base = root.getPath();
+        File canonical = resolveCanonicalOrReal(candidate);
+        String base = resolveCanonicalOrReal(root).getPath();
         String resolved = canonical.getPath();
         if (!resolved.equals(base) && !resolved.startsWith(base + File.separator)) {
             throw new SecurityException("Path outside root");
         }
         synchronized (this) {
             if (stagedUploads.contains(canonical)) throw new SecurityException("Upload in progress");
+        }
+        return canonical;
+    }
+
+    private static File resolveCanonicalOrReal(File file) throws IOException {
+        File canonical = file.getCanonicalFile();
+        try {
+            java.nio.file.Path path = file.toPath();
+            if (file.exists() || java.nio.file.Files.isSymbolicLink(path)) {
+                return path.toRealPath().toFile();
+            }
+        } catch (IOException | UnsupportedOperationException | LinkageError ignored) {
         }
         return canonical;
     }

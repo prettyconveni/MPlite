@@ -1245,7 +1245,6 @@ Layout Inspector
     <string name="pick_file_activity_label">MPlite</string>
     <string name="storage_provider_label">MPlite</string>
 
-    <string name="storage_provider_appdata">Android data (root/Shizuku)</string>
     
     <string name="storage_provider_internal">Internal storage</string>
     <string name="storage_provider_root">Root filesystem</string>

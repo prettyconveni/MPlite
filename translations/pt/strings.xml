@@ -215,7 +215,6 @@
 <string name="ftp_security_ftps_explicit">FTPS (TLS explícito)</string>
 <string name="ftp_security_ftps_implicit">FTPS (TLS implícito)</string>
 <string name="screen_capture_permission_needed_for_color_picker">É necessária a permissão de captura de ecrã para o seletor de cores</string>
-<string name="tg">Discussão no Telegram</string>
 <string name="enter_name">Introduza o nome</string>
 <string name="failed_to_create_folder">Falha ao criar a pasta %1$s</string>
 <string name="failed_to_create_file">Falha ao criar o ficheiro %1$s</string>
@@ -1821,7 +1820,6 @@
 <string name="edpref_custom_prompt_summary">Editar o prompt antes de gerar a resposta da IA</string>
 <string name="edpref_get_api_key">Obter chave de API</string>
 <string name="edpref_get_api_key_summary">Visite o site do Gemini para obter a sua chave de API</string>
-<string name="donate">Doar</string>
 <string name="setup">Configuração</string>
 <string name="recycle_bin">Reciclagem</string>
 <string name="ask">Perguntar</string>
@@ -4061,7 +4059,7 @@
     <string name="nine_patch_edit_regions">Editar regiões de estiramento</string>
     <string name="nine_patch_edit_image">Cortar/ajustar imagem</string>
     <string name="nine_patch_hint">Toque na imagem para adicionar uma linha alongada; toque perto de uma linha para removê-la. Com a imagem focada, as teclas de seta movem a linha, Enter a alterna e Delete remove a linha mais próxima.</string>
-    <string name="nine_patch_canvas_description">Tela de nove patches, eixo %1$s. X divs: %2$d, Y divs: %3$d. Preenchimento de conteúdo à esquerda %4$d, superior %5$d, à direita %6$d, inferior %7$d. As teclas de seta movem a linha de edição, Enter adiciona ou remove uma linha, Delete remove a linha mais próxima.</string>
+    <string name="nine_patch_canvas_description">Tela de nove patches, eixo %1$s. X divs: %2$d, Y divs: %3$d. As teclas de seta movem a linha de edição, Enter adiciona ou remove uma linha, Delete remove a linha mais próxima.</string>
     <string name="nine_patch_padding_title">Preenchimento de conteúdo (px)</string>
     <string name="nine_patch_padding_left">Esquerda</string>
     <string name="nine_patch_padding_right">Certo</string>
@@ -4310,8 +4308,6 @@
     <string name="dead_man_title">Aviso de segurança de homem morto</string>
     <string name="dead_man_title_critical">Proteção de sistema crítico DFRoot</string>
     <string name="dead_man_critical_banner">CRÍTICO: Modificar partições protegidas do sistema ou dispositivos de bloco brutos pode bloquear seu dispositivo (proteção DFRoot / DirtyFlag).</string>
-    <string name="dead_man_countdown_hint">Aguarde %1$d segundos para revisar os caminhos e riscos de destino antes de confirmar.</string>
-    <string name="dead_man_wait_seconds">Aguarde (%1$ds)</string>
     <string name="dead_man_proceed">Prossiga de qualquer maneira</string>
     <string name="dead_man_disable_warning_summary">Desativar a proteção Dead Man / DFRoot remove as contagens regressivas de segurança pré-execução.</string>
     <string name="dead_man_disable_warning_reason">Remontagens de montagem de alto risco, /dev/block/writes e comandos destrutivos do sistema serão executados sem uma porta de segurança de 5 segundos.</string>
@@ -4349,8 +4345,6 @@
     <string name="keystore_copyright">© Radhe Krushna</string>
     <string name="partition_guard_title">Partição crítica e proteção de montagem</string>
     <string name="partition_guard_critical_banner">CRÍTICO: O acesso direto a partições /dev/block/ brutas ou imagens de inicialização/sistema pode causar falha de inicialização irreversível.</string>
-    <string name="partition_guard_countdown_hint">Aguarde %1$d segundos enquanto verifica os destinos da partição antes de continuar.</string>
-    <string name="partition_guard_wait">Aguarde (%1$ds)</string>
     <string name="partition_guard_flash_proceed">Gravar partição</string>
     <string name="partition_guard_mount_proceed">Montar imagem</string>
     <string name="process_monitor_title">RAM e monitor de processos</string>
@@ -4400,8 +4394,6 @@
     <string name="refine_searching_content">Pesquisando %1$d resultados…</string>
     <string name="shell_guard_title">Aviso de comando shell de alto risco</string>
     <string name="shell_guard_critical_banner">CRÍTICO: Este comando shell modifica partições protegidas do sistema, estados de montagem ou dispositivos de bloco brutos e pode bloquear seu dispositivo.</string>
-    <string name="shell_guard_countdown_hint">Aguarde %1$d segundos enquanto revisa as linhas de comando sinalizadas antes de continuar.</string>
-    <string name="shell_guard_wait">Aguarde (%1$ds)</string>
     <string name="shell_guard_run_anyway">Corra de qualquer maneira</string>
     <string name="shell_exit_running">CORRENDO</string>
     <string name="shell_exit_stopping">PARAR</string>

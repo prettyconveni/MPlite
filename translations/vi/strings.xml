@@ -208,7 +208,6 @@
     <string name="ftp_security_ftps_explicit">FTPS (Explicit TLS)</string>
     <string name="ftp_security_ftps_implicit">FTPS (Implicit TLS)</string>
     <string name="screen_capture_permission_needed_for_color_picker">Cần quyền ghi lại màn hình để dùng bộ chọn màu</string>
-    <string name="tg">Thảo luận Telegram</string>
     <string name="enter_name">Nhập tên</string>
     <string name="failed_to_create_folder">Không thể tạo thư mục %1$s</string>
     <string name="failed_to_create_file">Không thể tạo tệp %1$s</string>
@@ -1810,7 +1809,6 @@
     <string name="edpref_custom_prompt_summary">Chỉnh sửa lời nhắc trước khi tạo phản hồi AI</string>
     <string name="edpref_get_api_key">Lấy khóa API</string>
     <string name="edpref_get_api_key_summary">Truy cập trang web Gemini để lấy khóa API của bạn</string>
-    <string name="donate">Ủng hộ</string>
     <string name="setup">Thiết lập</string>
     <string name="recycle_bin">Thùng rác</string>
     <string name="ask">Hỏi</string>
@@ -4119,7 +4117,7 @@
     <string name="nine_patch_edit_regions">Chỉnh sửa vùng kéo dài</string>
     <string name="nine_patch_edit_image">Cắt/điều chỉnh hình ảnh</string>
     <string name="nine_patch_hint">Nhấn vào hình ảnh để thêm đường kéo dài; chạm vào gần một dòng để xóa nó. Khi hình ảnh được lấy tiêu điểm, các phím mũi tên sẽ di chuyển dòng, Enter chuyển đổi nó và Xóa sẽ xóa dòng gần nhất.</string>
-    <string name="nine_patch_canvas_description">Canvas chín mảnh, trục %1$s. Div X: %2$d, Div Y: %3$d. Phần đệm nội dung bên trái %4$d, trên %5$d, bên phải %6$d, dưới %7$d. Các phím mũi tên di chuyển dòng chỉnh sửa, Enter thêm hoặc xóa một dòng, Delete xóa dòng gần nhất.</string>
+    <string name="nine_patch_canvas_description">Canvas chín mảnh, trục %1$s. Div X: %2$d, Div Y: %3$d. Các phím mũi tên di chuyển dòng chỉnh sửa, Enter thêm hoặc xóa một dòng, Delete xóa dòng gần nhất.</string>
     <string name="nine_patch_padding_title">Phần đệm nội dung (px)</string>
     <string name="nine_patch_padding_left">Bên trái</string>
     <string name="nine_patch_padding_right">Phải</string>
@@ -4368,8 +4366,6 @@
     <string name="dead_man_title">Cảnh báo an toàn của Dead Man</string>
     <string name="dead_man_title_critical">Bảo vệ hệ thống quan trọng DFRoot</string>
     <string name="dead_man_critical_banner">QUAN TRỌNG: Việc sửa đổi các phân vùng hệ thống được bảo vệ hoặc các thiết bị khối thô có thể biến thiết bị của bạn thành cục gạch (DFRoot / DirtyFlag Guard).</string>
-    <string name="dead_man_countdown_hint">Đợi %1$d giây để xem lại đường dẫn mục tiêu và rủi ro trước khi xác nhận.</string>
-    <string name="dead_man_wait_seconds">Đợi (%1$ds)</string>
     <string name="dead_man_proceed">Vẫn tiếp tục</string>
     <string name="dead_man_disable_warning_summary">Việc vô hiệu hóa bảo vệ Dead Man / DFRoot sẽ loại bỏ việc đếm ngược an toàn trước khi thực hiện.</string>
     <string name="dead_man_disable_warning_reason">Các lần gắn lại, ghi /dev/block/ có rủi ro cao và các lệnh hệ thống phá hoại sẽ chạy mà không có cổng an toàn 5 giây.</string>
@@ -4407,8 +4403,6 @@
     <string name="keystore_copyright">© Radhe Krushna</string>
     <string name="partition_guard_title">Phân vùng quan trọng &amp; Mount Guard</string>
     <string name="partition_guard_critical_banner">QUAN TRỌNG: Việc truy cập trực tiếp vào các phân vùng thô /dev/block/ hoặc hình ảnh khởi động/hệ thống có thể gây ra lỗi khởi động không thể khắc phục được.</string>
-    <string name="partition_guard_countdown_hint">Đợi %1$d giây trong khi xác minh mục tiêu phân vùng trước khi tiếp tục.</string>
-    <string name="partition_guard_wait">Đợi (%1$ds)</string>
     <string name="partition_guard_flash_proceed">Flash phân vùng</string>
     <string name="partition_guard_mount_proceed">Gắn hình ảnh</string>
     <string name="process_monitor_title">RAM &amp; Giám sát tiến trình</string>
@@ -4458,8 +4452,6 @@
     <string name="refine_searching_content">Đang tìm kiếm kết quả %1$d…</string>
     <string name="shell_guard_title">Cảnh báo lệnh Shell có rủi ro cao</string>
     <string name="shell_guard_critical_banner">QUAN TRỌNG: Lệnh shell này sửa đổi các phân vùng hệ thống được bảo vệ, trạng thái gắn kết hoặc thiết bị khối thô và có thể biến thiết bị của bạn thành cục gạch.</string>
-    <string name="shell_guard_countdown_hint">Đợi %1$d giây trong khi xem lại các dòng lệnh được gắn cờ trước khi tiếp tục.</string>
-    <string name="shell_guard_wait">Đợi (%1$ds)</string>
     <string name="shell_guard_run_anyway">Dù sao cũng chạy</string>
     <string name="shell_exit_running">ĐANG CHẠY</string>
     <string name="shell_exit_stopping">DỪNG</string>

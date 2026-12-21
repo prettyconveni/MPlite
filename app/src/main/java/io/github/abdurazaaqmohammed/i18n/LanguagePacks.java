@@ -60,7 +60,7 @@ public final class LanguagePacks {
     private static final Map<String, String> TAG_TO_PACK = new HashMap<>();
     private static final String[] PACK_LOCALES = {
             "ar", "de", "es", "fa", "fr", "hi", "in", "it", "ja", "ko", "pt",
-            "ru", "th", "tr", "vi", "zh-rCN"
+            "ru", "th", "tr", "vi"
     };
 
     static {
@@ -79,9 +79,7 @@ public final class LanguagePacks {
         TAG_TO_PACK.put("th", "th");
         TAG_TO_PACK.put("tr", "tr");
         TAG_TO_PACK.put("vi", "vi");
-        // Every zh tag normalizes to zh-CN, including Traditional Chinese,
-        // which uses the Simplified Chinese pack.
-        TAG_TO_PACK.put("zh-CN", "zh-rCN");
+        // Simplified Chinese (zh-rCN) is bundled directly in the APK resources.
     }
 
     public interface DownloadCallback {
@@ -135,8 +133,8 @@ public final class LanguagePacks {
         int dash = lower.indexOf('-');
         String primary = dash < 0 ? lower : lower.substring(0, dash);
         if ("zh".equals(primary)) {
-            // Traditional Chinese tags use the Simplified Chinese pack.
-            return "zh-CN";
+            // Bundled in APK resources (values-zh-rCN); no downloadable pack needed.
+            return null;
         }
         if (lower.equals("in") || lower.startsWith("in-")
                 || lower.equals("id") || lower.startsWith("id-")) {
@@ -157,10 +155,6 @@ public final class LanguagePacks {
         String value = raw.trim().replace('_', '-');
         if (value.isEmpty()) return null;
         String lower = value.toLowerCase(Locale.ROOT);
-        if (lower.equals("zh-cn") || lower.equals("zh-rcn") || lower.equals("zh-hans")
-                || lower.equals("zh-hans-cn")) {
-            return "zh-rCN";
-        }
         if (lower.equals("id") || lower.equals("in")) return "in";
         for (String pack : PACK_LOCALES) {
             if (pack.equalsIgnoreCase(value)) return pack;
@@ -170,7 +164,6 @@ public final class LanguagePacks {
 
     public static String tagForPackName(String packName) {
         if (packName == null) return null;
-        if ("zh-rCN".equals(packName)) return "zh-CN";
         for (Map.Entry<String, String> entry : TAG_TO_PACK.entrySet()) {
             if (entry.getValue().equals(packName)) return entry.getKey();
         }
@@ -386,8 +379,7 @@ public final class LanguagePacks {
         if (isCustomPack(app, packName)) return;
         LanguagePack pack = activePack;
         boolean installed = isInstalled(app, packName);
-        boolean stale = installed && (pack == null || pack.appVersionCode() < BuildConfig.VERSION_CODE);
-        if (!installed || stale) {
+        if (!installed || pack == null) {
             synchronized (LanguagePacks.class) {
                 long now = android.os.SystemClock.elapsedRealtime();
                 if (lastAutoAttemptMs != 0 && now - lastAutoAttemptMs < AUTO_RETRY_COOLDOWN_MS) return;
@@ -396,11 +388,10 @@ public final class LanguagePacks {
             String tag = activeTag;
             downloadPack(app, tag, success -> {
                 if (success) {
-                    synchronized (LanguagePacks.class) {
-                        lastAutoAttemptMs = 0L;
-                    }
                     sync(app);
-                    recreateForeground();
+                    if (activePack != null) {
+                        recreateForeground();
+                    }
                 }
             });
         } else {

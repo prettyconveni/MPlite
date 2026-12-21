@@ -212,7 +212,6 @@
     <item>@string/ftp_security_sftp</item>
 </string-array>
     <string name="screen_capture_permission_needed_for_color_picker">Izin rekaman layar diperlukan untuk pengambil warna</string>
-    <string name="tg">Diskusi Telegram</string>
     <string name="enter_name">Masukkan nama</string>
     <string name="failed_to_create_folder">Gagal membuat folder %1$s</string>
     <string name="failed_to_create_file">Gagal membuat berkas %1$s</string>
@@ -1659,7 +1658,6 @@
     <string name="edpref_custom_prompt_summary">Edit prompt sebelum menghasilkan respons AI</string>
     <string name="edpref_get_api_key">Dapatkan Kunci API</string>
     <string name="edpref_get_api_key_summary">Kunjungi situs web Gemini untuk mendapatkan kunci API Anda</string>
-    <string name="donate">Donasi</string>
     <string name="setup">Penyiapan</string>
     <string name="recycle_bin">Tong sampah</string>
     <string name="ask">Tanya</string>
@@ -4069,7 +4067,7 @@
     <string name="nine_patch_edit_regions">Edit wilayah peregangan</string>
     <string name="nine_patch_edit_image">Pangkas / sesuaikan gambar</string>
     <string name="nine_patch_hint">Ketuk gambar untuk menambahkan garis regangan; ketuk di dekat garis untuk menghapusnya. Dengan gambar terfokus, tombol panah memindahkan garis, Enter mengalihkannya, dan Hapus menghapus garis terdekat.</string>
-    <string name="nine_patch_canvas_description">Kanvas sembilan tambalan, sumbu %1$s. Div X: %2$d, div Y: %3$d. Pengisi konten di kiri %4$d, %5$d atas, kanan %6$d, bawah %7$d. Tombol panah memindahkan baris pengeditan, Enter menambah atau menghapus baris, Hapus menghapus baris terdekat.</string>
+    <string name="nine_patch_canvas_description">Kanvas sembilan tambalan, sumbu %1$s. Div X: %2$d, div Y: %3$d. Tombol panah memindahkan baris pengeditan, Enter menambah atau menghapus baris, Hapus menghapus baris terdekat.</string>
     <string name="nine_patch_padding_title">Bantalan konten (px)</string>
     <string name="nine_patch_padding_left">Kiri</string>
     <string name="nine_patch_padding_right">Benar</string>
@@ -4318,8 +4316,6 @@
     <string name="dead_man_title">Peringatan Keselamatan Orang Mati</string>
     <string name="dead_man_title_critical">Penjaga Sistem Kritis DFRoot</string>
     <string name="dead_man_critical_banner">KRITIS: Memodifikasi partisi sistem yang dilindungi atau perangkat blok mentah dapat membuat perangkat Anda menjadi brick (DFRoot / DirtyFlag guard).</string>
-    <string name="dead_man_countdown_hint">Tunggu %1$d detik untuk meninjau jalur target dan risiko sebelum mengonfirmasi.</string>
-    <string name="dead_man_wait_seconds">Tunggu (%1$ds)</string>
     <string name="dead_man_proceed">Lanjutkan saja</string>
     <string name="dead_man_disable_warning_summary">Menonaktifkan perlindungan Dead Man / DFRoot menghilangkan hitungan mundur keamanan sebelum eksekusi.</string>
     <string name="dead_man_disable_warning_reason">Pemasangan ulang, /dev/block/ penulisan, dan perintah sistem destruktif yang berisiko tinggi akan berjalan tanpa gerbang keamanan 5 detik.</string>
@@ -4357,8 +4353,6 @@
     <string name="keystore_copyright">© Radhe Krushna</string>
     <string name="partition_guard_title">Partisi Kritis &amp; Pelindung Pemasangan</string>
     <string name="partition_guard_critical_banner">KRITIS: Akses langsung ke partisi /dev/block/ mentah atau image boot/sistem dapat menyebabkan kegagalan boot yang tidak dapat diubah.</string>
-    <string name="partition_guard_countdown_hint">Tunggu %1$d detik saat memverifikasi target partisi sebelum melanjutkan.</string>
-    <string name="partition_guard_wait">Tunggu (%1$ds)</string>
     <string name="partition_guard_flash_proceed">Flash Partisi</string>
     <string name="partition_guard_mount_proceed">Pasang Gambar</string>
     <string name="process_monitor_title">RAM &amp; Monitor Proses</string>
@@ -4408,8 +4402,6 @@
     <string name="refine_searching_content">Menelusuri %1$d hasil…</string>
     <string name="shell_guard_title">Peringatan Perintah Shell Berisiko Tinggi</string>
     <string name="shell_guard_critical_banner">KRITIS: Perintah shell ini mengubah partisi sistem yang dilindungi, status pemasangan, atau perangkat blok mentah dan mungkin membuat perangkat Anda menjadi brick.</string>
-    <string name="shell_guard_countdown_hint">Tunggu %1$d detik saat meninjau baris perintah yang ditandai sebelum melanjutkan.</string>
-    <string name="shell_guard_wait">Tunggu (%1$ds)</string>
     <string name="shell_guard_run_anyway">Tetap Jalankan</string>
     <string name="shell_exit_running">BERLARI</string>
     <string name="shell_exit_stopping">HENTI</string>

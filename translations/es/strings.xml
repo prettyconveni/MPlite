@@ -175,7 +175,6 @@
     <item>@string/ftp_security_sftp</item>
 </string-array>
     <string name="screen_capture_permission_needed_for_color_picker">Se necesita permiso de captura de pantalla para el selector de color</string>
-    <string name="tg">Discusión en Telegram</string>
     <string name="enter_name">Introduce el nombre</string>
     <string name="failed_to_create_folder">No se pudo crear la carpeta %1$s</string>
     <string name="failed_to_create_file">No se pudo crear el archivo %1$s</string>
@@ -1558,7 +1557,6 @@ Layout Inspector
     <string name="edpref_custom_prompt_summary">Editar la pregunta antes de generar la respuesta de la IA</string>
     <string name="edpref_get_api_key">Obtener clave de API</string>
     <string name="edpref_get_api_key_summary">Visita el sitio web de Gemini para obtener tu clave de API</string>
-    <string name="donate">Donar</string>
     <!-- Missing strings synced from values/strings.xml -->
     <string name="mtime_edit_title">Editar última modificación</string>
     <string name="mtime_option_picker">Selector de fecha y hora</string>
@@ -4088,7 +4086,7 @@ Layout Inspector
     <string name="nine_patch_edit_regions">Editar regiones ampliadas</string>
     <string name="nine_patch_edit_image">Recortar/ajustar imagen</string>
     <string name="nine_patch_hint">Toque la imagen para agregar una línea elástica; toque cerca de una línea para eliminarla. Con la imagen enfocada, las teclas de flecha mueven la línea, Enter la alterna y Eliminar elimina la línea más cercana.</string>
-    <string name="nine_patch_canvas_description">Lienzo de nueve parches, eje %1$s. X divisiones: %2$d, Y divisiones: %3$d. Relleno de contenido a la izquierda %4$d, arriba %5$d, derecha %6$d, abajo %7$d. Las teclas de flecha mueven la línea de edición, Enter agrega o elimina una línea, Eliminar elimina la línea más cercana.</string>
+    <string name="nine_patch_canvas_description">Lienzo de nueve parches, eje %1$s. X divisiones: %2$d, Y divisiones: %3$d. Las teclas de flecha mueven la línea de edición, Enter agrega o elimina una línea, Eliminar elimina la línea más cercana.</string>
     <string name="nine_patch_padding_title">Relleno de contenido (px)</string>
     <string name="nine_patch_padding_left">Izquierda</string>
     <string name="nine_patch_padding_right">Bien</string>
@@ -4337,8 +4335,6 @@ Layout Inspector
     <string name="dead_man_title">Advertencia de seguridad de hombre muerto</string>
     <string name="dead_man_title_critical">Guardia del sistema crítico DFRoot</string>
     <string name="dead_man_critical_banner">CRÍTICO: La modificación de particiones protegidas del sistema o dispositivos de bloques sin formato puede bloquear su dispositivo (DFRoot / DirtyFlag guard).</string>
-    <string name="dead_man_countdown_hint">Espere %1$d segundos para revisar las rutas de destino y los riesgos antes de confirmar.</string>
-    <string name="dead_man_wait_seconds">Espera (%1$ds)</string>
     <string name="dead_man_proceed">Continuar de todos modos</string>
     <string name="dead_man_disable_warning_summary">Al deshabilitar la protección Dead Man/DFRoot se eliminan las cuentas regresivas de seguridad previas a la ejecución.</string>
     <string name="dead_man_disable_warning_reason">Los remontajes de montaje de alto riesgo, las escrituras /dev/block/ y los comandos destructivos del sistema se ejecutarán sin una puerta de seguridad de 5 segundos.</string>
@@ -4376,8 +4372,6 @@ Layout Inspector
     <string name="keystore_copyright">© Radhe Krushna</string>
     <string name="partition_guard_title">Partición crítica y protector de montaje</string>
     <string name="partition_guard_critical_banner">CRÍTICO: El acceso directo a particiones /dev/block/ sin procesar o a imágenes de inicio/sistema puede causar fallas irreversibles en el inicio.</string>
-    <string name="partition_guard_countdown_hint">Espere %1$d segundos mientras verifica los destinos de la partición antes de continuar.</string>
-    <string name="partition_guard_wait">Espera (%1$ds)</string>
     <string name="partition_guard_flash_proceed">Flashear partición</string>
     <string name="partition_guard_mount_proceed">Montar imagen</string>
     <string name="process_monitor_title">Monitor de RAM y procesos</string>
@@ -4427,8 +4421,6 @@ Layout Inspector
     <string name="refine_searching_content">Buscando %1$d resultados…</string>
     <string name="shell_guard_title">Advertencia de comando de Shell de alto riesgo</string>
     <string name="shell_guard_critical_banner">CRÍTICO: Este comando de shell modifica las particiones protegidas del sistema, los estados de montaje o los dispositivos de bloques sin formato y puede bloquear su dispositivo.</string>
-    <string name="shell_guard_countdown_hint">Espere %1$d segundos mientras revisa las líneas de comando marcadas antes de continuar.</string>
-    <string name="shell_guard_wait">Espera (%1$ds)</string>
     <string name="shell_guard_run_anyway">Ejecutar de todos modos</string>
     <string name="shell_exit_running">CORRER</string>
     <string name="shell_exit_stopping">PARADA</string>

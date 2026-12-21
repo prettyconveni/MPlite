@@ -149,7 +149,10 @@ public final class ReaderLibraryStore {
                     out.write('\n');
                 }
             }
-            if (!tmp.renameTo(file)) tmp.delete();
+            if (!tmp.renameTo(file)) {
+                if (file.exists()) file.delete();
+                if (!tmp.renameTo(file)) tmp.delete();
+            }
         } catch (Exception ignored) {
         }
     }

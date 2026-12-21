@@ -2136,7 +2136,6 @@ Layout Inspector
     <string name="upgrade">升级</string>
     <string name="storage_provider_label">MPlite</string>
 
-    <string name="storage_provider_appdata">Android 数据（root/Shizuku）</string>
     
     <string name="storage_provider_internal">内部存储</string>
     <string name="storage_provider_root">Root 文件系统</string>

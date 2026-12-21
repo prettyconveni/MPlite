@@ -1161,7 +1161,6 @@ androidx/
     <string name="text_empty_none">ข้อความ (ว่าง = ไม่มี)</string>
     <string name="text_html_allowed">ข้อความ (อนุญาต HTML)</string>
     <string name="text_to_find">ข้อความที่จะค้นหา</string>
-    <string name="tg">กลุ่มสนทนา Telegram</string>
     <string name="tips">1. ทั้งข้อความและไอคอนบนแว่นขยายสามารถคลิกได้
 2. ปัดบนแว่นขยายเพื่อปรับอย่างละเอียด
 3. หากโทรศัพท์ของคุณกระตุกขณะเลือกสี ให้ลดความเร็วการจับภาพ
@@ -1566,7 +1565,6 @@ androidx/
     <string name="edpref_custom_prompt_summary">แก้ไขพรอมต์ก่อนสร้างคำตอบ AI</string>
     <string name="edpref_get_api_key">รับ API Key</string>
     <string name="edpref_get_api_key_summary">ไปเว็บ Gemini เพื่อรับ API key ของคุณ</string>
-    <string name="donate">บริจาค</string>
     <!-- Missing strings synced from values/strings.xml -->
     <string name="mtime_edit_title">แก้ไขเวลาแก้ไขล่าสุด</string>
     <string name="mtime_option_picker">ตัวเลือกวันและเวลา</string>
@@ -4108,7 +4106,7 @@ androidx/
     <string name="nine_patch_edit_regions">แก้ไขบริเวณที่ยืดออก</string>
     <string name="nine_patch_edit_image">ครอบตัด / ปรับภาพ</string>
     <string name="nine_patch_hint">แตะที่ภาพเพื่อเพิ่มเส้นยืด แตะใกล้เส้นเพื่อลบออก เมื่อโฟกัสรูปภาพแล้ว ปุ่มลูกศรจะเลื่อนเส้น Enter จะสลับ และ Delete จะลบบรรทัดที่ใกล้ที่สุด</string>
-    <string name="nine_patch_canvas_description">ผ้าใบเก้าแพทช์ แกน %1$s X div: %2$d, Y div: %3$d ช่องว่างภายในเนื้อหาด้านซ้าย %4$d, ด้านบน %5$d, ด้านขวา %6$d, ด้านล่าง %7$d ปุ่มลูกศรจะย้ายบรรทัดสำหรับแก้ไข Enter เพื่อเพิ่มหรือลบบรรทัด Delete จะลบบรรทัดที่ใกล้ที่สุด</string>
+    <string name="nine_patch_canvas_description">ผ้าใบเก้าแพทช์ แกน %1$s X div: %2$d, Y div: %3$d ปุ่มลูกศรจะย้ายบรรทัดสำหรับแก้ไข Enter เพื่อเพิ่มหรือลบบรรทัด Delete จะลบบรรทัดที่ใกล้ที่สุด</string>
     <string name="nine_patch_padding_title">ช่องว่างภายในเนื้อหา (px)</string>
     <string name="nine_patch_padding_left">ซ้าย</string>
     <string name="nine_patch_padding_right">ขวา</string>
@@ -4357,8 +4355,6 @@ androidx/
     <string name="dead_man_title">คำเตือนเรื่องความปลอดภัยของคนตาย</string>
     <string name="dead_man_title_critical">DFRoot ระบบป้องกันวิกฤต</string>
     <string name="dead_man_critical_banner">สำคัญมาก: การแก้ไขพาร์ติชั่นระบบที่ได้รับการป้องกันหรืออุปกรณ์บล็อกดิบอาจทำให้อุปกรณ์ของคุณเสียหายได้ (ตัวป้องกัน DFRoot / DirtyFlag)</string>
-    <string name="dead_man_countdown_hint">รอ %1$d วินาทีเพื่อตรวจสอบเส้นทางเป้าหมายและความเสี่ยงก่อนที่จะยืนยัน</string>
-    <string name="dead_man_wait_seconds">รอสักครู่ (%1$ds)</string>
     <string name="dead_man_proceed">ดำเนินการต่อไป</string>
     <string name="dead_man_disable_warning_summary">การปิดใช้งานการป้องกัน Dead Man / DFRoot จะลบการนับถอยหลังเพื่อความปลอดภัยก่อนการดำเนินการ</string>
     <string name="dead_man_disable_warning_reason">การเมานต์ที่มีความเสี่ยงสูง การเมาท์ /dev/block/ การเขียน และคำสั่งระบบการทำลายล้างจะทำงานโดยไม่มีประตูนิรภัย 5 วินาที</string>
@@ -4396,8 +4392,6 @@ androidx/
     <string name="keystore_copyright">© ราธี ครุชนา</string>
     <string name="partition_guard_title">พาร์ทิชันที่สำคัญ &amp; Mount Guard</string>
     <string name="partition_guard_critical_banner">สำคัญมาก: การเข้าถึงโดยตรงไปยังพาร์ติชัน /dev/block/ หรืออิมเมจสำหรับบูต/ระบบโดยตรงอาจทำให้เกิดความล้มเหลวในการบูตแบบย้อนกลับไม่ได้</string>
-    <string name="partition_guard_countdown_hint">รอ %1$d วินาทีขณะตรวจสอบเป้าหมายพาร์ติชันก่อนดำเนินการต่อ</string>
-    <string name="partition_guard_wait">รอสักครู่ (%1$ds)</string>
     <string name="partition_guard_flash_proceed">Flash พาร์ติชัน</string>
     <string name="partition_guard_mount_proceed">เมานต์อิมเมจ</string>
     <string name="process_monitor_title">การตรวจสอบ RAM และกระบวนการ</string>
@@ -4447,8 +4441,6 @@ androidx/
     <string name="refine_searching_content">กำลังค้นหา %1$d ผลลัพธ์...</string>
     <string name="shell_guard_title">คำเตือนคำสั่งเชลล์ที่มีความเสี่ยงสูง</string>
     <string name="shell_guard_critical_banner">สำคัญมาก: คำสั่งเชลล์นี้แก้ไขพาร์ติชันระบบที่ได้รับการป้องกัน สถานะการเชื่อมต่อ หรืออุปกรณ์บล็อกดิบ และอาจทำให้อุปกรณ์ของคุณเสียหายได้</string>
-    <string name="shell_guard_countdown_hint">รอ %1$d วินาทีขณะตรวจสอบบรรทัดคำสั่งที่ถูกตั้งค่าสถานะก่อนดำเนินการต่อ</string>
-    <string name="shell_guard_wait">รอสักครู่ (%1$ds)</string>
     <string name="shell_guard_run_anyway">วิ่งยังไงก็ได้</string>
     <string name="shell_exit_running">วิ่ง</string>
     <string name="shell_exit_stopping">หยุด</string>

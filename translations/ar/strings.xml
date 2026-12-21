@@ -208,7 +208,6 @@
     <item>@string/ftp_security_sftp</item>
 </string-array>
     <string name="screen_capture_permission_needed_for_color_picker">مطلوب إذن التقاط الشاشة لأداة اختيار الألوان</string>
-    <string name="tg">مناقشة تليجرام</string>
     <string name="enter_name">أدخل الاسم</string>
     <string name="failed_to_create_folder">فشل إنشاء المجلد %1$s</string>
     <string name="failed_to_create_file">فشل إنشاء الملف %1$s</string>
@@ -1867,7 +1866,6 @@
     <string name="edpref_auto_complete_new_line_only_summary">إظهار الاقتراحات في بداية الأسطر البرمجية فقط لتقليل التشتيت</string>
     <string name="edpref_completion_on_enter">إدراج الاقتراح بالضغط على Enter</string>
     <string name="edpref_completion_on_enter_summary">إدراج الاقتراح المحدد تلقائياً عند الضغط على مفتاح Enter</string>
-    <string name="donate">تبرع</string>
     <string name="recycle_bin_reason_overwrite">مستبدل</string>
     <string name="recycle_bin_reason_delete">محذوف</string>
     <string name="recycle_bin_options">خيارات سلة المحذوفات</string>
@@ -4196,7 +4194,7 @@
     <string name="nine_patch_edit_regions">تحرير مناطق التمدد</string>
     <string name="nine_patch_edit_image">قص / ضبط الصورة</string>
     <string name="nine_patch_hint">اضغط على الصورة لإضافة خط تمديد. انقر بالقرب من الخط لإزالته. مع التركيز على الصورة، تقوم مفاتيح الأسهم بتحريك الخط، ويقوم مفتاح Enter بتبديله، ويقوم خيار الحذف بإزالة أقرب سطر.</string>
-    <string name="nine_patch_canvas_description">لوحة قماشية ذات تسع نقاط، محور %1$s. أقسام X: %2$d، أقسام Y: %3$d. ترك مساحة المحتوى %4$d، أعلى %5$d، يمين %6$d، أسفل %7$d. تعمل مفاتيح الأسهم على تحريك خط التحرير، بينما يضيف مفتاح Enter سطرًا أو يزيله، ويزيل خيار الحذف أقرب سطر.</string>
+    <string name="nine_patch_canvas_description">لوحة قماشية ذات تسع نقاط، محور %1$s. أقسام X: %2$d، أقسام Y: %3$d. تعمل مفاتيح الأسهم على تحريك خط التحرير، بينما يضيف مفتاح Enter سطرًا أو يزيله، ويزيل خيار الحذف أقرب سطر.</string>
     <string name="nine_patch_padding_title">حشوة المحتوى (بكسل)</string>
     <string name="nine_patch_padding_left">غادر</string>
     <string name="nine_patch_padding_right">يمين</string>
@@ -4381,8 +4379,6 @@
     <string name="dead_man_title">تحذير سلامة الرجل الميت</string>
     <string name="dead_man_title_critical">DFRoot حارس النظام الحرج</string>
     <string name="dead_man_critical_banner">هام: يمكن أن يؤدي تعديل أقسام النظام المحمية أو أجهزة الكتل الأولية إلى تعطيل جهازك (حارس DFRoot / DirtyFlag).</string>
-    <string name="dead_man_countdown_hint">انتظر %1$d ثانية لمراجعة المسارات المستهدفة والمخاطر قبل التأكيد.</string>
-    <string name="dead_man_wait_seconds">انتظر (%1$ds)</string>
     <string name="dead_man_proceed">المضي قدما على أي حال</string>
     <string name="dead_man_disable_warning_summary">يؤدي تعطيل حماية Dead Man / DFRoot إلى إزالة العد التنازلي للسلامة قبل التنفيذ.</string>
     <string name="dead_man_disable_warning_reason">سيتم تشغيل عمليات إعادة التثبيت عالية الخطورة وعمليات الكتابة /dev/block/ وأوامر النظام المدمرة بدون بوابة أمان مدتها 5 ثوانٍ.</string>
@@ -4416,8 +4412,6 @@
     <string name="keystore_copyright">© راد كروشنا</string>
     <string name="partition_guard_title">قسم حرج وحارس جبل</string>
     <string name="partition_guard_critical_banner">هام: يمكن أن يؤدي الوصول المباشر إلى أقسام /dev/block/ الأولية أو صور التمهيد/النظام إلى فشل تمهيد لا رجعة فيه.</string>
-    <string name="partition_guard_countdown_hint">انتظر %1$d ثانية أثناء التحقق من أهداف القسم قبل المتابعة.</string>
-    <string name="partition_guard_wait">انتظر (%1$ds)</string>
     <string name="partition_guard_flash_proceed">بدء التفليش</string>
     <string name="partition_guard_mount_proceed">صورة جبل</string>
     <string name="process_monitor_title">ذاكرة الوصول العشوائي ومراقبة العمليات</string>
@@ -4467,8 +4461,6 @@
     <string name="refine_searching_content">جارٍ البحث عن %1$d من النتائج...</string>
     <string name="shell_guard_title">تحذير من أوامر Shell عالية المخاطر</string>
     <string name="shell_guard_critical_banner">هام: يقوم أمر shell هذا بتعديل أقسام النظام المحمية أو حالات التثبيت أو أجهزة الكتلة الأولية وقد يؤدي إلى تعطيل جهازك.</string>
-    <string name="shell_guard_countdown_hint">انتظر %1$d ثانية أثناء مراجعة أسطر الأوامر التي تم وضع علامة عليها قبل المتابعة.</string>
-    <string name="shell_guard_wait">انتظر (%1$ds)</string>
     <string name="shell_guard_run_anyway">تشغيل على أي حال</string>
     <string name="shell_exit_running">جري</string>
     <string name="shell_exit_stopping">وقف</string>

@@ -174,7 +174,6 @@
     <item>@string/ftp_security_sftp</item>
 </string-array>
     <string name="screen_capture_permission_needed_for_color_picker">Для выбора цвета требуется разрешение на захват экрана</string>
-    <string name="tg">Обсуждение в Telegram</string>
     <string name="enter_name">Введите имя</string>
     <string name="failed_to_create_folder">Не удалось создать папку %1$s</string>
     <string name="failed_to_create_file">Не удалось создать файл %1$s</string>
@@ -1535,7 +1534,6 @@
     <string name="edpref_custom_prompt_summary">Редактировать запрос перед генерацией ответа ИИ</string>
     <string name="edpref_get_api_key">Получить API-ключ</string>
     <string name="edpref_get_api_key_summary">Посетите сайт Gemini, чтобы получить API-ключ</string>
-    <string name="donate">Поддержать</string>
     <!-- Missing strings synced from values/strings.xml -->
     <string name="mtime_edit_title">Изменить дату изменения</string>
     <string name="mtime_option_picker">Выбор даты и времени</string>
@@ -4077,7 +4075,7 @@
     <string name="nine_patch_edit_regions">Редактировать области растяжения</string>
     <string name="nine_patch_edit_image">Обрезать/откорректировать изображение</string>
     <string name="nine_patch_hint">Коснитесь изображения, чтобы добавить растянутую линию; коснитесь рядом с линией, чтобы удалить ее. Когда изображение сфокусировано, клавиши со стрелками перемещают линию, Enter переключает ее, а Delete удаляет ближайшую строку.</string>
-    <string name="nine_patch_canvas_description">Полотно из девяти патчей, ось %1$s. Делителей X: %2$d, Делителей Y: %3$d. Заполнение содержимого слева %4$d, сверху %5$d, справа %6$d, снизу %7$d. Клавиши со стрелками перемещают линию редактирования. Enter добавляет или удаляет строку. Удалить удаляет ближайшую строку.</string>
+    <string name="nine_patch_canvas_description">Полотно из девяти патчей, ось %1$s. Делителей X: %2$d, Делителей Y: %3$d. Клавиши со стрелками перемещают линию редактирования. Enter добавляет или удаляет строку. Удалить удаляет ближайшую строку.</string>
     <string name="nine_patch_padding_title">Отступы содержимого (пикселей)</string>
     <string name="nine_patch_padding_left">Левый</string>
     <string name="nine_patch_padding_right">Верно</string>
@@ -4326,8 +4324,6 @@
     <string name="dead_man_title">Предупреждение о безопасности мертвеца</string>
     <string name="dead_man_title_critical">DFRoot Защита критической системы</string>
     <string name="dead_man_critical_banner">ВАЖНО: изменение защищенных системных разделов или необработанных блочных устройств может привести к блокировке вашего устройства (защита DFRoot / DirtyFlag).</string>
-    <string name="dead_man_countdown_hint">Подождите %1$d секунд, чтобы просмотреть целевые пути и риски, прежде чем подтвердить.</string>
-    <string name="dead_man_wait_seconds">Подождите (%1$ds)</string>
     <string name="dead_man_proceed">Продолжить в любом случае</string>
     <string name="dead_man_disable_warning_summary">Отключение защиты Dead Man / DFRoot удаляет обратный отсчет безопасности перед выполнением.</string>
     <string name="dead_man_disable_warning_reason">Перемонтирование с высоким риском, запись /dev/block/ и деструктивные системные команды будут выполняться без 5-секундного защитного барьера.</string>
@@ -4365,8 +4361,6 @@
     <string name="keystore_copyright">© Радхе Крушна</string>
     <string name="partition_guard_title">Критический раздел и защита монтирования</string>
     <string name="partition_guard_critical_banner">ВАЖНО: Прямой доступ к необработанным разделам /dev/block/ или образам загрузки/системы может привести к необратимому сбою загрузки.</string>
-    <string name="partition_guard_countdown_hint">Подождите %1$d секунд, проверяя целевые разделы, прежде чем продолжить.</string>
-    <string name="partition_guard_wait">Подождите (%1$ds)</string>
     <string name="partition_guard_flash_proceed">Прошить раздел</string>
     <string name="partition_guard_mount_proceed">Подключить образ</string>
     <string name="process_monitor_title">ОЗУ и монитор процессов</string>
@@ -4416,8 +4410,6 @@
     <string name="refine_searching_content">Поиск результатов: %1$d…</string>
     <string name="shell_guard_title">Предупреждение команды оболочки высокого риска</string>
     <string name="shell_guard_critical_banner">КРИТИЧЕСКОЕ: Эта команда оболочки изменяет защищенные системные разделы, состояния монтирования или необработанные блочные устройства и может привести к блокировке вашего устройства.</string>
-    <string name="shell_guard_countdown_hint">Прежде чем продолжить, подождите %1$d секунд, проверяя помеченные командные строки.</string>
-    <string name="shell_guard_wait">Подождите (%1$ds)</string>
     <string name="shell_guard_run_anyway">Все равно бежать</string>
     <string name="shell_exit_running">БЕГ</string>
     <string name="shell_exit_stopping">ОСТАНОВКА</string>

@@ -11,18 +11,18 @@ import org.junit.Test;
 public class LanguagePacksTagTest {
 
     @Test
-    public void traditionalChineseTagsUseTheSimplifiedPack() {
-        assertEquals("zh-CN", LanguagePacks.normalizeTag("zh-TW"));
-        assertEquals("zh-CN", LanguagePacks.normalizeTag("zh-Hant-TW"));
-        assertEquals("zh-CN", LanguagePacks.normalizeTag("zh-Hant"));
-        assertEquals("zh-CN", LanguagePacks.normalizeTag("zh-HK"));
-        assertEquals("zh-CN", LanguagePacks.normalizeTag("zh-rHK"));
-        assertEquals("zh-CN", LanguagePacks.normalizeTag("zh-MO"));
-        assertEquals("zh-CN", LanguagePacks.normalizeTag("zh-Hant-MO"));
-        assertEquals("zh-CN", LanguagePacks.normalizeTag("zh-SG"));
-        // Chinese is a downloadable pack like every other locale.
-        assertEquals("zh-rCN", LanguagePacks.packNameForTag("zh-TW"));
-        assertEquals("zh-rCN", LanguagePacks.packNameForTag("zh-Hant-TW"));
+    public void chineseTagsUseBundledApkResources() {
+        assertNull(LanguagePacks.normalizeTag("zh-TW"));
+        assertNull(LanguagePacks.normalizeTag("zh-Hant-TW"));
+        assertNull(LanguagePacks.normalizeTag("zh-Hant"));
+        assertNull(LanguagePacks.normalizeTag("zh-HK"));
+        assertNull(LanguagePacks.normalizeTag("zh-rHK"));
+        assertNull(LanguagePacks.normalizeTag("zh-MO"));
+        assertNull(LanguagePacks.normalizeTag("zh-Hant-MO"));
+        assertNull(LanguagePacks.normalizeTag("zh-SG"));
+        // Chinese is bundled in APK resources (values-zh-rCN), not a downloadable pack.
+        assertNull(LanguagePacks.packNameForTag("zh-TW"));
+        assertNull(LanguagePacks.packNameForTag("zh-Hant-TW"));
     }
 
     @Test
@@ -35,16 +35,16 @@ public class LanguagePacksTagTest {
 
     @Test
     public void packNamesNormalizeAliases() {
-        assertEquals("zh-rCN", LanguagePacks.normalizePackName("zh-CN"));
-        assertEquals("zh-rCN", LanguagePacks.normalizePackName("zh-rCN"));
-        assertEquals("zh-rCN", LanguagePacks.normalizePackName("zh_CN"));
+        assertNull(LanguagePacks.normalizePackName("zh-CN"));
+        assertNull(LanguagePacks.normalizePackName("zh-rCN"));
+        assertNull(LanguagePacks.normalizePackName("zh_CN"));
         assertEquals("in", LanguagePacks.normalizePackName("id"));
         assertEquals("in", LanguagePacks.normalizePackName("in"));
         assertEquals("de", LanguagePacks.normalizePackName("de"));
         assertNull(LanguagePacks.normalizePackName("xx"));
         assertNull(LanguagePacks.normalizePackName(""));
         assertNull(LanguagePacks.normalizePackName(null));
-        assertEquals("zh-CN", LanguagePacks.tagForPackName("zh-rCN"));
+        assertNull(LanguagePacks.tagForPackName("zh-rCN"));
         assertEquals("de", LanguagePacks.tagForPackName("de"));
         assertEquals("id", LanguagePacks.tagForPackName("in"));
         assertNull(LanguagePacks.tagForPackName("xx"));
@@ -52,12 +52,12 @@ public class LanguagePacksTagTest {
 
     @Test
     public void supportedTagsKeepTheirExistingMapping() {
-        assertEquals("zh-CN", LanguagePacks.normalizeTag("zh-CN"));
-        assertEquals("zh-CN", LanguagePacks.normalizeTag("zh-Hans-CN"));
+        assertNull(LanguagePacks.normalizeTag("zh-CN"));
+        assertNull(LanguagePacks.normalizeTag("zh-Hans-CN"));
         assertEquals("id", LanguagePacks.normalizeTag("in"));
         assertEquals("id", LanguagePacks.normalizeTag("id-ID"));
         assertEquals("ja", LanguagePacks.normalizeTag("ja-JP"));
-        assertEquals("zh-rCN", LanguagePacks.packNameForTag("zh-CN"));
+        assertNull(LanguagePacks.packNameForTag("zh-CN"));
         assertEquals("in", LanguagePacks.packNameForTag("id"));
         assertNull(LanguagePacks.normalizeTag("en"));
         assertNull(LanguagePacks.normalizeTag("en-US"));
