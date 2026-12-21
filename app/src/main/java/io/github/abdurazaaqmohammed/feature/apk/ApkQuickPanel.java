@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.text.TextUtils;
 import android.view.View;
@@ -47,6 +48,10 @@ import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
  */
 public final class ApkQuickPanel {
 
+    public interface IconListener {
+        void onIconLoaded(@Nullable Uri uri, @NonNull Drawable icon);
+    }
+
     private final Activity activity;
     private final View card;
     private final TextView statusView;
@@ -57,6 +62,10 @@ public final class ApkQuickPanel {
     private final MaterialButton installButton;
     @Nullable
     private final MaterialButton silentInstallButton;
+    @Nullable
+    private IconListener iconListener;
+    @Nullable
+    private Uri currentUri;
 
     @Nullable
     private File apkFile;
@@ -100,6 +109,10 @@ public final class ApkQuickPanel {
         if (silentInstallButton != null) {
             silentInstallButton.setOnClickListener(v -> silentInstall());
         }
+    }
+
+    public void setIconListener(@Nullable IconListener listener) {
+        this.iconListener = listener;
     }
 
     /**
@@ -150,6 +163,7 @@ public final class ApkQuickPanel {
         apkFile = kind == KIND_APK ? usable : null;
         splitArchive = kind == KIND_SPLIT ? usable : null;
         displayName = name;
+        currentUri = uri;
 
         card.setVisibility(View.VISIBLE);
         installButton.setVisibility(View.VISIBLE);
@@ -268,6 +282,7 @@ public final class ApkQuickPanel {
         }
         apkFile = null;
         splitArchive = null;
+        currentUri = null;
         card.setVisibility(View.GONE);
         installButton.setVisibility(View.GONE);
         if (silentInstallButton != null) silentInstallButton.setVisibility(View.GONE);
@@ -292,6 +307,7 @@ public final class ApkQuickPanel {
     // --------------------------------------------------------------- loading --
 
     private void loadApkDetails(@NonNull File apk, int token) {
+        final Uri boundUri = currentUri;
         ApkInfoLoader localLoader = new ApkInfoLoader(activity, apk, new ApkInfoLoader.Listener() {
             @Override
             public void onBasic(ApkInfoLoader.Basic basic) {
@@ -299,7 +315,25 @@ public final class ApkQuickPanel {
                 AppExecutors.runOnUiIfAlive(activity, () -> {
                     if (token != generation) return;
                     metaView.setText(buildMeta(basic, apk));
+                    if (basic.icon != null && iconListener != null) {
+                        iconListener.onIconLoaded(boundUri, basic.icon);
+                    }
                 });
+                if (basic.icon == null && iconListener != null) {
+                    AppExecutors.io().execute(() -> {
+                        Drawable fallback = null;
+                        try {
+                            fallback = ApkIconHelper.getApkIcon(activity, apk.getAbsolutePath());
+                        } catch (Throwable ignored) {
+                        }
+                        if (fallback == null || token != generation) return;
+                        Drawable finalFallback = fallback;
+                        AppExecutors.runOnUiIfAlive(activity, () -> {
+                            if (token != generation || iconListener == null) return;
+                            iconListener.onIconLoaded(boundUri, finalFallback);
+                        });
+                    });
+                }
             }
 
             @Override
@@ -454,6 +488,7 @@ public final class ApkQuickPanel {
     }
 
     private void loadSplitSummary(@NonNull File archive, int token) {
+        final Uri boundUri = currentUri;
         AppExecutors.io().execute(() -> {
             int count = 0;
             try (ZipFile zip = new ZipFile(archive)) {
@@ -464,7 +499,13 @@ public final class ApkQuickPanel {
                 }
             } catch (Throwable ignored) {
             }
+            Drawable icon = null;
+            try {
+                icon = ApkIconHelper.getApkIcon(activity, archive.getAbsolutePath());
+            } catch (Throwable ignored) {
+            }
             int finalCount = count;
+            Drawable finalIcon = icon;
             if (token != generation) return;
             AppExecutors.runOnUiIfAlive(activity, () -> {
                 if (token != generation) return;
@@ -472,6 +513,9 @@ public final class ApkQuickPanel {
                         + android.text.format.Formatter.formatShortFileSize(activity, archive.length()));
                 installButton.setText(activity.getString(R.string.shared_entry_apk_install_splits, finalCount));
                 setInstallButtonsEnabled(finalCount > 0);
+                if (finalIcon != null && iconListener != null) {
+                    iconListener.onIconLoaded(boundUri, finalIcon);
+                }
                 if (finalCount == 0) {
                     hintView.setVisibility(View.VISIBLE);
                     hintView.setText(R.string.shared_entry_apk_extract_failed);

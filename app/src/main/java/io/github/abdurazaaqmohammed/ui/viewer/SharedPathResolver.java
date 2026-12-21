@@ -20,9 +20,12 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.ParcelFileDescriptor;
+import android.os.Process;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.system.Os;
 import android.util.Log;
 
 import org.xmlpull.v1.XmlPullParser;
@@ -128,6 +131,15 @@ public final class SharedPathResolver {
      *                      guessing by file name across all of storage).
      */
     public static Result resolve(Context ctx, Uri uri, String sourcePackage, Cancel cancel) {
+        return resolve(ctx, uri, sourcePackage, null, -1L, cancel);
+    }
+
+    /**
+     * Overload that accepts pre-queried display name and size to avoid a
+     * redundant {@code ContentResolver.query} on the same URI.
+     */
+    public static Result resolve(Context ctx, Uri uri, String sourcePackage,
+                                 String knownName, long knownSize, Cancel cancel) {
         Result r = new Result();
         if (ctx == null || uri == null) return r;
         // One shared budget for every expensive step (package data dirs + disk
@@ -135,9 +147,14 @@ public final class SharedPathResolver {
         // burn two to three budgets before returning.
         long deadline = System.currentTimeMillis() + DISK_WALK_BUDGET_MS;
         log("resolve start: " + uri + " sourcePackage=" + sourcePackage);
-        try {
-            fillMeta(ctx, uri, r);
-        } catch (Exception ignored) {
+        if (knownName != null && !knownName.isEmpty()) {
+            r.displayName = knownName;
+            if (knownSize > 0) r.size = knownSize;
+        } else {
+            try {
+                fillMeta(ctx, uri, r);
+            } catch (Exception ignored) {
+            }
         }
         log("meta: name=" + r.displayName + " size=" + r.size);
 
@@ -164,6 +181,18 @@ public final class SharedPathResolver {
                         return r;
                     }
                 }
+            }
+        } catch (Exception ignored) {
+        }
+
+        // 1b. /proc/self/fd/<fd> — instant kernel-level resolution for content:// URIs
+        // backed by a real on-disk file (same technique used by MT Manager).
+        try {
+            String p = resolveViaProcFd(ctx, uri);
+            log("step1b /proc/self/fd -> " + p);
+            if (p != null && acceptProcFdPath(ctx, p, r)) {
+                r.potential = false;
+                return r;
             }
         } catch (Exception ignored) {
         }
@@ -1211,6 +1240,142 @@ public final class SharedPathResolver {
             r.inaccessible = true;
         }
         return false;
+    }
+
+    /**
+     * Resolves a {@code content://} URI backed by a real file descriptor by
+     * reading the kernel symlink at {@code /proc/self/fd/<fd>}. Returns null
+     * for virtual pipes, memfds, deleted files, or our own staging directory.
+     */
+    private static String resolveViaProcFd(Context ctx, Uri uri) {
+        if (ctx == null || uri == null || !"content".equalsIgnoreCase(uri.getScheme())) {
+            return null;
+        }
+        try (ParcelFileDescriptor pfd = ctx.getContentResolver().openFileDescriptor(uri, "r")) {
+            if (pfd == null) return null;
+            int fd = pfd.getFd();
+            if (fd < 0) return null;
+            String raw = null;
+            try {
+                raw = Os.readlink("/proc/self/fd/" + fd);
+            } catch (Throwable ignored) {
+            }
+            if ((raw == null || raw.isEmpty()) && PrivilegeManager.Files.fileOpsOn(ctx)) {
+                try {
+                    String cmd = "readlink /proc/" + Process.myPid() + "/fd/" + fd;
+                    ShellSession.ShellResult res = PrivilegeManager.Files.execute(ctx, cmd, 2);
+                    if (res != null && res.isSuccess() && res.output() != null) {
+                        raw = res.output().trim();
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            return normalizeProcFdPath(ctx, raw);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static String normalizeProcFdPath(Context ctx, String raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        if (!raw.startsWith("/")) return null;
+        if (raw.endsWith(" (deleted)")) return null;
+        if (raw.startsWith("/proc/") || raw.startsWith("/dev/") || raw.startsWith("/sys/")
+                || raw.startsWith("/memfd:") || raw.startsWith("/anon_inode:")
+                || raw.startsWith("pipe:") || raw.startsWith("socket:")) {
+            return null;
+        }
+        if (isOwnStagingDir(ctx, raw)) return null;
+
+        String path = raw;
+        if (path.startsWith("/data/media/")) {
+            String rest = path.substring("/data/media/".length());
+            int slash = rest.indexOf('/');
+            if (slash > 0) {
+                path = "/storage/emulated/" + rest;
+            }
+        } else {
+            String[] prefixes = {
+                    "/mnt/pass_through/",
+                    "/mnt/user/",
+                    "/mnt/installer/",
+                    "/mnt/androidwritable/"
+            };
+            for (String prefix : prefixes) {
+                if (path.startsWith(prefix)) {
+                    String rest = path.substring(prefix.length());
+                    int uidSlash = rest.indexOf('/');
+                    if (uidSlash > 0) {
+                        String afterUid = rest.substring(uidSlash + 1);
+                        if (afterUid.startsWith("emulated/")) {
+                            path = "/storage/" + afterUid;
+                        } else if (!prefix.equals("/mnt/installer/") && !prefix.equals("/mnt/androidwritable/")) {
+                            int volSlash = afterUid.indexOf('/');
+                            if (volSlash > 0) {
+                                String vol = afterUid.substring(0, volSlash);
+                                if (!"emulated".equals(vol) && new File("/storage/" + vol).isDirectory()) {
+                                    path = "/storage/" + afterUid;
+                                }
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+            if (path.startsWith("/mnt/media_rw/")) {
+                String after = path.substring("/mnt/media_rw/".length());
+                int volSlash = after.indexOf('/');
+                if (volSlash > 0) {
+                    String vol = after.substring(0, volSlash);
+                    if (!"emulated".equals(vol) && new File("/storage/" + vol).isDirectory()) {
+                        path = "/storage/" + after;
+                    }
+                }
+            }
+        }
+        return isOwnStagingDir(ctx, path) ? null : path;
+    }
+
+    /**
+     * Fast acceptance for a path obtained directly from an open kernel fd.
+     * Since the fd already proves existence on disk, skips the extra elevated
+     * {@code stat} shell round-trip when an elevated backend is active.
+     */
+    private static boolean acceptProcFdPath(Context ctx, String path, Result r) {
+        if (path == null || path.isEmpty()) return false;
+        boolean protectedPath = isProtected(ctx, path);
+        try {
+            File f = new File(path);
+            if (isDirectlyAccessible(f)) {
+                boolean parentBlocked = protectedPath && f.getParentFile() != null
+                        && f.getParentFile().list() == null;
+                if (!parentBlocked) {
+                    r.path = path;
+                    r.needsElevated = false;
+                    r.inaccessible = false;
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        boolean elevated = false;
+        try {
+            elevated = PrivilegeManager.Files.fileOpsOn(ctx);
+        } catch (Exception ignored) {
+        }
+        if (elevated) {
+            r.path = path;
+            r.needsElevated = true;
+            r.inaccessible = false;
+            return true;
+        }
+        if (protectedPath) {
+            r.path = path;
+            r.needsElevated = true;
+            r.inaccessible = true;
+            return true;
+        }
+        return accept(ctx, path, r);
     }
 
     private static boolean isDirectlyAccessible(File f) {

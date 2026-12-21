@@ -27,6 +27,7 @@ import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -167,6 +168,7 @@ public class SharedEntryActivity extends BaseActivity {
         boolean webPreviewEligible;
         boolean webPreviewCorrupt;
         String webPreviewWarning;
+        Drawable apkIcon;
     }
 
     @Override
@@ -215,6 +217,16 @@ public class SharedEntryActivity extends BaseActivity {
                 && installBtn != null && installHintView != null) {
             apkPanel = new ApkQuickPanel(this, apkCard, apkStatusView, apkMetaView,
                     apkSignatureView, apkPermissionsView, installBtn, silentInstallBtn, installHintView);
+            apkPanel.setIconListener((uri, icon) -> {
+                ItemState target = uri != null ? findItem(uri) : current();
+                if (target != null) {
+                    target.apkIcon = icon;
+                    if (target == current() && iconView != null) {
+                        iconView.setColorFilter(null);
+                        iconView.setImageDrawable(icon);
+                    }
+                }
+            });
         }
 
         parseIntent(getIntent());
@@ -526,7 +538,8 @@ public class SharedEntryActivity extends BaseActivity {
             }
             SharedPathResolver.Result r;
             try {
-                r = SharedPathResolver.resolve(this, item.uri, sourcePackage, () -> cancelled);
+                r = SharedPathResolver.resolve(this, item.uri, sourcePackage,
+                        item.name, item.size, () -> cancelled);
             } catch (Exception e) {
                 r = new SharedPathResolver.Result();
             }
@@ -637,7 +650,11 @@ public class SharedEntryActivity extends BaseActivity {
         }
         metaView.setText(meta.toString());
         iconView.setColorFilter(null);
-        iconView.setImageDrawable(specFor(item.mime, item.name).drawable(this));
+        if (item.apkIcon != null) {
+            iconView.setImageDrawable(item.apkIcon);
+        } else {
+            iconView.setImageDrawable(specFor(item.mime, item.name).drawable(this));
+        }
 
         if (item.resolving) {
             progress.setVisibility(View.VISIBLE);
