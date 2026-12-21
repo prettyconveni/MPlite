@@ -2,7 +2,7 @@
 <!-- Compact on purpose: this dialog opens with the keyboard up (both the dex
      and the arsc editors use it), so every row it saves is a row that stays
      visible above the IME instead of hiding behind it. -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<io.github.abdurazaaqmohammed.ui.common.views.DialogScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
@@ -29,6 +29,7 @@
                 android:layout_weight="1"
                 android:hint="@string/text_to_find"
                 android:inputType="text|textMultiLine"
+                android:maxLength="100000"
                 android:maxLines="2" />
 
             <ImageView
@@ -85,6 +86,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:inputType="text"
+            android:maxLength="100000"
             android:text="/"
             tools:ignore="HardcodedText" />
 
@@ -99,6 +101,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/search_type"
+                android:paddingEnd="4dp"
+                android:paddingStart="4dp"
                 android:textSize="13sp" />
 
             <FrameLayout
@@ -172,4 +176,4 @@
         </LinearLayout>
 
     </LinearLayout>
-</ScrollView>
+</io.github.abdurazaaqmohammed.ui.common.views.DialogScrollView>

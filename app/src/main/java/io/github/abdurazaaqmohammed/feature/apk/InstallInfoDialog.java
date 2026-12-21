@@ -11,6 +11,7 @@ import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.util.Exceptions;
 import io.github.abdurazaaqmohammed.util.io.CopyUtil;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
@@ -71,7 +72,8 @@ public final class InstallInfoDialog {
             case InstallerConfig.INFO_MODE_ALWAYS:
                 return true;
             case InstallerConfig.INFO_MODE_WHEN_SIGNATURE_DIFFERS:
-                return analysis.isDifferentSigner() || isHighRiskScan(analysis);
+                return analysis.isDifferentSigner() || isHighRiskScan(analysis)
+                        || (analysis.installed && analysis.isDowngrade());
             case InstallerConfig.INFO_MODE_NEVER:
             default:
                 return false;
@@ -89,7 +91,7 @@ public final class InstallInfoDialog {
                 .setView(view)
                 .setPositiveButton(R.string.install, null)
                 .setNegativeButton(android.R.string.cancel, null);
-        if (analysis.isDifferentSigner() && analysis.installed) {
+        if (needsUninstallFirst(analysis)) {
             builder.setNeutralButton(R.string.uninstall_and_install, null);
         }
         AlertDialog dialog = showDialog(builder);
@@ -98,8 +100,15 @@ public final class InstallInfoDialog {
         MaterialCheckBox saveData = view.findViewWithTag("saveData");
 
         Button positiveBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        if (analysis.isDifferentSigner() && analysis.installed && !AppReinstaller.canSaveData(activity)) {
-            // Without root, direct install over conflicting signature is guaranteed to fail with INSTALL_FAILED_UPDATE_INCOMPATIBLE
+        boolean downgradeBlocked = analysis.installed && analysis.isDowngrade()
+                && !analysis.isDifferentSigner()
+                && !isPrivilegedDowngradeReady(activity);
+        if (downgradeBlocked
+                || (analysis.isDifferentSigner() && analysis.installed && !AppReinstaller.canSaveData(activity))) {
+            // Direct install is guaranteed to be refused by the system here
+            // (signature conflict, or a version downgrade requested through
+            // the plain installer instead of a privileged one), so only the
+            // uninstall-first path can proceed.
             positiveBtn.setEnabled(false);
             positiveBtn.setAlpha(0.5f);
         } else {
@@ -113,7 +122,7 @@ public final class InstallInfoDialog {
             applyDontShowAgain(activity, dontShow);
             dialog.dismiss();
         });
-        if (analysis.isDifferentSigner() && analysis.installed) {
+        if (needsUninstallFirst(analysis)) {
             boolean canSave = AppReinstaller.canSaveData(activity);
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
                 boolean keepData = canSave && saveData != null && saveData.isChecked();
@@ -138,6 +147,28 @@ public final class InstallInfoDialog {
                 uninstallThenInstall(activity, analysis, keepData, onInstall);
             });
         }
+    }
+
+    /**
+     * Whether a privileged installer could apply the downgrade. UI-thread
+     * safe only: the root half uses the cached availability result because
+     * {@code isRootAvailable} probes {@code su} and can block for seconds.
+     * A root that has not been probed yet conservatively reads as not ready;
+     * uninstall-first remains available.
+     */
+    private static boolean isPrivilegedDowngradeReady(Context context) {
+        try {
+            return (PrivilegeManager.Root.isRootAvailableCached(context)
+                    && PrivilegeManager.Root.isSilentInstallEnabled(context))
+                    || PrivilegeManager.Installer.isShizukuSilentReady(context);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** True when the candidate cannot replace the installed app in place. */
+    private static boolean needsUninstallFirst(ApkInstallAnalysis analysis) {
+        return analysis.installed && (analysis.isDifferentSigner() || analysis.isDowngrade());
     }
 
     private static AlertDialog showDialog(MaterialAlertDialogBuilder builder) {
@@ -187,7 +218,7 @@ public final class InstallInfoDialog {
         root.addView(buildCompactSignatureRow(activity, analysis), matchWrap());
         root.addView(buildCompactHashRow(activity, analysis), matchWrap());
 
-        if (analysis.isDifferentSigner()) {
+        if (needsUninstallFirst(analysis)) {
             root.addView(spacer(activity, 8));
             root.addView(buildWarningCard(activity, analysis), matchWrap());
         }
@@ -218,7 +249,7 @@ public final class InstallInfoDialog {
         optionsRow.setGravity(Gravity.CENTER_VERTICAL);
         optionsRow.setLayoutParams(matchWrap());
 
-        boolean canSave = analysis.isDifferentSigner() && analysis.installed && AppReinstaller.canSaveData(activity);
+        boolean canSave = needsUninstallFirst(analysis) && AppReinstaller.canSaveData(activity);
         if (canSave) {
             MaterialCheckBox saveData = MpFields.checkBox(activity,
                     activity.getString(R.string.install_save_data), true, null);
@@ -508,7 +539,9 @@ public final class InstallInfoDialog {
         content.setPadding(dp(activity, 16), dp(activity, 8), dp(activity, 16), dp(activity, 8));
 
         TextView warning = new TextView(activity);
-        warning.setText(R.string.apk_compare_signature_warning);
+        warning.setText(analysis.isDifferentSigner()
+                ? activity.getString(R.string.apk_compare_signature_warning)
+                : activity.getString(R.string.apk_compare_downgrade_warning));
         warning.setTextColor(errorColor(activity));
         AppFont.applyTo(warning);
         warning.setTextSize(13f);
@@ -623,7 +656,7 @@ public final class InstallInfoDialog {
                     if (!rootAvail) {
                         msg = activity.getString(R.string.install_save_data_failed);
                     } else {
-                        String reason = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                        String reason = Exceptions.briefMessage(e);
                         msg = activity.getString(R.string.install_backup_failed, reason);
                     }
                     AppExecutors.runOnUiIfAlive(activity, () -> new ErrorUtil(activity).showError(new Exception(msg, e)));
@@ -646,7 +679,7 @@ public final class InstallInfoDialog {
                     try {
                         AppReinstaller.restoreDataOrThrow(activity, pkg, archive, owner);
                     } catch (Exception e) {
-                        String reason = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                        String reason = Exceptions.briefMessage(e);
                         String restoreMsg = activity.getString(R.string.install_restore_failed, reason);
                         AppExecutors.runOnUiIfAlive(activity, () -> new ErrorUtil(activity).showError(new Exception(restoreMsg, e)));
                     } finally {

@@ -1,6 +1,7 @@
 package io.github.abdurazaaqmohammed.mcp;
 
 import io.github.abdurazaaqmohammed.util.hash.HashUtil;
+import io.github.abdurazaaqmohammed.util.io.FileUtils;
 
 import android.os.Environment;
 import android.util.Base64;
@@ -22,6 +23,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 
 /**
@@ -306,6 +308,16 @@ public final class McpFileTools {
         return writeBytes(args);
     }
 
+    /** Builds the invalid regex message with the error index when present. */
+    private static String invalidRegexMessage(Exception e) {
+        String message = "Invalid regex: " + e.getMessage();
+        if (e instanceof PatternSyntaxException) {
+            int index = ((PatternSyntaxException) e).getIndex();
+            if (index >= 0) message += " (at index " + index + ")";
+        }
+        return message;
+    }
+
     /** Replace all occurrences (literal or regex) of a substring in a text file. */
     public JsonObject replaceText(JsonObject args) throws McpJson.McpToolException {
         File file = resolveChecked(McpJson.reqStr(args, "path"), true);
@@ -326,7 +338,7 @@ public final class McpFileTools {
             try {
                 pattern = Pattern.compile(oldText);
             } catch (Exception e) {
-                throw new McpJson.McpToolException("Invalid regex: " + e.getMessage());
+                throw new McpJson.McpToolException(invalidRegexMessage(e));
             }
             Matcher matcher = pattern.matcher(text);
             // StringBuffer overload: the StringBuilder variant is API 26+.
@@ -492,7 +504,7 @@ public final class McpFileTools {
             try {
                 namePattern = Pattern.compile(query, caseSensitive ? 0 : Pattern.CASE_INSENSITIVE);
             } catch (Exception e) {
-                throw new McpJson.McpToolException("Invalid regex: " + e.getMessage());
+                throw new McpJson.McpToolException(invalidRegexMessage(e));
             }
         }
         JsonArray matches = new JsonArray();
@@ -734,13 +746,7 @@ public final class McpFileTools {
     }
 
     private static boolean deleteTree(File file) {
-        File[] children = file.listFiles();
-        if (children != null) {
-            for (File child : children) {
-                if (!deleteTree(child)) return false;
-            }
-        }
-        return file.delete();
+        return FileUtils.deleteTreeParallel(file, null);
     }
 
     private static byte[] readAll(File file) throws McpJson.McpToolException {

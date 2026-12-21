@@ -31,6 +31,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
+import io.github.abdurazaaqmohammed.util.Exceptions;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveBrowseUtil;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingSession;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingStore;
@@ -104,6 +105,9 @@ public final class BatchTextReplaceEngine {
         default void onEntry(File archive, String entryName, int scanned) {
         }
 
+        default void onProgress(String label, int done, int total) {
+        }
+
         default boolean isCancelled() {
             return false;
         }
@@ -121,7 +125,7 @@ public final class BatchTextReplaceEngine {
             validateReplacement(find, replacement, regex, matchCase);
         } catch (IllegalArgumentException e) {
             stats.failed = true;
-            stats.error = messageOf(e);
+            stats.error = Exceptions.briefMessage(e);
             return stats.toOutcome();
         }
         String rootCanonical;
@@ -133,8 +137,48 @@ public final class BatchTextReplaceEngine {
         Set<String> visitedDirs = new HashSet<>();
         visitedDirs.add(rootCanonical);
         try {
-            replaceInFolder(root, rootCanonical, visitedDirs, find, replacement, regex, matchCase,
-                    subfolders, apply, progress, stats);
+            List<File> files = new java.util.ArrayList<>();
+            collectFolderFiles(root, rootCanonical, visitedDirs, subfolders, progress, stats, files);
+            int totalFiles = files.size();
+            for (int i = 0; i < totalFiles; i++) {
+                if (stats.cancelled || stats.failed) break;
+                if (checkpoint(progress, stats)) break;
+                File f = files.get(i);
+                if (progress != null) {
+                    progress.onProgress(f.getAbsolutePath(), i + 1, totalFiles);
+                    progress.onFile(f, stats.scanned);
+                }
+                ReplaceResult result;
+                try {
+                    result = replaceInFile(f, find, replacement, regex, matchCase, apply);
+                } catch (TransferCancelledException e) {
+                    stats.cancelled = true;
+                    break;
+                } catch (IOException e) {
+                    if (apply) {
+                        stats.failed = true;
+                        stats.error = "Could not update " + f.getName() + ": " + Exceptions.briefMessage(e);
+                        break;
+                    }
+                    stats.skipped++;
+                    continue;
+                } catch (RuntimeException e) {
+                    if (TransferCancelledException.isCancellation(e)) {
+                        stats.cancelled = true;
+                        break;
+                    }
+                    stats.failed = true;
+                    stats.error = Exceptions.briefMessage(e);
+                    break;
+                }
+                if (result == null) {
+                    stats.skipped++;
+                    continue;
+                }
+                stats.scanned++;
+                stats.occurrences += result.occurrences;
+                if (result.changed) stats.changed++;
+            }
         } catch (TransferCancelledException e) {
             stats.cancelled = true;
         } catch (RuntimeException e) {
@@ -142,16 +186,14 @@ public final class BatchTextReplaceEngine {
                 stats.cancelled = true;
             } else if (!stats.cancelled && !stats.failed) {
                 stats.failed = true;
-                stats.error = messageOf(e);
+                stats.error = Exceptions.briefMessage(e);
             }
         }
         return stats.toOutcome();
     }
 
-    private static void replaceInFolder(File dir, String rootCanonical, Set<String> visitedDirs,
-            String find, String replacement,
-            boolean regex, boolean matchCase, boolean subfolders, boolean apply,
-            Progress progress, Stats stats) {
+    private static void collectFolderFiles(File dir, String rootCanonical, Set<String> visitedDirs,
+            boolean subfolders, Progress progress, Stats stats, List<File> outFiles) {
         if (checkpoint(progress, stats)) return;
         File[] files = dir.listFiles();
         if (files == null) return;
@@ -185,8 +227,7 @@ public final class BatchTextReplaceEngine {
                         stats.skipped++;
                         continue;
                     }
-                    replaceInFolder(f, rootCanonical, visitedDirs, find, replacement, regex,
-                            matchCase, subfolders, apply, progress, stats);
+                    collectFolderFiles(f, rootCanonical, visitedDirs, subfolders, progress, stats, outFiles);
                 }
                 continue;
             }
@@ -195,37 +236,7 @@ public final class BatchTextReplaceEngine {
                 stats.skipped++;
                 continue;
             }
-            if (progress != null) progress.onFile(f, stats.scanned);
-            ReplaceResult result;
-            try {
-                result = replaceInFile(f, find, replacement, regex, matchCase, apply);
-            } catch (TransferCancelledException e) {
-                stats.cancelled = true;
-                return;
-            } catch (IOException e) {
-                if (apply) {
-                    stats.failed = true;
-                    stats.error = "Could not update " + f.getName() + ": " + messageOf(e);
-                    return;
-                }
-                stats.skipped++;
-                continue;
-            } catch (RuntimeException e) {
-                if (TransferCancelledException.isCancellation(e)) {
-                    stats.cancelled = true;
-                    return;
-                }
-                stats.failed = true;
-                stats.error = messageOf(e);
-                return;
-            }
-            if (result == null) {
-                stats.skipped++;
-                continue;
-            }
-            stats.scanned++;
-            stats.occurrences += result.occurrences;
-            if (result.changed) stats.changed++;
+            outFiles.add(f);
         }
     }
 
@@ -277,7 +288,7 @@ public final class BatchTextReplaceEngine {
             validateReplacement(find, replacement, regex, matchCase);
         } catch (IllegalArgumentException e) {
             stats.failed = true;
-            stats.error = messageOf(e);
+            stats.error = Exceptions.briefMessage(e);
             return stats.toOutcome();
         }
         List<FileHeader> headers;
@@ -288,7 +299,7 @@ public final class BatchTextReplaceEngine {
             return stats.toOutcome();
         } catch (Exception e) {
             stats.failed = true;
-            stats.error = "Could not read archive: " + messageOf(e);
+            stats.error = "Could not read archive: " + Exceptions.briefMessage(e);
             return stats.toOutcome();
         }
         // Reject encrypted and split archives up front: neither can be
@@ -313,6 +324,15 @@ public final class BatchTextReplaceEngine {
         }
 
         boolean isApk = hasApkExtension(archive.getName());
+        int totalCandidates = 0;
+        for (FileHeader header : headers) {
+            String name = header.getFileName().replace('\\', '/');
+            if (header.isDirectory() || name.endsWith("/")) continue;
+            if (isApk && isApkSignatureEntry(name)) continue;
+            if (!subfolders && name.contains("/")) continue;
+            if (!isBinaryName(name)) totalCandidates++;
+        }
+        int processedCandidates = 0;
         Map<Integer, ChangedEntry> changedByIndex = new LinkedHashMap<>();
         List<String> signatureEntries = new java.util.ArrayList<>();
         try {
@@ -334,6 +354,8 @@ public final class BatchTextReplaceEngine {
                     stats.skipped++;
                     continue;
                 }
+                processedCandidates++;
+                if (progress != null) progress.onProgress(name, processedCandidates, totalCandidates);
                 byte[] bytes;
                 try (InputStream is = ZipCompat.openEntry(archive, name)) {
                     bytes = readBounded(is);
@@ -345,7 +367,7 @@ public final class BatchTextReplaceEngine {
                     stats.skipped++;
                     if (apply) {
                         stats.failed = true;
-                        stats.error = "Could not read archive entry " + name + ": " + messageOf(e);
+                        stats.error = "Could not read archive entry " + name + ": " + Exceptions.briefMessage(e);
                         break;
                     }
                     continue;
@@ -363,7 +385,7 @@ public final class BatchTextReplaceEngine {
                         stats.cancelled = true;
                     } else {
                         stats.failed = true;
-                        stats.error = messageOf(e);
+                        stats.error = Exceptions.briefMessage(e);
                     }
                     break;
                 }
@@ -382,7 +404,7 @@ public final class BatchTextReplaceEngine {
                         } catch (IOException e) {
                             stats.failed = true;
                             stats.error = "Could not stage replaced entry " + name + ": "
-                                    + messageOf(e);
+                                    + Exceptions.briefMessage(e);
                             break;
                         }
                     }
@@ -402,7 +424,7 @@ public final class BatchTextReplaceEngine {
                     stats.cancelled = true;
                 } else {
                     stats.failed = true;
-                    stats.error = "Could not rewrite archive: " + messageOf(e);
+                    stats.error = "Could not rewrite archive: " + Exceptions.briefMessage(e);
                 }
             }
             return stats.toOutcome();
@@ -414,7 +436,7 @@ public final class BatchTextReplaceEngine {
                 stats.cancelled = true;
             } else if (!stats.failed) {
                 stats.failed = true;
-                stats.error = messageOf(e);
+                stats.error = Exceptions.briefMessage(e);
             }
             return stats.toOutcome();
         } finally {
@@ -450,6 +472,15 @@ public final class BatchTextReplaceEngine {
             List<ArchiveBrowseUtil.RawEntry> baseEntries = ArchiveBrowseUtil.listEntries(
                     archive, ArchiveBrowseUtil.getCachedPassword(archive));
             List<ArchiveBrowseUtil.RawEntry> overlay = ArchiveStagingStore.applyOverlay(stagingSession, baseEntries);
+            int totalCandidates = 0;
+            for (ArchiveBrowseUtil.RawEntry re : overlay) {
+                if (re.isDirectory() || re.path().endsWith("/")) continue;
+                String name = re.path().replace('\\', '/');
+                if (isApk && isApkSignatureEntry(name)) continue;
+                if (!subfolders && name.contains("/")) continue;
+                if (!isBinaryName(name)) totalCandidates++;
+            }
+            int processedCandidates = 0;
             for (ArchiveBrowseUtil.RawEntry re : overlay) {
                 if (stats.cancelled || stats.failed) break;
                 if (checkpoint(progress, stats)) break;
@@ -461,6 +492,8 @@ public final class BatchTextReplaceEngine {
                     stats.skipped++;
                     continue;
                 }
+                processedCandidates++;
+                if (progress != null) progress.onProgress(name, processedCandidates, totalCandidates);
                 ArchiveStagingSession.ResolvedEntry resolved = ArchiveStagingStore.resolveEntry(stagingSession, baseEntries, name);
                 if (resolved == null) continue;
                 byte[] bytes;
@@ -476,7 +509,7 @@ public final class BatchTextReplaceEngine {
                     stats.skipped++;
                     if (apply) {
                         stats.failed = true;
-                        stats.error = "Could not read archive entry " + name + ": " + messageOf(e);
+                        stats.error = "Could not read archive entry " + name + ": " + Exceptions.briefMessage(e);
                         break;
                     }
                     continue;
@@ -494,7 +527,7 @@ public final class BatchTextReplaceEngine {
                         stats.cancelled = true;
                     } else {
                         stats.failed = true;
-                        stats.error = messageOf(e);
+                        stats.error = Exceptions.briefMessage(e);
                     }
                     break;
                 }
@@ -514,7 +547,7 @@ public final class BatchTextReplaceEngine {
                                     stageChangedBytes(archive, result.bytes)));
                         } catch (IOException e) {
                             stats.failed = true;
-                            stats.error = "Could not stage replaced entry " + name + ": " + messageOf(e);
+                            stats.error = "Could not stage replaced entry " + name + ": " + Exceptions.briefMessage(e);
                             break;
                         }
                     }
@@ -538,7 +571,7 @@ public final class BatchTextReplaceEngine {
                 stats.cancelled = true;
             } else if (!stats.failed) {
                 stats.failed = true;
-                stats.error = messageOf(e);
+                stats.error = Exceptions.briefMessage(e);
             }
             return stats.toOutcome();
         } finally {
@@ -956,11 +989,6 @@ public final class BatchTextReplaceEngine {
             throw new IOException("cannot replace archive");
         }
         backup.delete();
-    }
-
-    private static String messageOf(Throwable e) {
-        String message = e.getMessage();
-        return message != null && !message.isEmpty() ? message : e.toString();
     }
 
     private static boolean isBinaryName(String name) {

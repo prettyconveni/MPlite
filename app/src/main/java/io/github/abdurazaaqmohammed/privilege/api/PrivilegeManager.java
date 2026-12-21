@@ -526,6 +526,10 @@ public final class PrivilegeManager {
 
         public static boolean isAndroidDataPath(File f) { return ShizukuFile.isAndroidDataPath(f); }
 
+        public static boolean isRestrictedAndroidDataPath(String path) { return ShizukuFile.isRestrictedAndroidDataPath(path); }
+
+        public static boolean isRestrictedAndroidDataPath(File f) { return ShizukuFile.isRestrictedAndroidDataPath(f); }
+
         public static File[] tryList(Context context, File folder) { return ShizukuFile.tryList(context, folder); }
 
         public static boolean involvesShizukuPath(File src, File dest) { return ShizukuFileOps.involvesShizukuPath(src, dest); }
@@ -552,6 +556,8 @@ public final class PrivilegeManager {
         public static boolean isPrivilegedSilentReady(Context context) { return PrivilegedInstaller.isPrivilegedSilentReady(context); }
 
         public static void installAsync(Context context, List<File> apkFiles, Callback cb) { PrivilegedInstaller.installAsync(context, apkFiles, cb); }
+
+        public static java.util.concurrent.Future<?> installAsyncCancellable(Context context, List<File> apkFiles, Callback cb) { return PrivilegedInstaller.installAsyncCancellable(context, apkFiles, cb); }
 
         public static String lastTrace() { return PrivilegedInstaller.lastTrace(); }
 
@@ -691,6 +697,16 @@ public final class PrivilegeManager {
 
         public static File stageForRead(Context context, String srcAbsPath) throws IOException { return RootStaging.stageForRead(context, srcAbsPath); }
 
+        public static boolean canReadDirectly(File file) { return RootStaging.canReadDirectly(file); }
+
+        public static boolean needsReadableCopy(Context context, File file) { return RootStaging.needsReadableCopy(context, file); }
+
+        public static File ensureReadable(Context context, File file) throws IOException { return RootStaging.ensureReadable(context, file); }
+
+        public static String originOf(File stagedFile) { return RootStaging.originOf(stagedFile); }
+
+        public static String originOf(String stagedPath) { return RootStaging.originOf(stagedPath); }
+
         public static InputStream openInputStream(Context context, File file) throws IOException { return RootStaging.openInputStream(context, file); }
 
         public static void writeBack(Context context, File stagedCopy, String originalAbsPath) throws IOException { RootStaging.writeBack(context, stagedCopy, originalAbsPath); }
@@ -726,31 +742,18 @@ public final class PrivilegeManager {
 
         public static boolean enableAccessibilityForViaElevated(Context context, String serviceClass) { return RootPermissionHelper.enableAccessibilityForViaElevated(context, serviceClass); }
 
+        public static boolean disableAccessibilityViaRoot(Context context) { return RootPermissionHelper.disableAccessibilityViaRoot(context); }
+
         public static boolean tryAutoGrantInspector(Context context) { return RootPermissionHelper.tryAutoGrantInspector(context); }
 
         public static boolean ensureUsageAccess(AppCompatActivity activity) { return RootPermissionHelper.ensureUsageAccess(activity); }
 
     }
 
-    /** 1:1 mirror of the native tool/scan surface: jpegtran JNI and mpio stats. */
+    /** Mirror of the native scan surface: mpio stats and path helpers. */
     public static final class Native {
 
-        /** Type alias so callers import only PrivilegeManager. */
-        public interface ReadyCallback extends NativeToolManager.ReadyCallback {
-        }
-
         public static String deviceAbi() { return NativeToolManager.deviceAbi(); }
-
-        public static void ensureJpegtran(Activity activity, ReadyCallback cb) { NativeToolManager.ensureJpegtran(activity, cb); }
-
-        public static boolean loadJpegtranJni(Context context) { return NativeToolManager.loadJpegtranJni(context); }
-
-        public static void runJpegtranJni(Context context, int op, String src, String dst,
-                                          int cropW, int cropH, int cropX, int cropY) throws Exception {
-            NativeToolManager.runJpegtranJni(context, op, src, dst, cropW, cropH, cropX, cropY);
-        }
-
-        public static String describeFile(File f) { return NativeToolManager.describeFile(f); }
 
         public static DirectoryStats stats(Context context, String path, TransferControl control, long timeoutMs) { return NativeRootManager.stats(context, path, control, timeoutMs); }
 
@@ -815,10 +818,6 @@ public final class PrivilegeManager {
         public static FileUtils.Measure scan(Context context, String path) { return NativeRootManager.scan(context, path); }
 
         public static FileUtils.MeasureSet scan(Context context, List<String> paths) { return NativeRootManager.scan(context, paths); }
-
-        public static File jpegtranBinary(Context context) { return NativeToolManager.jpegtranBinary(context); }
-
-        public static String diagnoseExec(Context context) { return NativeToolManager.diagnoseExec(context); }
 
         public static boolean setExecutableChecked(File f) { return NativeToolManager.setExecutableChecked(f); }
 

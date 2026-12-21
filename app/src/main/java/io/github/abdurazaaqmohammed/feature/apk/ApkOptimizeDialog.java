@@ -37,6 +37,8 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.re.apk.ApkDeepOptimizer;
@@ -45,6 +47,8 @@ import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.InvalidRegexDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.KeyboardUtil;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.ui.main.UIHelper;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
@@ -187,7 +191,7 @@ public final class ApkOptimizeDialog {
         builder.setBackgroundInsetTop(backgroundInset)
                 .setBackgroundInsetBottom(backgroundInset);
         builder.setTitle(R.string.opt)
-                .setView(boundedScroll(dialogContext, ll))
+                .setView(KeyboardUtil.boundedScroll(dialogContext, ll))
                 .setNegativeButton(context.rss.getString(android.R.string.cancel), null)
                 .setPositiveButton(context.rss.getString(R.string.opt), (dialog, which) -> {
                     SignWrapper[] wrapper = new SignWrapper[1];
@@ -216,6 +220,7 @@ public final class ApkOptimizeDialog {
                     }
                 });
         AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        KeyboardUtil.resizeForIme(dialog);
         applyDialogChrome(dialog);
     }
 
@@ -325,6 +330,7 @@ public final class ApkOptimizeDialog {
         MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
         Context dialogContext = builder.getContext();
         TextInputLayout field = MpFields.outlinedText(dialogContext, null, null, false);
+        MpFields.allowLongText(field);
         EditText et = field.getEditText();
         LinearLayout column = new LinearLayout(dialogContext);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -335,19 +341,60 @@ public final class ApkOptimizeDialog {
         builder.setBackgroundInsetTop(backgroundInset)
                 .setBackgroundInsetBottom(backgroundInset);
         builder.setTitle(R.string.add)
-                .setView(boundedScroll(dialogContext, column))
+                .setView(KeyboardUtil.boundedScroll(dialogContext, column))
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(android.R.string.ok, (d2, w2) -> {
-                    String entry = et.getText() == null ? "" : et.getText().toString().trim();
-                    if (!entry.isEmpty() && !filesFiDel.contains(entry)) {
-                        filesFiDel.add(entry);
-                        Collections.sort(filesFiDel);
-                        adapter.notifyDataSetChanged();
-                        updateListHeight(listView, filesFiDel.size(), dialogContext);
-                    }
-                });
+                .setPositiveButton(android.R.string.ok, null);
         AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        KeyboardUtil.resizeForIme(dialog);
         applyDialogChrome(dialog);
+        if (dialog != null && dialog.getButton(AlertDialog.BUTTON_POSITIVE) != null) {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                field.setError(null);
+                String entry = et == null || et.getText() == null ? "" : et.getText().toString().trim();
+                String body = regexRuleBody(entry);
+                if (body != null) {
+                    try {
+                        Pattern.compile(body);
+                    } catch (PatternSyntaxException e) {
+                        String message = e.getIndex() >= 0
+                                ? context.getString(R.string.invalid_regex_at_index, e.getIndex())
+                                : context.getString(R.string.invalid_regex);
+                        field.setError(message);
+                        InvalidRegexDialog.show(context, e);
+                        return;
+                    }
+                }
+                if (!entry.isEmpty() && !filesFiDel.contains(entry)) {
+                    filesFiDel.add(entry);
+                    Collections.sort(filesFiDel);
+                    adapter.notifyDataSetChanged();
+                    updateListHeight(listView, filesFiDel.size(), dialogContext);
+                }
+                dialog.dismiss();
+            });
+        }
+    }
+
+    // Mirror the rule detection in RepackUtil.
+    private static String regexRuleBody(String entry) {
+        if (entry == null || entry.startsWith("assets/")) return null;
+        if (entry.startsWith("re:")) return entry.substring(3);
+        if (entry.startsWith("*") && !hasNonStarRegexSyntax(entry)) return null;
+        return containsRegexSyntax(entry) ? entry : null;
+    }
+
+    private static boolean containsRegexSyntax(String fd) {
+        for (int i = 0; i < fd.length(); i++) {
+            if ("\\[](){}*+?|^$".indexOf(fd.charAt(i)) >= 0) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasNonStarRegexSyntax(String fd) {
+        for (int i = 0; i < fd.length(); i++) {
+            if ("\\[](){}+?|^$".indexOf(fd.charAt(i)) >= 0) return true;
+        }
+        return false;
     }
 
     /**
@@ -379,52 +426,6 @@ public final class ApkOptimizeDialog {
         AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
     }
 
-    /**
-     * Wraps a dialog body in the bounded-scroll precedent (48dp minimum
-     * viewport, 55% cap): AppCompat replaces custom-view LayoutParams
-     * during attachment, so measurement is bounded instead, respecting
-     * the space left by the title/actions.
-     */
-    private static NestedScrollView boundedScroll(Context context, View body) {
-        NestedScrollView scroll = new NestedScrollView(context) {
-            @Override
-            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                int cap55 = Math.round(getResources().getDisplayMetrics().heightPixels * 0.55f);
-                int maxHeight = cap55;
-                if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED) {
-                    int available = MeasureSpec.getSize(heightMeasureSpec);
-                    View buttons = getRootView().findViewById(androidx.appcompat.R.id.buttonPanel);
-                    if (buttons != null && buttons.getVisibility() != View.GONE) {
-                        // AlertDialogLayout reserves only the footer minimum
-                        // before measuring us. Leave room for its full height,
-                        // including the shared action bar's stacked fallback.
-                        available -= Math.max(0, buttons.getMeasuredHeight() - minimumHeight(buttons));
-                    }
-                    maxHeight = Math.min(maxHeight, Math.max(0, available));
-                }
-                // Never let panel/inset accounting collapse the viewport to
-                // nothing: keep a 48dp minimum, still within the 55% cap.
-                int minViewport = Math.min(dp(getContext(), 48), Math.max(1, cap55));
-                maxHeight = Math.max(maxHeight, minViewport);
-                super.onMeasure(widthMeasureSpec,
-                        MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST));
-            }
-        };
-        scroll.setFillViewport(false);
-        scroll.addView(body, new NestedScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return scroll;
-    }
-
-    // Match AlertDialogLayout's minimum-height lookup through a one-child panel.
-    private static int minimumHeight(View view) {
-        if (view.getMinimumHeight() > 0) return view.getMinimumHeight();
-        if (view instanceof ViewGroup group && group.getChildCount() == 1) {
-            return minimumHeight(group.getChildAt(0));
-        }
-        return 0;
-    }
-
     private static int dp(Context context, int value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
@@ -432,9 +433,11 @@ public final class ApkOptimizeDialog {
     private static void runOptimize(MainActivity context, List<File> targets,
                                     boolean deepOpt, boolean delFiles, boolean sign,
                                     SignWrapper wrapper, SharedPreferences settings) {
-        ProgressManager pm = new ProgressManager(context, targets.size() <= 1)
+        ProgressManager pm = new ProgressManager(context, false)
                 .setOperation(R.string.opt)
                 .setFile(targets.get(0))
+                .setProgress(0, 100)
+                .setItems(0, targets.size())
                 .setControllable(true)
                 .keepAliveInBackground()
                 .show();
@@ -448,13 +451,19 @@ public final class ApkOptimizeDialog {
             boolean cancelled = false;
             Throwable lastError = null;
             StringBuilder failures = new StringBuilder();
+            int totalTargets = Math.max(1, targets.size());
             try {
                 for (int i = 0; i < targets.size(); i++) {
                     control.checkpoint();
                     File apk = targets.get(i);
+                    int itemStart = (i * 100) / totalTargets;
+                    int itemEnd = ((i + 1) * 100) / totalTargets;
+                    boolean willSign = sign && wrapper != null;
+                    int splitPct = willSign ? itemStart + ((itemEnd - itemStart) * 80) / 100 : itemEnd;
                     pm.setFile(apk);
+                    pm.setProgress(itemStart, 100);
+                    pm.setItems(i, totalTargets);
                     if (targets.size() > 1) {
-                        pm.setProgress(i, targets.size());
                         String msg = context.rss.getString(R.string.optimizing, apk.getName())
                                 + " (" + (i + 1) + '/' + targets.size() + ')';
                         pm.setText(msg);
@@ -464,17 +473,25 @@ public final class ApkOptimizeDialog {
                         File opt;
                         if (deepOpt) {
                             logger.logMessage(context.rss.getString(R.string.deep_optimize_running));
+                            pm.setProgress(itemStart + ((splitPct - itemStart) * 20) / 100, 100);
                             ApkDeepOptimizer.Result res = ApkDeepOptimizer.optimizeWithReport(
                                     context, apk, filesToDelete, settings, logger, control);
                             opt = res.file;
                             if (res.report.fellBackToRepack) fellBack++;
+                            pm.setProgress(splitPct, 100);
                         } else {
-                            opt = ApkOptimizer.optimize(context, apk, delFiles, settings, logger);
+                            opt = ApkOptimizer.optimize(context, apk, delFiles, settings, logger, control,
+                                    (done, total, name) -> {
+                                        pm.setScaledProgress(done, total, itemStart, splitPct);
+                                        pm.setFile(name);
+                                    });
                         }
-                        if (sign && wrapper != null) {
+                        if (willSign) {
                             control.checkpoint();
-                            wrapper.signApk(opt);
+                            wrapper.signApk(opt, pm, splitPct, itemEnd);
                         }
+                        pm.setProgress(itemEnd, 100);
+                        pm.setItems(i + 1, totalTargets);
                     } catch (TransferCancelledException cancelledEx) {
                         cancelled = true;
                         break;
@@ -524,6 +541,7 @@ public final class ApkOptimizeDialog {
             });
         }, "apk-optimize");
         worker.setDaemon(true);
+        pm.bindThread(worker);
         worker.start();
     }
 }

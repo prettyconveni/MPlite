@@ -13,10 +13,10 @@ import android.graphics.Rect;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
-import android.widget.AutoCompleteTextView;
 import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import androidx.core.graphics.ColorUtils;
@@ -52,6 +52,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.plugins.themes.ThemePacks;
 import io.github.abdurazaaqmohammed.util.misc.SettingsAutoBackupManager;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.theme.BuiltInThemes;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
 
@@ -125,6 +126,14 @@ public class MainSettingsThemeInstrumentedTest {
                     assertEquals(2, pager().getCurrentItem());
                     assertEquals(R.id.nav_general, nav().getSelectedItemId());
                     assertEquals(TAB_IDS.length, nav().getMenu().size());
+                    SeekBar fileSizeSeek = activity.findViewById(R.id.fileSizeSeek);
+                    assertEquals("File size slider keeps its configured maximum", 80,
+                            fileSizeSeek.getMax());
+                    View accentColorRow = activity.findViewById(R.id.accentColorRow);
+                    int minimumTouchTarget = Math.round(48f * activity.getResources()
+                            .getDisplayMetrics().density);
+                    assertTrue("Accent color row meets the 48dp touch target",
+                            accentColorRow.getHeight() >= minimumTouchTarget);
                     int navSurface = pixelAt(screenshot, nav(), 2, nav().getHeight() / 2);
                     for (int i = 0; i < TAB_IDS.length; i++) {
                         assertEquals(TAB_IDS[i], nav().getMenu().getItem(i).getItemId());
@@ -222,7 +231,9 @@ public class MainSettingsThemeInstrumentedTest {
         selectTab(3);
         instrumentation.runOnMainSync(() -> {
             ((EditText) activity.findViewById(R.id.searchHistoryLimitEt)).setText("137");
-            ((AutoCompleteTextView) activity.findViewById(R.id.dateFormatTv)).setText("yyyy/MM/dd", false);
+            View dateFormatSelect = activity.findViewById(R.id.dateFormatSelect);
+            MpFields.resolveSelect(dateFormatSelect).input
+                    .setText("yyyy/MM/dd", false);
             ((EditText) activity.findViewById(R.id.suCommandEt)).setText("su");
             activity.findViewById(R.id.playerModeToggle).performClick();
         });
@@ -344,7 +355,8 @@ public class MainSettingsThemeInstrumentedTest {
                 assertTrue(prefs().getBoolean("right_menu_hide_section_headers", false));
 
                 ((EditText) activity.findViewById(R.id.searchHistoryLimitEt)).setText("137");
-                ((AutoCompleteTextView) activity.findViewById(R.id.dateFormatTv))
+                View dateFormatSelect = activity.findViewById(R.id.dateFormatSelect);
+                MpFields.resolveSelect(dateFormatSelect).input
                         .setText("yyyy/MM/dd", false);
                 ((EditText) activity.findViewById(R.id.suCommandEt)).setText("su");
                 ((CompoundButton) activity.findViewById(R.id.playerModeToggle)).performClick();

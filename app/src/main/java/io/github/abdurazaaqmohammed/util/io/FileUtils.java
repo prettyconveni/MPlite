@@ -32,6 +32,7 @@ import java.io.OutputStream;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
+import java.util.function.Predicate;
 import java.security.KeyStore;
 import java.util.Collection;
 import java.util.List;
@@ -49,6 +50,13 @@ public class FileUtils {
     public interface TransferListener {
         /** A new item is about to be written. {@code destination} may be null. */
         void onFile(File source, File destination);
+
+        /**
+         * Reports the uncompressed/expected size in bytes of the current item
+         * so a per-file progress bar can be drawn. Pass {@code -1} when unknown.
+         */
+        default void onFileSize(long totalBytes) {
+        }
 
         /** {@code count} more bytes were written. */
         void onBytes(long count);
@@ -139,7 +147,7 @@ public class FileUtils {
     public static final String[] ARCHIVE_EXTS = {
             ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".zst", ".zstd", ".tar.zst", ".tzst",
             ".apex", ".capex", ".aar", ".jar", ".deb", ".rpm", ".cpio", ".cbr", ".cbz", ".epub",
-            ".fb2", ".mtz", ".obb", ".pak", ".unitypackage", ".squashfs"
+            ".mtz", ".obb", ".pak", ".unitypackage", ".squashfs"
     };
     public static final String[] TEXT_EXTS = {
             ".txt", ".log", ".xml", ".json", ".html", ".css", ".js", ".mjs", ".ts", ".jsx", ".tsx",
@@ -363,6 +371,65 @@ public class FileUtils {
         return getUnusedFile(new File(file));
     }
 
+    /** User-facing conflict naming styles for duplicate file operations. */
+    public enum ConflictStyle {
+        /** report_1.xlsx, report_2.xlsx … */
+        UNDERSCORE,
+        /** report (1).xlsx, report (2).xlsx … (legacy look) */
+        PAREN,
+        /** report_20261218_164930.xlsx; same-second clashes append _1. */
+        TIMESTAMP
+    }
+
+    /**
+     * Returns a sibling name of {@code name} that {@code exists} does not
+     * know, formatted with the requested conflict style. The caller owns
+     * the existence test so elevated and SAF listings keep working.
+     */
+    public static String getUnusedName(String name, ConflictStyle style,
+            Predicate<String> exists) {
+        if (!exists.test(name)) return name;
+        String base;
+        String dot;
+        int dotAt = name.lastIndexOf('.');
+        if (dotAt > 0) {
+            base = name.substring(0, dotAt);
+            dot = name.substring(dotAt);
+        } else {
+            // Covers extension-less names and dotfiles like .gitignore.
+            base = name;
+            dot = "";
+        }
+        if (style == ConflictStyle.TIMESTAMP) {
+            String stamped = base + '_'
+                    + new java.text.SimpleDateFormat("yyyyMMdd_HHmmss",
+                            java.util.Locale.US).format(new java.util.Date()) + dot;
+            if (!exists.test(stamped)) return stamped;
+            for (int i = 1; i < 1000; i++) {
+                String suffixed = base + '_' + new java.text.SimpleDateFormat(
+                        "yyyyMMdd_HHmmss", java.util.Locale.US)
+                        .format(new java.util.Date()) + '_' + i + dot;
+                if (!exists.test(suffixed)) return suffixed;
+            }
+            // Do not return the clashing name. Use a nanotime suffix.
+            for (;;) {
+                String candidate = base + '_' + System.nanoTime() + dot;
+                if (!exists.test(candidate)) return candidate;
+            }
+        }
+        String separator = style == ConflictStyle.PAREN ? " (" : "_";
+        String closer = style == ConflictStyle.PAREN ? ")" : "";
+        for (int i = 1; i < 10000; i++) {
+            String candidate = base + separator + i + closer + dot;
+            if (!exists.test(candidate)) return candidate;
+        }
+        // Do not return the clashing name. Use a nanotime suffix.
+        for (;;) {
+            String candidate = base + separator + System.nanoTime() + closer + dot;
+            if (!exists.test(candidate)) return candidate;
+        }
+    }
+
     public static void copyFolder(File src, File dest) throws IOException {
         copyFolder(src, dest, null);
     }
@@ -488,7 +555,10 @@ public class FileUtils {
      * without one the original single-shot path is kept untouched.
      */
     public static void copyFile(File sourceFile, File destinationFile, TransferListener listener) throws IOException {
-        if (listener != null) listener.onFile(sourceFile, destinationFile);
+        if (listener != null) {
+            listener.onFile(sourceFile, destinationFile);
+            listener.onFileSize(sourceFile.length());
+        }
         if (sourceFile.getCanonicalFile().equals(destinationFile.getCanonicalFile())) {
             throw new IOException("Source and destination are the same file: " + sourceFile);
         }
@@ -792,6 +862,21 @@ public class FileUtils {
     public static boolean isSymlink(File f) {
         if (f == null) return false;
         return OsConstants.S_ISLNK(lstatMode(f));
+    }
+
+    /**
+     * Returns true when {@code a} and {@code b} name the same file.
+     * Returns false when either argument is null.
+     * The method compares canonical files when possible.
+     * The method compares absolute files when a canonical call fails.
+     */
+    public static boolean sameFile(File a, File b) {
+        if (a == null || b == null) return false;
+        try {
+            return a.getCanonicalFile().equals(b.getCanonicalFile());
+        } catch (IOException e) {
+            return a.getAbsoluteFile().equals(b.getAbsoluteFile());
+        }
     }
 
     private static long safeLength(File f) {

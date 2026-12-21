@@ -7,6 +7,7 @@ import io.github.abdurazaaqmohammed.data.prefs.SearchHistoryHelper;
 import io.github.abdurazaaqmohammed.feature.editor.ColorPreviewHelper;
 import io.github.abdurazaaqmohammed.feature.editor.ColorPreviewLanguageWrapper;
 import io.github.abdurazaaqmohammed.feature.editor.CustomSyntaxManager;
+import io.github.abdurazaaqmohammed.feature.editor.JsonEditorModePolicy;
 import io.github.abdurazaaqmohammed.feature.editor.SyntaxApplyPolicy;
 import io.github.abdurazaaqmohammed.re.apk.ArscTextActivity;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
@@ -15,12 +16,14 @@ import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemePackEditorColors;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.InvalidRegexDialog;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.abdurazaaqmohammed.ui.editor.EditorSettingsActivity;
 import io.github.abdurazaaqmohammed.ui.editor.TextEditorActivity;
 import io.github.abdurazaaqmohammed.ui.editor.symbols.SoraSymbolActionHost;
 import io.github.abdurazaaqmohammed.ui.editor.symbols.SymbolDrawerActivity;
 import io.github.abdurazaaqmohammed.ui.editor.symbols.SymbolDrawerMigration;
+import io.github.abdurazaaqmohammed.util.Exceptions;
 import io.github.abdurazaaqmohammed.util.io.CopyUtil;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
@@ -90,9 +93,9 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import java.util.function.Supplier;
 
-import android.zero.studio.widget.editor.symbolinput.BottomBarMigration;
 import com.zerostudio.idea.widget.editor.symbolinput.v2.SymbolDrawerView;
 import com.zerostudio.idea.widget.editor.symbolinput.v2.model.SymbolAction;
 import com.zerostudio.idea.widget.drawer.action.SymbolActionCancellation;
@@ -243,7 +246,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                                 }
                                 MpFeedback.show(act, getString(R.string.syntax_imported, info.displayName), null);
                             } else {
-                                String reason = err != null && err.getMessage() != null ? err.getMessage() : "";
+                                String reason = Exceptions.briefMessage(err);
                                 MpFeedback.show(act, getString(R.string.syntax_import_failed, reason), null);
                             }
                         });
@@ -1495,6 +1498,9 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             int type = useRegex ? EditorSearcher.SearchOptions.TYPE_REGULAR_EXPRESSION
                     : EditorSearcher.SearchOptions.TYPE_NORMAL;
             startSearch(query, type, !matchCase, true);
+        } catch (PatternSyntaxException e) {
+            // startSearch handles this error. This catch shows the dialog only as a fallback.
+            showInvalidRegexError(e);
         } catch (Exception ignored) {
         }
     }
@@ -1508,6 +1514,8 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                     : wholeWord ? EditorSearcher.SearchOptions.TYPE_WHOLE_WORD
                     : EditorSearcher.SearchOptions.TYPE_NORMAL;
             startSearch(query.toString(), type, !matchCase, true);
+        } catch (PatternSyntaxException e) {
+            showInvalidRegexError(e);
         } catch (Exception e) {
             if (getContext() != null) new ErrorUtil(getActivity()).showError(e);
         }
@@ -1523,18 +1531,28 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             }
             EditorSearcher searcher = editor.getSearcher();
             searcher.setCyclicJumping(true); // Find wraps around instead of dying at the last match
+            searcher.search(query, new EditorSearcher.SearchOptions(type, ignoreCase));
+            // Record the query only after the search starts successfully.
             lastSearchQuery = query;
             lastSearchType = type;
             lastIgnoreCase = ignoreCase;
             if (!query.trim().isEmpty() && getContext() != null) {
                 SearchHistoryHelper.push(requireContext(), SearchHistoryHelper.KEY_EDITOR_SEARCH, query);
             }
-            searcher.search(query, new EditorSearcher.SearchOptions(type, ignoreCase));
             jumpWhenReady(searcher, 0, next);
+        } catch (PatternSyntaxException e) {
+            showInvalidRegexError(e);
         } catch (Exception e) {
             if (getContext() != null) new ErrorUtil(getActivity()).showError(e);
         }
     }
+
+    /** Shows the regex error position and a copyable stack trace. */
+    private void showInvalidRegexError(PatternSyntaxException e) {
+        if (!isAdded() || getContext() == null || getActivity() == null) return;
+        InvalidRegexDialog.show(getActivity(), e);
+    }
+
 
     /**
      * Jumps to the next/previous match, (re)starting the search when the query
@@ -1569,6 +1587,8 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 } catch (Exception ignored) {
                 }
             }, 120);
+        } catch (PatternSyntaxException e) {
+            showInvalidRegexError(e);
         } catch (Exception e) {
             if (getContext() != null) new ErrorUtil(getActivity()).showError(e);
         }
@@ -1622,13 +1642,14 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                             ThemePackEditorColors.DEFAULT_MATCH_HIGHLIGHT);
                 }
                 searcher.setCyclicJumping(true);
+                searcher.search(queryStr, new EditorSearcher.SearchOptions(type, ignoreCase));
+                // Record the query only after the search starts successfully.
                 lastSearchQuery = queryStr;
                 lastSearchType = type;
                 lastIgnoreCase = ignoreCase;
                 if (!queryStr.trim().isEmpty() && getContext() != null) {
                     SearchHistoryHelper.push(requireContext(), SearchHistoryHelper.KEY_EDITOR_SEARCH, queryStr);
                 }
-                searcher.search(queryStr, new EditorSearcher.SearchOptions(type, ignoreCase));
                 editor.postDelayed(() -> ensureSearchReadyAndRun(replaceAll, replacement, 1, gen), 60);
                 return;
             }
@@ -1653,6 +1674,8 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 return;
             }
             MpFeedback.show(requireActivity(), getString(R.string.no_matches_found), null);
+        } catch (PatternSyntaxException e) {
+            showInvalidRegexError(e);
         } catch (Exception e) {
             if (getContext() != null) new ErrorUtil(getActivity()).showError(e);
         }
@@ -1696,11 +1719,18 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         super.onDestroyView();
     }
 
+    // Legacy custom action ids persisted in imported symbol data. These
+    // values are storage format (formerly the deleted v1 module's
+    // BottomBarMigration constants) and must not change.
+    private static final int LEGACY_ACTION_SEARCH = 100;
+    private static final int LEGACY_ACTION_FIND_REPLACE = 101;
+    private static final int LEGACY_ACTION_REPLACE_LINE_CLIPBOARD = 102;
+
     private boolean executeBottomBarCustomAction(int actionId, String text, String secondText, String options) {
-        if (editor == null || (!editor.isEditable() && actionId != BottomBarMigration.ACTION_SEARCH)) return false;
+        if (editor == null || (!editor.isEditable() && actionId != LEGACY_ACTION_SEARCH)) return false;
         try {
             switch (actionId) {
-                case BottomBarMigration.ACTION_SEARCH:
+                case LEGACY_ACTION_SEARCH:
                     // The old behavior ran "find next" on an empty searcher, so
                     // with no visible panel and no text it did nothing at all.
                     // First press opens the search panel and focuses the field;
@@ -1720,11 +1750,11 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                         goToMatch(true);
                     }
                     break;
-                case BottomBarMigration.ACTION_FIND_REPLACE:
+                case LEGACY_ACTION_FIND_REPLACE:
                     // Buttons created before the options feature behaved as regex + match case
                     performFindAndReplace(text, secondText, options == null ? "rc" : options);
                     break;
-                case BottomBarMigration.ACTION_REPLACE_LINE_CLIPBOARD: {
+                case LEGACY_ACTION_REPLACE_LINE_CLIPBOARD: {
                     Cursor cursor = editor.getCursor();
                     Content content = editor.getText();
                     int line = cursor.getLeftLine();
@@ -1814,6 +1844,8 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             CharPosition newEnd = content.getIndexer().getCharPosition(
                     m.start() + replacement.length());
             editor.setSelectionRegion(start.line, start.column, newEnd.line, newEnd.column, 6);
+        } catch (PatternSyntaxException e) {
+            showInvalidRegexError(e);
         } catch (Exception e) {
             new ErrorUtil(getActivity()).showError(e);
         }
@@ -2019,7 +2051,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 AppExecutors.runOnUiIfAlive(act, () -> {
                     if (loadingProgress != null) loadingProgress.setVisibility(View.GONE);
                     if (act != null && isAdded()) {
-                        String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                        String msg = Exceptions.briefMessage(e);
                         MpFeedback.show(act, getString(R.string.format_failed, msg), null);
                     }
                 });
@@ -2202,15 +2234,12 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
     }
 
     private boolean isJsonEditorMode() {
-        if (isSmali || axml) return false;
-        if ("source.json".equals(syntaxPolicy.requestedScope())) return true;
-        return hasJsonExtension(fileName) || hasJsonExtension(title);
-    }
-
-    private static boolean hasJsonExtension(@Nullable String name) {
-        if (name == null) return false;
-        String lower = name.trim().toLowerCase(Locale.ROOT);
-        return lower.endsWith(".json") || lower.endsWith(".geojson") || lower.endsWith(".har");
+        // Content sniffing keeps the entry available when highlighting fell
+        // back to plain text (large/single-line JSON) or the file has no
+        // .json name (content-provider ids). Only the head is read.
+        CharSequence head = editor != null ? editor.getText() : null;
+        return JsonEditorModePolicy.isJson(isSmali, axml, syntaxPolicy.requestedScope(),
+                fileName, title, head);
     }
 
     private void openJsonTranslationMode() {
@@ -2483,7 +2512,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             } catch (Exception e) {
                 Log.e("UnifiedEditor", "Failed to launch syntax import picker", e);
                 if (getActivity() != null) {
-                    String reason = e.getMessage() != null ? e.getMessage() : "";
+                    String reason = Exceptions.briefMessage(e);
                     MpFeedback.show(requireActivity(),
                             getString(R.string.syntax_import_failed, reason), null);
                 }
@@ -2689,7 +2718,15 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         if (arscResourceSyntax) { applyArscResourceSyntax(); return; }
         String autoScope = resolveAutoScope();
         if (largeFileMode) {
-            if (!hasUltraLongLine && ("source.json".equals(autoScope) || "text.xml".equals(autoScope))) {
+            // JSON keeps its grammar even on one ultra-long (minified) line:
+            // that is the common shape of large JSON files, and dropping to
+            // plain text left them without colors and without translation
+            // mode. Bounded by length so a huge single-line document cannot
+            // stall analysis; XML keeps the stricter long-line exclusion.
+            int docLength = editor != null && editor.getText() != null ? editor.getText().length() : 0;
+            boolean jsonOk = "source.json".equals(autoScope) && docLength <= AUTO_WORD_WRAP_MAX_CHARS;
+            boolean xmlOk = !hasUltraLongLine && "text.xml".equals(autoScope);
+            if (jsonOk || xmlOk) {
                 applySyntax(autoScope);
             } else {
                 applySyntax(null);
@@ -2719,7 +2756,16 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 : null;
         if (customScope != null) return customScope;
         String builtIn = detectScope(targetName);
-        return (builtIn != null && (ctx == null || isBuiltInScopeVisible(ctx, builtIn))) ? builtIn : null;
+        if (builtIn != null && (ctx == null || isBuiltInScopeVisible(ctx, builtIn))) return builtIn;
+        // Name-based detection misses extensionless JSON (content-provider
+        // ids, files renamed without extension): sniff the document head so
+        // such files still get JSON highlighting instead of plain text.
+        if (editor != null && editor.getText() != null
+                && JsonEditorModePolicy.looksLikeJson(editor.getText())
+                && (ctx == null || isBuiltInScopeVisible(ctx, "source.json"))) {
+            return "source.json";
+        }
+        return null;
     }
 
     private static String detectScope(String name) {
@@ -2827,7 +2873,11 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 return;
             case APPLY_PLAIN: {
                 Language plain = new EmptyLanguage();
+                boolean wasEditable = editor.getEditable();
                 editor.setEditorLanguage(plain);
+                // Swapping the language must never change whether the user
+                // can tap into the text; plain mode is still an editor.
+                editor.setEditable(wasEditable);
                 syntaxPolicy.onLanguageApplied(plain, syntaxPolicy.currentGeneration());
                 applySchemePreference();
                 return;
@@ -2866,7 +2916,9 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                         // The failure is not recorded as an applied request, so the
                         // next trigger retries the (possibly transient) load.
                         Log.e("UnifiedEditor", "Failed to load syntax for scope: " + finalScope);
+                        boolean wasEditable = editor.getEditable();
                         editor.setEditorLanguage(new ColorPreviewLanguageWrapper(new EmptyLanguage(), editor));
+                        editor.setEditable(wasEditable);
                         syntaxPolicy.onLoadFailed(generation);
                         applySchemePreference();
                     }
@@ -2930,7 +2982,9 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             wrapper.setHighlightSmaliMethods(true);
         }
         syncLanguageTabSize(wrapper, editor.getTabWidth());
+        boolean wasEditable = editor.getEditable();
         editor.setEditorLanguage(wrapper);
+        editor.setEditable(wasEditable);
         // Record what is actually live on the editor so the next applySyntax call
         // can verify it instead of trusting a previously requested scope.
         syntaxPolicy.onLanguageApplied(wrapper, generation);
@@ -3135,6 +3189,11 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
     }
 
         public void navigateTo(int lineNum, String query) { navigateTo(lineNum, -1, query); }
+
+    /** Moves the cursor to a line and column without a search query. */
+    public void navigateToLine(int lineNum, int column) {
+        navigateTo(lineNum, column, null);
+    }
 
     public void navigateTo(final int lineNum, final int column, final String query) {
         navigateTo(lineNum, column, query, 0);

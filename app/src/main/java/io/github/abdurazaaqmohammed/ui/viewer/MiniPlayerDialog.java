@@ -105,7 +105,7 @@ public class MiniPlayerDialog {
             @Override public void onStopTrackingTouch(SeekBar sb) {}
         });
 
-        dialog = DialogUtil.showHorizontal(builder
+        androidx.appcompat.app.AlertDialog ad = builder
                 .setView(view)
                 .setOnDismissListener(d -> {
                     isShowing = false;
@@ -116,7 +116,11 @@ public class MiniPlayerDialog {
                     }
                     isMinimizing = false;
                     isExpanding = false;
-                }));
+                }).create();
+        DialogUtil.markNonFullscreen(ad);
+        ad.show();
+        DialogUtil.keepButtonsHorizontal(ad);
+        dialog = ad;
 
         MediaItem current = playerManager.getCurrentItem();
         if (current != null) {

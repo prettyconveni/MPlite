@@ -12,9 +12,10 @@ import androidx.exifinterface.media.ExifInterface;
 
 import android.graphics.Matrix;
 import android.graphics.Rect;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.format.DateFormat;
 import android.util.Log;
 import android.util.LruCache;
@@ -23,7 +24,6 @@ import android.view.ViewGroup;
 import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -48,22 +48,23 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.slider.Slider;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.Future;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
-import io.github.abdurazaaqmohammed.utils.JpegtranJni;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.abdurazaaqmohammed.util.svg.SvgVectorConverter;
@@ -101,6 +102,8 @@ public class ImageViewerActivity extends BaseActivity {
     private int restoredIndex = -1;
     private float[] restoredZoom;
     private final Set<Integer> checkedPositions = new HashSet<>();
+    private final Map<String, int[]> imageDims = new ConcurrentHashMap<>();
+    private final AtomicInteger imageCacheEpoch = new AtomicInteger();
 
     interface PageProvider {
         int getPage();
@@ -180,21 +183,41 @@ public class ImageViewerActivity extends BaseActivity {
                     .setMessage(getString(R.string.confirm_delete_f, sb))
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(R.string.delete, (dialog, which) -> {
-                        ProgressManager pm = new ProgressManager(this, true).show();
-                        AppExecutors.io().execute(() -> {
-                            if (multi) for (int p : checkedPositions) {
-                                String pathname = imagePaths.get(p);
-                                int size = checkedPositions.size();
-                                pm.setText(getString(R.string.deleting, pathname.substring(pathname.lastIndexOf(File.separatorChar) + 1)));
-                                pm.setProgress(p, size);
-                                new File(pathname).delete();
-                            } else {
-                                pm.setText(getString(R.string.deleting, currName));
-                                pm.setProgress(0, 1);
-                                new File(currPath).delete();
+                        ProgressManager pm = new ProgressManager(this, false)
+                                .setOperation(R.string.delete)
+                                .setCancellable(true)
+                                .setHideable(false)
+                                .show();
+                        Future<?> future = AppExecutors.io().submit(() -> {
+                            try {
+                                if (multi) {
+                                    int size = checkedPositions.size();
+                                    int idx = 0;
+                                    for (int p : checkedPositions) {
+                                        if (pm.isCancelling() || Thread.currentThread().isInterrupted()) break;
+                                        String pathname = imagePaths.get(p);
+                                        pm.setText(getString(R.string.deleting, pathname.substring(pathname.lastIndexOf(File.separatorChar) + 1)));
+                                        pm.setProgress(idx, size);
+                                        pm.setItems(idx, size);
+                                        //noinspection ResultOfMethodCallIgnored
+                                        new File(pathname).delete();
+                                        idx++;
+                                        pm.setProgress(idx, size);
+                                        pm.setItems(idx, size);
+                                    }
+                                } else if (!pm.isCancelling() && !Thread.currentThread().isInterrupted()) {
+                                    pm.setText(getString(R.string.deleting, currName));
+                                    pm.setProgress(0, 1);
+                                    //noinspection ResultOfMethodCallIgnored
+                                    new File(currPath).delete();
+                                    pm.setProgress(1, 1);
+                                }
+                            } finally {
+                                pm.onFinished();
+                                pm.dismiss();
                             }
-                            pm.dismiss();
                         });
+                        pm.bindFuture(future);
                     }));
             applyChrome(confirmDialog);
         });
@@ -244,12 +267,13 @@ public class ImageViewerActivity extends BaseActivity {
             if (!isChecked) checkedPositions.clear();
         });
 
+        pager.setItemAnimator(null);
         snapHelper = new PagerSnapHelper();
         snapHelper.attachToRecyclerView(pager);
 
         ZoomPagerLayoutManager pagerLayout = new ZoomPagerLayoutManager(this);
         pager.setLayoutManager(pagerLayout);
-        pagerAdapter = new ImagePagerAdapter(imagePaths);
+        pagerAdapter = new ImagePagerAdapter(imagePaths, imageDims, imageCacheEpoch);
         pagerAdapter.restoredIndex = restoredIndex;
         pagerAdapter.restoredZoom = restoredZoom;
         pager.setAdapter(pagerAdapter);
@@ -549,7 +573,7 @@ public class ImageViewerActivity extends BaseActivity {
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         // Recreation (theme change etc.) must reopen on the page being read;
-        // the comic scroll position is not derivable elsewhere (§8.101).
+        // the comic scroll position is not derivable elsewhere (آ§8.101).
         int page = comicMode ? getCurrentPage() : currentIndex;
         outState.putInt(STATE_CURRENT_INDEX, page >= 0 ? page : currentIndex);
         if (!comicMode && pager != null) {
@@ -603,35 +627,53 @@ public class ImageViewerActivity extends BaseActivity {
         return Math.abs(firstCenter - mid) < Math.abs(lastCenter - mid) ? first : last;
     }
 
+    private static String logicalPathFor(String path) {
+        try {
+            String origin = PrivilegeManager.Staging.originOf(path);
+            if (origin != null && origin.startsWith("/")) return origin;
+        } catch (Exception ignored) {
+        }
+        return path;
+    }
+
     private void updateForPosition(int pos) {
         if (pos < 0 || pos >= imagePaths.size()) return;
         currentIndex = pos;
         String path = imagePaths.get(pos);
+        String displayPath = logicalPathFor(path);
         File file = new File(path);
-        titleText.setText(file.getName());
+        File displayFile = new File(displayPath);
+        titleText.setText(displayFile.getName());
         counterText.setText((pos + 1) + "/" + imagePaths.size());
 
-        String resolution = "";
-        if (SvgRenderer.isSvgName(path)) {
-            int[] svgSize = SvgRenderer.measureFile(path);
-            if (svgSize != null) {
-                resolution = svgSize[0] + "x" + svgSize[1];
-            }
-        } else {
-            BitmapFactory.Options opts = new BitmapFactory.Options();
-            opts.inJustDecodeBounds = true;
-            BitmapFactory.decodeFile(path, opts);
-            if (opts.outWidth > 0 && opts.outHeight > 0) {
-                resolution = opts.outWidth + "x" + opts.outHeight;
-            }
-        }
-
         String modDate = "";
-        if (file.exists()) {
-            modDate = DateFormat.getDateFormat(this).format(new Date(file.lastModified()));
+        long modified = file.lastModified();
+        if (!displayPath.equals(path)) {
+            long elevated = PrivilegeManager.Files.getMtime(this, displayPath);
+            if (elevated > 0) modified = elevated;
+        }
+        if (modified > 0) {
+            modDate = DateFormat.getDateFormat(this).format(new Date(modified));
         }
 
-        subtitleText.setText(modDate + (resolution.isEmpty() ? "" : "  " + resolution));
+        int[] dims = imageDims.get(path);
+        if (dims != null) {
+            String resolution = dims[0] > 0 && dims[1] > 0 ? dims[0] + "x" + dims[1] : "";
+            subtitleText.setText(modDate + (resolution.isEmpty() ? "" : "  " + resolution));
+        } else {
+            subtitleText.setText(modDate);
+            final String requestedPath = path;
+            AppExecutors.io().execute(() -> {
+                int[] loaded = readImageDims(requestedPath);
+                imageDims.put(requestedPath, loaded != null ? loaded : new int[]{0, 0});
+                AppExecutors.runOnUiIfAlive(ImageViewerActivity.this, () -> {
+                    if (currentIndex >= 0 && currentIndex < imagePaths.size()
+                            && imagePaths.get(currentIndex).equals(requestedPath)) {
+                        updateForPosition(currentIndex);
+                    }
+                });
+            });
+        }
 
         boolean checked = checkedPositions.contains(pos);
         batchCheck.setOnCheckedChangeListener(null);
@@ -645,15 +687,25 @@ public class ImageViewerActivity extends BaseActivity {
     private void showProperties(int pos) {
         if (pos < 0 || pos >= imagePaths.size()) return;
         String path = imagePaths.get(pos);
+        String displayPath = logicalPathFor(path);
         File file = new File(path);
+        File displayFile = new File(displayPath);
+        long size = file.length();
+        long modified = file.lastModified();
+        if (!displayPath.equals(path)) {
+            long elevatedSize = PrivilegeManager.Files.getSize(this, displayPath);
+            if (elevatedSize >= 0) size = elevatedSize;
+            long elevatedMtime = PrivilegeManager.Files.getMtime(this, displayPath);
+            if (elevatedMtime > 0) modified = elevatedMtime;
+        }
 
         StringBuilder sb = new StringBuilder();
-        sb.append("File: ").append(file.getName()).append("\n");
-        sb.append("Path: ").append(file.getAbsolutePath()).append("\n");
-        sb.append("Size: ").append(formatFileSize(file.length())).append("\n");
+        sb.append("File: ").append(displayFile.getName()).append("\n");
+        sb.append("Path: ").append(displayFile.getAbsolutePath()).append("\n");
+        sb.append("Size: ").append(formatFileSize(size)).append("\n");
 
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
-        sb.append("Modified: ").append(sdf.format(new Date(file.lastModified()))).append("\n");
+        sb.append("Modified: ").append(sdf.format(new Date(modified))).append("\n");
 
         if (SvgRenderer.isSvgName(path)) {
             int[] svgSize = SvgRenderer.measureFile(path);
@@ -777,7 +829,14 @@ public class ImageViewerActivity extends BaseActivity {
     }
 
     private void refreshCurrentImage() {
-        if (pagerAdapter != null) pagerAdapter.notifyItemChanged(currentIndex);
+        if (pagerAdapter != null) {
+            if (currentIndex >= 0 && currentIndex < imagePaths.size()) {
+                String path = imagePaths.get(currentIndex);
+                imageDims.remove(path);
+                pagerAdapter.invalidate(path);
+            }
+            pagerAdapter.notifyItemChanged(currentIndex);
+        }
         updateForPosition(currentIndex);
     }
 
@@ -908,96 +967,6 @@ public class ImageViewerActivity extends BaseActivity {
         }
     }
 
-    private void checkNativeTools() {
-        ProgressManager pm = new ProgressManager(this, true).show();
-        AppExecutors.io().execute(() -> {
-            StringBuilder sb = new StringBuilder();
-            sb.append(PrivilegeManager.Native.diagnoseExec(ImageViewerActivity.this));
-            sb.append("ABI: ").append(PrivilegeManager.Native.deviceAbi()).append("\n");
-            File pack = new File(getFilesDir(), "native/native-" + PrivilegeManager.Native.deviceAbi());
-            sb.append("Pack dir: ").append(pack.isDirectory() ? "present" : "missing").append("\n");
-            try {
-                File nativeLibDir = new File(getApplicationInfo().nativeLibraryDir);
-                String[] bundled = nativeLibDir.list((dir, name) ->
-                        name.equals("libperl.so") || name.equals("libjpegtran.so") || name.startsWith("libperl_xs_"));
-                sb.append("Bundled tools: ");
-                if (bundled == null || bundled.length == 0) sb.append("none\n");
-                else {
-                    for (int i = 0; i < bundled.length; i++) {
-                        if (i > 0) sb.append(", ");
-                        sb.append(bundled[i]);
-                    }
-                    sb.append("\n");
-                }
-            } catch (Exception e) {
-                sb.append("Bundled tools: error ").append(e.getMessage()).append("\n");
-            }
-            File jpegtran = PrivilegeManager.Native.jpegtranBinary(this);
-            sb.append("jpegtran: ").append(PrivilegeManager.Native.describeFile(jpegtran)).append("\n");
-            if (jpegtran.isFile()) {
-                try {
-                    System.load(jpegtran.getAbsolutePath());
-                    sb.append("System.load probe: LOADED\n");
-                } catch (Throwable t) {
-                    sb.append("System.load probe: FAILED ").append(t.getMessage()).append("\n");
-                }
-            }
-            if (jpegtran.isFile()) {
-                try {
-                    List<String> cmd = new ArrayList<>();
-                    cmd.add(jpegtran.getAbsolutePath());
-                    Process process = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-                    StringBuilder out = new StringBuilder();
-                    try (BufferedReader br = new BufferedReader(
-                            new InputStreamReader(process.getInputStream()))) {
-                        char[] buf = new char[2048];
-                        int n;
-                        while ((n = br.read(buf)) != -1 && out.length() < 2048) out.append(buf, 0, n);
-                    }
-                    process.waitFor();
-                    String firstLine = out.length() == 0 ? "(no output)" : out.toString().split("\n")[0];
-                    sb.append("jpegtran exec: OK (").append(firstLine.trim()).append(")\n");
-                } catch (Exception e) {
-                    sb.append("jpegtran exec: FAILED ").append(e.getMessage()).append("\n");
-                }
-            }
-            File jniLib = new File(getFilesDir(), "native/" + "native-" + PrivilegeManager.Native.deviceAbi() + "/lib/libjpegtran_jni.so");
-            sb.append("jni lib: ").append(PrivilegeManager.Native.describeFile(jniLib)).append("\n");
-            if (jniLib.isFile()) {
-                try {
-                    if (JpegtranJni.load(jniLib.getAbsolutePath())) {
-                        sb.append("JNI load probe: LOADED\n");
-                    } else {
-                        sb.append("JNI load probe: FAILED\n");
-                    }
-                } catch (Throwable t) {
-                    sb.append("JNI load probe: FAILED ").append(t.getMessage()).append("\n");
-                }
-            }
-            pm.dismiss();
-            String report = sb.toString();
-            AppExecutors.runOnUiIfAlive(ImageViewerActivity.this, () -> {
-                MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
-                Context dialogContext = builder.getContext();
-                // Monospace stays intentional: this is probe report data.
-                TextView text = new TextView(dialogContext);
-                text.setTextSize(13);
-                text.setTypeface(Typeface.MONOSPACE);
-                text.setTextIsSelectable(true);
-                int pad = dp(12);
-                text.setPadding(pad, pad, pad, pad);
-                text.setText(report.trim());
-                int backgroundInset = Extensions.dp2px(dialogContext, 24);
-                builder.setBackgroundInsetTop(backgroundInset)
-                        .setBackgroundInsetBottom(backgroundInset);
-                AlertDialog reportDialog = DialogUtil.showHorizontal(builder
-                        .setTitle(getString(R.string.native_required))
-                        .setView(boundedScroll(dialogContext, text))
-                        .setPositiveButton(android.R.string.ok, null));
-                applyChrome(reportDialog);
-            });
-        });
-    }
 
 
 
@@ -1044,21 +1013,74 @@ public class ImageViewerActivity extends BaseActivity {
     }
 
 
+    private static int[] readImageDims(String path) {
+        try {
+            if (SvgRenderer.isSvgName(path)) {
+                return SvgRenderer.measureFile(path);
+            }
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+            int w = bounds.outWidth;
+            int h = bounds.outHeight;
+            try {
+                int orientation = new ExifInterface(path).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                if (orientation == ExifInterface.ORIENTATION_ROTATE_90
+                        || orientation == ExifInterface.ORIENTATION_ROTATE_270
+                        || orientation == ExifInterface.ORIENTATION_TRANSPOSE
+                        || orientation == ExifInterface.ORIENTATION_TRANSVERSE) {
+                    int swap = w;
+                    w = h;
+                    h = swap;
+                }
+            } catch (Exception ignored) {
+            }
+            return new int[]{w, h};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private static class ImagePagerAdapter extends RecyclerView.Adapter<ImagePagerAdapter.ViewHolder> {
         int restoredIndex = -1;
         float[] restoredZoom;
         private final List<String> paths;
-        private final LruCache<String, Bitmap> bitmapCache = new LruCache<>(4);
+        private final Map<String, int[]> dims;
+        private final AtomicInteger epoch;
+        private final Handler mainHandler = new Handler(Looper.getMainLooper());
+        private final LruCache<String, Bitmap> bitmapCache;
+        private final Set<String> inFlight = new HashSet<>();
+        private final Map<String, ViewHolder> waiting = new java.util.HashMap<>();
         private boolean comicMode;
         private boolean comicFitHeight;
 
-        ImagePagerAdapter(List<String> paths) {
+        ImagePagerAdapter(List<String> paths, Map<String, int[]> dims, AtomicInteger epoch) {
             this.paths = paths;
+            this.dims = dims;
+            this.epoch = epoch;
+            int maxBytes = (int) Math.min(64L * 1024L * 1024L,
+                    Math.max(8L * 1024L * 1024L, Runtime.getRuntime().maxMemory() / 6L));
+            this.bitmapCache = new LruCache<>(maxBytes) {
+                @Override
+                protected int sizeOf(@NonNull String key, @NonNull Bitmap value) {
+                    return Math.max(1, value.getByteCount());
+                }
+            };
         }
 
         void setComicMode(boolean comic) { comicMode = comic; }
 
         void setComicFitHeight(boolean fitHeight) { comicFitHeight = fitHeight; }
+
+        void invalidate(String path) {
+            if (path == null) return;
+            bitmapCache.remove(path);
+            inFlight.remove(path);
+            waiting.remove(path);
+            epoch.incrementAndGet();
+        }
 
         @NonNull @Override
         public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -1073,21 +1095,34 @@ public class ImageViewerActivity extends BaseActivity {
         @Override
         public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
             String path = paths.get(position);
+            if (holder.boundPath != null && !holder.boundPath.equals(path)) {
+                waiting.remove(holder.boundPath, holder);
+            }
+            holder.boundPath = path;
             Bitmap cached = bitmapCache.get(path);
-            Bitmap bitmap = (cached != null && !cached.isRecycled()) ? cached : decodeSampled(path, 2048);
-            if (bitmap != null && cached != bitmap) {
-                bitmapCache.put(path, bitmap);
+            if (cached != null && cached.isRecycled()) {
+                bitmapCache.remove(path);
+                cached = null;
             }
-            if (bitmap != null) {
-                holder.imageView.setImageBitmap(bitmap);
+            int[] known = dims.get(path);
+            int iw = cached != null ? cached.getWidth() : known != null ? known[0] : 0;
+            int ih = cached != null ? cached.getHeight() : known != null ? known[1] : 0;
+            configureHolder(holder, iw, ih);
+            if (cached != null) {
+                applyBitmap(holder, position, cached);
             } else {
-                holder.imageView.setImageResource(android.R.drawable.ic_menu_gallery);
+                holder.imageView.setImageDrawable(null);
+                holder.imageView.resetZoom();
+                waiting.put(path, holder);
+                requestDecode(path, position);
+                preloadNeighbors(position);
             }
+        }
+
+        private void configureHolder(ViewHolder holder, int imageWidth, int imageHeight) {
             holder.row.setComicMode(comicMode);
             holder.row.setComicFitHeight(comicFitHeight);
-            holder.row.setImageSize(
-                    bitmap != null ? bitmap.getWidth() : 0,
-                    bitmap != null ? bitmap.getHeight() : 0);
+            holder.row.setImageSize(imageWidth, imageHeight);
             int height = comicMode
                     ? ViewGroup.LayoutParams.WRAP_CONTENT
                     : ViewGroup.LayoutParams.MATCH_PARENT;
@@ -1099,14 +1134,67 @@ public class ImageViewerActivity extends BaseActivity {
                 lp.height = height;
             }
             holder.itemView.setLayoutParams(lp);
-            holder.imageView.resetZoom();
+        }
+
+        private void applyBitmap(ViewHolder holder, int position, Bitmap bitmap) {
+            holder.imageView.setImageBitmap(bitmap);
             if (position == restoredIndex && restoredZoom != null) {
                 holder.imageView.restoreZoomState(restoredZoom);
                 restoredZoom = null;
             }
         }
 
-        private Bitmap decodeSampled(String path, int maxSize) {
+        private void preloadNeighbors(int position) {
+            preload(position - 1);
+            preload(position + 1);
+        }
+
+        private void preload(int position) {
+            if (position < 0 || position >= paths.size()) return;
+            String path = paths.get(position);
+            Bitmap cached = bitmapCache.get(path);
+            if (cached != null && !cached.isRecycled()) return;
+            requestDecode(path, position);
+        }
+
+        private void requestDecode(String path, int position) {
+            if (inFlight.contains(path)) return;
+            inFlight.add(path);
+            final int startEpoch = epoch.get();
+            AppExecutors.io().execute(() -> {
+                Bitmap decoded = null;
+                try {
+                    decoded = decodeSampled(path, 2048);
+                } catch (Throwable ignored) {
+                }
+                final Bitmap result = decoded;
+                if (result != null) {
+                    dims.put(path, new int[]{result.getWidth(), result.getHeight()});
+                }
+                mainHandler.post(() -> {
+                    inFlight.remove(path);
+                    if (result == null) {
+                        ViewHolder failed = waiting.remove(path);
+                        if (failed != null && path.equals(failed.boundPath)) {
+                            failed.imageView.setImageResource(android.R.drawable.ic_menu_gallery);
+                        }
+                        return;
+                    }
+                    if (epoch.get() != startEpoch) {
+                        result.recycle();
+                        return;
+                    }
+                    bitmapCache.put(path, result);
+                    ViewHolder target = waiting.remove(path);
+                    if (target != null && path.equals(target.boundPath)) {
+                        target.row.setImageSize(result.getWidth(), result.getHeight());
+                        applyBitmap(target, position, result);
+                    }
+                });
+            });
+        }
+
+        private static Bitmap decodeSampled(String path, int maxSize) {
             if (SvgRenderer.isSvgName(path)) {
                 return SvgRenderer.decodeViewerBitmap(path, maxSize);
             }
@@ -1153,6 +1241,7 @@ public class ImageViewerActivity extends BaseActivity {
         static class ViewHolder extends RecyclerView.ViewHolder {
             final ComicRow row;
             final ZoomableImageView imageView;
+            String boundPath;
             ViewHolder(ComicRow row, ZoomableImageView imageView) {
                 super(row);
                 this.row = row;

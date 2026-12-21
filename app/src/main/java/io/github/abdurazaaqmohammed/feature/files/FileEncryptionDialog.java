@@ -20,12 +20,15 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.Future;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.KeyboardUtil;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
@@ -40,6 +43,19 @@ public final class FileEncryptionDialog {
     private static void feedback(MainActivity activity, CharSequence message) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
+    /** Files-setting naming style applied to encryption output files. */
+    private static io.github.abdurazaaqmohammed.util.io.FileUtils.ConflictStyle conflictStyle(
+            MainActivity activity) {
+        String saved = UiPrefs.conflictNamingStyle(activity);
+        if (UiPrefs.CONFLICT_NAMING_PAREN.equals(saved)) {
+            return io.github.abdurazaaqmohammed.util.io.FileUtils.ConflictStyle.PAREN;
+        }
+        if (UiPrefs.CONFLICT_NAMING_TIMESTAMP.equals(saved)) {
+            return io.github.abdurazaaqmohammed.util.io.FileUtils.ConflictStyle.TIMESTAMP;
+        }
+        return io.github.abdurazaaqmohammed.util.io.FileUtils.ConflictStyle.UNDERSCORE;
     }
 
     private static void feedback(MainActivity activity, @androidx.annotation.StringRes int resId) {
@@ -92,11 +108,12 @@ public final class FileEncryptionDialog {
         int backgroundInset = dp(dialogContext, 24);
         builder.setBackgroundInsetTop(backgroundInset)
                 .setBackgroundInsetBottom(backgroundInset);
-        builder.setView(boundedScroll(dialogContext, column));
+        builder.setView(KeyboardUtil.boundedScroll(dialogContext, column));
 
         AlertDialog dialog = DialogUtil.showHorizontal(
                 builder.setPositiveButton(R.string.encrypt_file, null));
         if (dialog != null) {
+            KeyboardUtil.resizeForIme(dialog);
             applyDialogChrome(dialog);
             // showHorizontal already showed the dialog, so install now; the
             // listener reinstalls on any re-show. This keeps validation open.
@@ -155,11 +172,12 @@ public final class FileEncryptionDialog {
         int backgroundInset = dp(dialogContext, 24);
         builder.setBackgroundInsetTop(backgroundInset)
                 .setBackgroundInsetBottom(backgroundInset);
-        builder.setView(boundedScroll(dialogContext, column));
+        builder.setView(KeyboardUtil.boundedScroll(dialogContext, column));
 
         AlertDialog dialog = DialogUtil.showHorizontal(
                 builder.setPositiveButton(R.string.decrypt_file, null));
         if (dialog != null) {
+            KeyboardUtil.resizeForIme(dialog);
             applyDialogChrome(dialog);
             // showHorizontal already showed the dialog, so install now; the
             // listener reinstalls on any re-show. This keeps validation open.
@@ -200,80 +218,72 @@ public final class FileEncryptionDialog {
         AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
     }
 
-    // Match AlertDialogLayout's minimum-height lookup through a one-child panel.
-    private static int minimumHeight(View view) {
-        if (view.getMinimumHeight() > 0) return view.getMinimumHeight();
-        if (view instanceof ViewGroup group && group.getChildCount() == 1) {
-            return minimumHeight(group.getChildAt(0));
-        }
-        return 0;
-    }
-
-    private static NestedScrollView boundedScroll(Context context, View body) {
-        NestedScrollView scroll = new NestedScrollView(context) {
-            @Override
-            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                int cap55 = Math.round(getResources().getDisplayMetrics().heightPixels * 0.55f);
-                int maxHeight = cap55;
-                if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED) {
-                    int available = MeasureSpec.getSize(heightMeasureSpec);
-                    View buttons = getRootView().findViewById(androidx.appcompat.R.id.buttonPanel);
-                    if (buttons != null && buttons.getVisibility() != View.GONE) {
-                        // AlertDialogLayout reserves only the footer minimum
-                        // before measuring us. Leave room for its full height,
-                        // including the shared action bar's stacked fallback.
-                        available -= Math.max(0, buttons.getMeasuredHeight() - minimumHeight(buttons));
-                    }
-                    maxHeight = Math.min(maxHeight, Math.max(0, available));
-                }
-                // Never let panel/inset accounting collapse the viewport to
-                // nothing: keep a 48dp minimum, still within the 55% cap.
-                int minViewport = Math.min(dp(getContext(), 48), Math.max(1, cap55));
-                maxHeight = Math.max(maxHeight, minViewport);
-                super.onMeasure(widthMeasureSpec,
-                        MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST));
-            }
-        };
-        scroll.setFillViewport(false);
-        scroll.addView(body, new NestedScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return scroll;
-    }
-
     private static void run(MainActivity activity, List<File> files, char[] secret,
                             boolean encrypt, Runnable onFinished) {
-        ProgressManager progress = new ProgressManager(activity, true).show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager progress = new ProgressManager(activity, false)
+                .setOperation(encrypt ? R.string.encrypt_file : R.string.decrypt_file)
+                .setText(activity.getString(
+                        encrypt ? R.string.encrypt_in_progress : R.string.decrypt_in_progress,
+                        files.isEmpty() ? "" : files.get(0).getName()))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        Future<?> future = AppExecutors.io().submit(() -> {
             int done = 0;
             String firstFailure = null;
             try {
-                for (File source : files) {
-                    AppExecutors.runOnUiIfAlive(activity, () -> {
-                        if (progress != null) {
-                            progress.setText(activity.getString(
-                                    encrypt ? R.string.encrypt_in_progress : R.string.decrypt_in_progress,
-                                    source.getName()));
-                        }
-                    });
+                int total = files.size();
+                progress.setProgress(0, Math.max(1, total));
+                progress.setItems(0, total);
+                for (int i = 0; i < total; i++) {
+                    if (progress.isCancelling() || Thread.currentThread().isInterrupted()) break;
+                    File source = files.get(i);
+                    progress.setText(activity.getString(
+                            encrypt ? R.string.encrypt_in_progress : R.string.decrypt_in_progress,
+                            source.getName()));
+                    File target = null;
                     try {
                         File wanted = encrypt
                                 ? FileEncryptionTool.defaultEncryptedFile(source)
                                 : FileEncryptionTool.defaultDecryptedFile(source);
-                        File target = FileEncryptionTool.uniqueTarget(wanted);
+                        target = FileEncryptionTool.uniqueTarget(wanted,
+                                conflictStyle(activity));
                         if (encrypt) FileEncryptionTool.encrypt(source, target, secret);
                         else FileEncryptionTool.decrypt(source, target, secret);
+                        if (progress.isCancelling() || Thread.currentThread().isInterrupted()) {
+                            if (target.exists()) target.delete();
+                            break;
+                        }
                         done++;
                     } catch (IOException e) {
+                        if (progress.isCancelling() || Thread.currentThread().isInterrupted()) {
+                            if (target != null && target.exists()) target.delete();
+                            break;
+                        }
                         if (firstFailure == null) firstFailure = e.getMessage();
                     }
+                    progress.setProgress(i + 1, total);
+                    progress.setItems(i + 1, total);
                 }
             } finally {
                 Arrays.fill(secret, '\0');
+                progress.onFinished();
+                progress.dismiss();
             }
             final int succeeded = done;
             final String failure = firstFailure;
             AppExecutors.runOnUiIfAlive(activity, () -> {
-                if (progress != null) progress.dismiss();
+                if (progress.isCancelling()) {
+                    if (succeeded > 0) {
+                        feedback(activity, activity.getString(
+                                encrypt ? R.string.encrypt_done_count : R.string.decrypt_done_count,
+                                succeeded));
+                    } else {
+                        feedback(activity, R.string.op_cancelled);
+                    }
+                    if (succeeded > 0 && onFinished != null) onFinished.run();
+                    return;
+                }
                 if (succeeded > 0) {
                     feedback(activity, activity.getString(
                             encrypt ? R.string.encrypt_done_count : R.string.decrypt_done_count,
@@ -290,6 +300,7 @@ public final class FileEncryptionDialog {
                 if (onFinished != null) onFinished.run();
             });
         });
+        progress.bindFuture(future);
     }
 
     private static List<File> regularFiles(List<File> files) {

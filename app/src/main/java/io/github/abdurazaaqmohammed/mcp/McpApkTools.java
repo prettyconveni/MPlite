@@ -798,6 +798,7 @@ public final class McpApkTools {
         } else {
             String pkg = null;
             try (ApkModule module = ApkModule.loadApkFile(apk)) {
+                module.setLoadDefaultFramework(false);
                 pkg = module.getPackageName();
             } catch (Exception e) {
                 throw new McpJson.McpToolException("Cannot read APK: " + e.getMessage());
@@ -868,7 +869,7 @@ public final class McpApkTools {
         String keyPath = prefs.getString("keyPath", null);
         if (keyPath != null && !keyPath.isEmpty() && new File(keyPath).isFile()
                 && !keyPath.endsWith("debug.keystore")) {
-            String keyPass = PasswordEncryptor.decryptString(
+            String keyPass = PasswordEncryptor.tryDecryptString(
                     prefs.getString("keyPass", ""));
             if (keyPass != null && !keyPass.isEmpty()) {
                 return new SignWrapper(keyPath, keyPass, true, true, true, false);

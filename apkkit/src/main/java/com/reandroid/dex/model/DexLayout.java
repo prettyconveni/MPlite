@@ -15,6 +15,7 @@
  */
 package com.reandroid.dex.model;
 
+import com.reandroid.apk.DexTaskContext;
 import com.reandroid.common.Origin;
 import com.reandroid.dex.base.DexException;
 import com.reandroid.dex.common.AccessFlag;
@@ -372,7 +373,7 @@ public class DexLayout implements DexClassModule, Closeable,
         CountDownLatch done = new CountDownLatch(1);
         Thread consumer = new Thread(() -> {
             try {
-                while (true) {
+                while (!DexTaskContext.isCancelled()) {
                     SmaliClass smaliClass = queue.poll(200, TimeUnit.MILLISECONDS);
                     if (smaliClass != null) {
                         if (failure.get() == null) {
@@ -391,6 +392,7 @@ public class DexLayout implements DexClassModule, Closeable,
             }
         }, "smali-parse-intern");
         consumer.start();
+        final int totalFiles = files.size();
         Thread[] producers = new Thread[threads];
         for (int t = 0; t < threads; t++) {
             final int index = t;
@@ -398,7 +400,10 @@ public class DexLayout implements DexClassModule, Closeable,
                 int count = 0;
                 try {
                     for (File file : files) {
-                        if (count++ % threads != index || failure.get() != null) {
+                        if (DexTaskContext.isCancelled() || failure.get() != null) {
+                            break;
+                        }
+                        if (count++ % threads != index) {
                             continue;
                         }
                         SmaliReader reader = SmaliReader.of(file);
@@ -406,10 +411,11 @@ public class DexLayout implements DexClassModule, Closeable,
                         SmaliClass smaliClass = new SmaliClass();
                         smaliClass.parse(reader);
                         while (!queue.offer(smaliClass, 200, TimeUnit.MILLISECONDS)) {
-                            if (failure.get() != null) {
+                            if (failure.get() != null || DexTaskContext.isCancelled()) {
                                 break;
                             }
                         }
+                        DexTaskContext.reportProgress(count, totalFiles);
                     }
                 } catch (Throwable e) {
                     failure.compareAndSet(null, e);
@@ -419,16 +425,7 @@ public class DexLayout implements DexClassModule, Closeable,
             }, "smali-parse-" + t);
             producers[t].start();
         }
-        for (Thread producer : producers) {
-            try {
-                producer.join();
-            } catch (InterruptedException ignored) {
-            }
-        }
-        try {
-            done.await();
-        } catch (InterruptedException ignored) {
-        }
+        DexTaskContext.awaitProducersAndLatch(producers, consumer, done, failure);
         IOException error = null;
         Throwable thrown = failure.get();
         if (thrown != null) {
@@ -482,6 +479,7 @@ public class DexLayout implements DexClassModule, Closeable,
         SmaliFileNameFactory fileNameFactory = new SmaliFileNameFactory(root);
         Iterator<ClassId> iterator = getItems(SectionType.CLASS_ID);
         while (iterator.hasNext()) {
+            DexTaskContext.checkCancelled();
             ClassId classId = iterator.next();
             File file = fileNameFactory.getUniqueFilenameForClass(classId.getKey());
             writer.setWriter(file);
@@ -509,11 +507,11 @@ public class DexLayout implements DexClassModule, Closeable,
         }
         AtomicInteger next = new AtomicInteger(0);
         AtomicInteger failure = new AtomicInteger(0);
-        IOException[] error = new IOException[1];
+        Throwable[] error = new Throwable[1];
         Thread[] workers = new Thread[threads];
         for (int t = 0; t < threads; t++) {
             workers[t] = new Thread(() -> {
-                while (failure.get() == 0) {
+                while (failure.get() == 0 && !DexTaskContext.isCancelled()) {
                     int index = next.getAndIncrement();
                     if (index >= size) {
                         return;
@@ -531,7 +529,10 @@ public class DexLayout implements DexClassModule, Closeable,
                             } catch (IOException ignored) {
                             }
                         }
-                    } catch (IOException ex) {
+                        DexTaskContext.reportProgress(index + 1, size);
+                    } catch (Throwable ex) {
+                        // Record Error and RuntimeException too. A dead worker
+                        // must not look like a finished write to the caller.
                         if (failure.compareAndSet(0, 1)) {
                             error[0] = ex;
                         }
@@ -543,20 +544,26 @@ public class DexLayout implements DexClassModule, Closeable,
         for (Thread worker : workers) {
             worker.start();
         }
-        for (Thread worker : workers) {
-            try {
-                worker.join();
-            } catch (InterruptedException ignored) {
-            }
-        }
+        DexTaskContext.awaitThreads(workers, failure);
         if (error[0] != null) {
-            throw error[0];
+            Throwable failureError = error[0];
+            if (failureError instanceof IOException) {
+                throw (IOException) failureError;
+            }
+            if (failureError instanceof Error) {
+                throw (Error) failureError;
+            }
+            if (failureError instanceof RuntimeException) {
+                throw (RuntimeException) failureError;
+            }
+            throw new IOException(failureError);
         }
     }
     private void writeSmaliSequential(SmaliWriterSetting writerSetting, File root) throws IOException {
         SmaliFileNameFactory fileNameFactory = new SmaliFileNameFactory(root);
         Iterator<ClassId> iterator = getItems(SectionType.CLASS_ID);
         while (iterator.hasNext()) {
+            DexTaskContext.checkCancelled();
             ClassId classId = iterator.next();
             SmaliWriter writer = new SmaliWriter(writerSetting);
             writer.setWriter(fileNameFactory.getUniqueFilenameForClass(classId.getKey()));

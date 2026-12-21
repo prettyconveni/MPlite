@@ -39,6 +39,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import io.github.abdurazaaqmohammed.util.Exceptions;
+import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.PathGuards;
 import io.github.abdurazaaqmohammed.util.io.ShizukuTraversablePaths;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
@@ -159,8 +161,8 @@ public class ShizukuFileService extends IFileService.Stub {
                 } catch (Throwable ignored) {
                 }
             }
-            fail(describe(t));
-            return "err:" + describe(t);
+            fail(Exceptions.briefMessage(t));
+            return "err:" + Exceptions.briefMessage(t);
         }
 
         // The commit result arrives asynchronously: listening to it is the only
@@ -198,9 +200,7 @@ public class ShizukuFileService extends IFileService.Stub {
                 for (File f : files) {
                     try (OutputStream out = session.openWrite(f.getName(), 0, f.length());
                          InputStream in = new FileInputStream(f)) {
-                        byte[] buf = new byte[65536];
-                        int n;
-                        while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                        FileUtils.copyFile(in, out);
                         session.fsync(out);
                     }
                 }
@@ -232,8 +232,8 @@ public class ShizukuFileService extends IFileService.Stub {
                 installer.abandonSession(committedSession);
             } catch (Throwable ignored) {
             }
-            fail(describe(t));
-            return "err:" + describe(t);
+            fail(Exceptions.briefMessage(t));
+            return "err:" + Exceptions.briefMessage(t);
         } finally {
             if (receiver != null) {
                 try {
@@ -393,11 +393,6 @@ public class ShizukuFileService extends IFileService.Stub {
             f.setInt(params, uid);
         } catch (Throwable ignored) {
         }
-    }
-
-    private static String describe(Throwable t) {
-        String m = t.getMessage();
-        return m == null || m.isEmpty() ? t.getClass().getSimpleName() : m;
     }
 
     @Override
@@ -727,9 +722,7 @@ public class ShizukuFileService extends IFileService.Stub {
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) return false;
         try (InputStream in = new FileInputStream(src);
              OutputStream out = new FileOutputStream(dst)) {
-            byte[] buf = new byte[65536];
-            int n;
-            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            FileUtils.copyFile(in, out);
         } catch (Exception e) {
             fail(e.getMessage());
             return false;

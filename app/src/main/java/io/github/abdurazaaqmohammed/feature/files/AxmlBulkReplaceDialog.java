@@ -26,6 +26,8 @@ import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.InvalidRegexDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.KeyboardUtil;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
@@ -103,6 +105,7 @@ public final class AxmlBulkReplaceDialog {
                 dialogContext.getString(R.string.axml_replace_find), null, false);
         EditText findInput = findBox.getEditText();
         findInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        MpFields.allowLongText(findBox);
         LinearLayout.LayoutParams findLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         findLp.topMargin = dp(dialogContext, 8);
@@ -111,6 +114,7 @@ public final class AxmlBulkReplaceDialog {
                 dialogContext.getString(R.string.axml_replace_with), null, false);
         EditText replaceInput = replaceBox.getEditText();
         replaceInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        MpFields.allowLongText(replaceBox);
         LinearLayout.LayoutParams replaceLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         replaceLp.topMargin = dp(dialogContext, 8);
@@ -155,31 +159,7 @@ public final class AxmlBulkReplaceDialog {
         root.addView(regexCheck);
         root.addView(caseCheck);
 
-        // Bound measurement because AppCompat replaces custom-view LayoutParams.
-        NestedScrollView scroll = new NestedScrollView(dialogContext) {
-            @Override
-            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                int cap55 = Math.round(getResources().getDisplayMetrics().heightPixels * 0.55f);
-                int maxHeight = cap55;
-                if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED) {
-                    int available = MeasureSpec.getSize(heightMeasureSpec);
-                    View buttons = getRootView().findViewById(androidx.appcompat.R.id.buttonPanel);
-                    if (buttons != null && buttons.getVisibility() != View.GONE) {
-                        // AlertDialogLayout initially reserves only the footer minimum.
-                        available -= Math.max(0, buttons.getMeasuredHeight() - minimumHeight(buttons));
-                    }
-                    maxHeight = Math.min(maxHeight, Math.max(0, available));
-                }
-                int minViewport = Math.min(Extensions.dp2px(getContext(), 48),
-                        Math.max(1, cap55));
-                maxHeight = Math.max(maxHeight, minViewport);
-                super.onMeasure(widthMeasureSpec,
-                        MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST));
-            }
-        };
-        scroll.setFillViewport(false);
-        scroll.addView(root, new NestedScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        NestedScrollView scroll = KeyboardUtil.boundedScroll(dialogContext, root);
 
         int backgroundInset = Extensions.dp2px(dialogContext, 24);
         builder.setBackgroundInsetTop(backgroundInset)
@@ -191,6 +171,7 @@ public final class AxmlBulkReplaceDialog {
                 .setNegativeButton(android.R.string.cancel, null)
                 .create();
         DialogUtil.keepButtonsHorizontal(dialog);
+        KeyboardUtil.resizeForIme(dialog);
         dialog.show();
         applyChrome(dialog);
 
@@ -234,7 +215,10 @@ public final class AxmlBulkReplaceDialog {
                         BatchTextReplaceEngine.buildPattern(find, true, caseCheck.isChecked());
                     }
                 } catch (PatternSyntaxException e) {
-                    findBox.setError(activity.getString(R.string.invalid_regex));
+                    findBox.setError(e.getIndex() >= 0
+                            ? activity.getString(R.string.invalid_regex_at_index, e.getIndex())
+                            : activity.getString(R.string.invalid_regex));
+                    InvalidRegexDialog.show(activity, e);
                     return;
                 } catch (IllegalArgumentException e) {
                     replaceBox.setError(activity.getString(
@@ -247,13 +231,13 @@ public final class AxmlBulkReplaceDialog {
             AxmlBulkReplaceEngine.Options options = new AxmlBulkReplaceEngine.Options(
                     selected, find, replacement, regex, matchCase);
 
-            ProgressManager pm = new ProgressManager(activity, true)
+            ProgressManager pm = new ProgressManager(activity, false)
                     .setOperation(R.string.axml_replace_scanning)
                     .setControllable(true)
                     .setConfirmCancel(false)
                     .show();
             TransferControl control = pm.control();
-            AppExecutors.io().execute(() -> {
+            java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
                 AxmlBulkReplaceEngine.Outcome outcome;
                 try {
                     outcome = AxmlBulkReplaceEngine.run(targetArchive, activity,
@@ -299,19 +283,20 @@ public final class AxmlBulkReplaceDialog {
                     applyChrome(confirmation);
                 });
             });
+            pm.bindFuture(future);
         });
     }
 
     private static void runApply(MainActivity activity, File archive,
             AxmlBulkReplaceEngine.Options options, boolean isPane1) {
-        ProgressManager pm = new ProgressManager(activity, true)
+        ProgressManager pm = new ProgressManager(activity, false)
                 .setOperation(R.string.axml_replace)
                 .setControllable(true)
                 .setConfirmCancel(false)
                 .show();
         TransferControl control = pm.control();
         final boolean deferStage = archive != null && ArchiveStagingStore.shouldStage(activity, archive);
-        AppExecutors.io().execute(() -> {
+        java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
             AxmlBulkReplaceEngine.Outcome outcome;
             ArchiveStagingSession stagingSession = null;
             try {
@@ -361,6 +346,7 @@ public final class AxmlBulkReplaceDialog {
                 }
             });
         });
+        pm.bindFuture(future);
     }
 
     private static void showFailed(MainActivity activity, AxmlBulkReplaceEngine.Outcome outcome) {
@@ -375,7 +361,17 @@ public final class AxmlBulkReplaceDialog {
             @Override
             public void onFile(String entryName, int scanned) {
                 pm.setText(entryName);
-                pm.setItems(scanned, 0);
+            }
+
+            @Override
+            public void onProgress(String entryName, int done, int total) {
+                pm.setText(entryName);
+                if (total > 0) {
+                    pm.setProgress(Math.min(done, total), total);
+                    pm.setItems(done, total);
+                } else {
+                    pm.setItems(done, 0);
+                }
             }
 
             @Override
@@ -392,15 +388,6 @@ public final class AxmlBulkReplaceDialog {
 
     private static String text(EditText edit) {
         return edit.getText() != null ? edit.getText().toString() : "";
-    }
-
-    // Match AlertDialogLayout's minimum-height lookup through a one-child panel.
-    private static int minimumHeight(View view) {
-        if (view.getMinimumHeight() > 0) return view.getMinimumHeight();
-        if (view instanceof ViewGroup group && group.getChildCount() == 1) {
-            return minimumHeight(group.getChildAt(0));
-        }
-        return 0;
     }
 
     private static TextView smallLabel(Context context) {

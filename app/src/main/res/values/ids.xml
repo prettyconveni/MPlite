@@ -3,6 +3,8 @@
     <!-- ARSC editors: toolbar menu items (also used as anchor view lookup, so they
          must be real resource ids, never small ints that can collide) -->
     <item name="arsc_menu_save" type="id" />
+    <!-- Image editor toolbar save item (long press saves a copy). -->
+    <item name="image_editor_save" type="id" />
     <item name="arsc_menu_more" type="id" />
     <!-- ARSC Plus: fragment container for the Sora text editor -->
     <item name="arsc_text_editor_container" type="id" />
@@ -26,4 +28,10 @@
     <!-- Web Preview Studio library search: MpFields uniquifies its edit-text
          id, so the stable resource id is restored programmatically -->
     <item name="wp_library_search" type="id" />
+    <!-- Activity recording overlay action buttons are created with UiButtons. -->
+    <item name="inspectBtn" type="id" />
+    <item name="closeBtn" type="id" />
+    <item name="settingsBtn" type="id" />
+    <item name="minimizeBtn" type="id" />
+    <item name="minimizedBubble" type="id" />
 </resources>

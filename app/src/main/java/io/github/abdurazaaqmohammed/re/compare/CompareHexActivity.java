@@ -36,6 +36,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Future;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.re.diff.FileHexSource;
@@ -45,6 +46,7 @@ import io.github.abdurazaaqmohammed.ui.UiFields;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.KeyboardUtil;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
@@ -207,17 +209,17 @@ public class CompareHexActivity extends BaseActivity {
             return;
         }
         progressBar.setVisibility(View.VISIBLE);
-        final ProgressManager progress = new ProgressManager(this, true);
+        final ProgressManager progress = new ProgressManager(this, false);
         // The engine checkpoints this control, so pause/cancel are real.
         progress.setControllable(true);
         progress.setText(getString(R.string.hex_diff_loading));
         progressManager = progress;
         progress.show();
 
-        AppExecutors.io().execute(() -> {
+        Future<?> future = AppExecutors.io().submit(() -> {
             try (HexSource left = FileHexSource.open(new File(path1));
                  HexSource right = FileHexSource.open(new File(path2))) {
-                HexDiffEngine.Result compared = HexDiffEngine.compare(left, right, progress.control());
+                HexDiffEngine.Result compared = HexDiffEngine.compare(left, right, progress.control(), progress::setBytes);
                 AppExecutors.runOnUiIfAlive(this, () -> install(compared));
             } catch (Exception e) {
                 AppExecutors.runOnUiIfAlive(this, () -> {
@@ -232,10 +234,12 @@ public class CompareHexActivity extends BaseActivity {
                 });
             }
         });
+        progress.bindFuture(future);
     }
 
     private void dismissProgress(ProgressManager progress) {
         if (progressManager == progress) progressManager = null;
+        progress.onFinished();
         progress.dismiss();
     }
 
@@ -514,9 +518,9 @@ public class CompareHexActivity extends BaseActivity {
         rightField.setLayoutParams(rightParams);
         box.addView(rightField);
 
-        DialogUtil.showHorizontal(builder
+        androidx.appcompat.app.AlertDialog gotoDialog = DialogUtil.showHorizontal(builder
                 .setTitle(R.string.hex_diff_goto)
-                .setView(box)
+                .setView(KeyboardUtil.boundedScroll(dialogContext, box))
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     long left = parseHex(leftInput.getText().toString());
                     long right = parseHex(rightInput.getText().toString());
@@ -529,6 +533,7 @@ public class CompareHexActivity extends BaseActivity {
                     scrollToRow(row);
                 })
                 .setNegativeButton(android.R.string.cancel, null));
+        KeyboardUtil.resizeForIme(gotoDialog);
     }
 
     private static long parseHex(String raw) {

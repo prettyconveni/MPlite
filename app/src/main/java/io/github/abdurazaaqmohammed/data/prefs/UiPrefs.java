@@ -35,6 +35,13 @@ public final class UiPrefs {
     public static final String FOLDER_ANIM_SLIDE_FADE = "slide_fade";
     public static final String FOLDER_ANIM_DEFAULT = FOLDER_ANIM_FADE;
 
+    /** Duplicate-conflict naming styles; see FileUtils.ConflictStyle. */
+    public static final String CONFLICT_NAMING_KEY = "conflict_naming_style";
+    public static final String CONFLICT_NAMING_UNDERSCORE = "underscore";
+    public static final String CONFLICT_NAMING_PAREN = "paren";
+    public static final String CONFLICT_NAMING_TIMESTAMP = "timestamp";
+    public static final String CONFLICT_NAMING_DEFAULT = CONFLICT_NAMING_UNDERSCORE;
+
     private UiPrefs() {
     }
 
@@ -93,6 +100,18 @@ public final class UiPrefs {
             return DATE_PRESETS[0];
         } catch (Exception e) {
             return DATE_PRESETS[0];
+        }
+    }
+
+    /** Saved duplicate-conflict naming style, defaulting to underscore. */
+    public static String conflictNamingStyle(Context context) {
+        try {
+            String saved = PreferenceManager.getDefaultSharedPreferences(context)
+                    .getString(CONFLICT_NAMING_KEY, CONFLICT_NAMING_DEFAULT);
+            if (saved == null || saved.isEmpty()) return CONFLICT_NAMING_DEFAULT;
+            return saved;
+        } catch (Exception e) {
+            return CONFLICT_NAMING_DEFAULT;
         }
     }
 
@@ -368,6 +387,34 @@ public final class UiPrefs {
                     .getInt(FOLDER_SIZE_KEY, FOLDER_SIZE_NONE);
         } catch (Exception ignored) {
             return FOLDER_SIZE_NONE;
+        }
+    }
+
+    /**
+     * Independent-window (multi-window) mode. When enabled, every opened file becomes
+     * its own document task, shown as a separate, titled card in the system Recents
+     * screen and usable side by side in split screen. Switching between files is then
+     * handled entirely by the system (Recents / split screen) - no in-app tab manager.
+     * Defaults to false to preserve the original single-window behaviour.
+     */
+    public static final String MULTI_WINDOW_KEY = "multi_window";
+
+    public static boolean isMultiWindow(Context context) {
+        if (context == null) return false;
+        try {
+            return PreferenceManager.getDefaultSharedPreferences(context)
+                    .getBoolean(MULTI_WINDOW_KEY, false);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    public static void setMultiWindow(Context context, boolean enabled) {
+        if (context == null) return;
+        try {
+            PreferenceManager.getDefaultSharedPreferences(context)
+                    .edit().putBoolean(MULTI_WINDOW_KEY, enabled).apply();
+        } catch (Exception ignored) {
         }
     }
 

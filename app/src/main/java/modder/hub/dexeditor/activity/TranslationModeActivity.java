@@ -84,11 +84,13 @@ import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.Haptics;
+import io.github.abdurazaaqmohammed.ui.common.util.InvalidRegexDialog;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import io.github.abdurazaaqmohammed.ui.editor.DexEditorSession;
 import io.github.abdurazaaqmohammed.ui.editor.EditorLongPressHints;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 import modder.hub.dexeditor.adapter.StringAdapter;
@@ -160,8 +162,7 @@ public class TranslationModeActivity extends BaseActivity {
     private int autoTranslateDone;
     private boolean autoTranslateActive;
     private volatile boolean autoTranslateCancelled;
-    private AlertDialog autoTranslateDialog;
-    private TextView autoTranslateProgressText;
+    private ProgressManager autoTranslatePm;
     private int autoTranslateTotal;
     private String autoTranslatePackageName;
 
@@ -654,12 +655,7 @@ public class TranslationModeActivity extends BaseActivity {
         if (!isFinishing()) retainTranslations();
         autoTranslateCancelled = true;
         autoTranslateActive = false;
-        if (autoTranslateDialog != null && autoTranslateDialog.isShowing()) {
-            try {
-                autoTranslateDialog.dismiss();
-            } catch (IllegalArgumentException ignored) {
-            }
-        }
+        dismissAutoTranslateDialog();
         super.onDestroy();
     }
 
@@ -718,11 +714,21 @@ public class TranslationModeActivity extends BaseActivity {
             finish();
             return;
         }
-        ProgressManager pm = new ProgressManager(this, true).show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(this, false)
+                .setOperation(R.string.loading)
+                .setText(getString(R.string.loading))
+                .setProgress(0, 100)
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
             try {
+                pm.control().checkpoint();
+                pm.setProgress(10, 100);
                 boolean firstLoad = session.tree() == null;
                 classTree = session.load();
+                pm.control().checkpoint();
+                pm.setProgress(55, 100);
                 if (isDestroyed() || session.isClosed()) return;
                 if (firstLoad) {
                     ClassTree.CompilationOptions opts = new ClassTree.CompilationOptions();
@@ -730,79 +736,123 @@ public class TranslationModeActivity extends BaseActivity {
                     classTree.setCompilationOptions(opts);
                 }
                 List<String> strings = classTree.getAllStrings();
+                pm.control().checkpoint();
+                pm.setProgress(85, 100);
                 Collections.sort(strings);
+                pm.setProgress(100, 100);
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
                     if (isDestroyed() || session.isClosed()) return;
                     applyLoadedStrings(strings, R.string.translation_no_strings);
-                    pm.dismiss();
                 });
             } catch (Throwable e) {
-                AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-                    pm.dismiss();
-                    showError(String.valueOf(e.getMessage()));
-                });
+                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                    AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, this::finish);
+                } else {
+                    AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () ->
+                            showError(String.valueOf(e.getMessage())));
+                }
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     private void loadJsonStrings() {
-        ProgressManager pm = new ProgressManager(this, true).show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(this, false)
+                .setOperation(R.string.loading)
+                .setText(getString(R.string.loading))
+                .setProgress(0, 100)
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
             try {
+                pm.control().checkpoint();
+                pm.setProgress(10, 100);
                 String raw = readUtf8File(new File(jsonTempPath));
+                pm.control().checkpoint();
+                pm.setProgress(40, 100);
                 JsonTranslationEngine.Document doc = JsonTranslationEngine.parse(raw);
+                pm.control().checkpoint();
+                pm.setProgress(80, 100);
                 List<String> strings = new ArrayList<>(doc.getUniqueStrings());
+                pm.setProgress(100, 100);
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
                     if (isDestroyed()) return;
                     jsonDocument = doc;
                     applyLoadedStrings(strings, R.string.json_translation_no_strings);
-                    pm.dismiss();
                 });
             } catch (IllegalArgumentException e) {
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-                    pm.dismiss();
                     showError(getString(R.string.json_translation_invalid, String.valueOf(e.getMessage())));
                     finish();
                 });
             } catch (Throwable e) {
-                AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-                    pm.dismiss();
-                    showError(String.valueOf(e.getMessage()));
-                    finish();
-                });
+                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                    AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, this::finish);
+                } else {
+                    AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
+                        showError(String.valueOf(e.getMessage()));
+                        finish();
+                    });
+                }
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     private void loadArscStrings() {
-        ProgressManager pm = new ProgressManager(this, true).show();
+        ProgressManager pm = new ProgressManager(this, false)
+                .setOperation(R.string.loading)
+                .setText(getString(R.string.loading))
+                .setProgress(0, 100)
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
         final ArscData existingSession = ArscTranslationActivity.getSessionData(arscSessionId);
-        AppExecutors.io().execute(() -> {
+        java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
             try {
+                pm.control().checkpoint();
+                pm.setProgress(10, 100);
                 ArscData targetData = existingSession;
                 if (targetData == null) {
                     File apk = (zipFilePath == null || zipFilePath.isEmpty()) ? null : new File(zipFilePath);
                     standaloneArscData = ArscData.load(new File(arscFilePath), apk, zipEntryPath);
                     targetData = standaloneArscData;
                 }
+                pm.control().checkpoint();
+                pm.setProgress(50, 100);
                 ArscTranslationEngine.ConfigStrings configStrings =
                         ArscTranslationEngine.loadStringsForConfig(
                                 targetData.table, arscPackage, arscQualifiers);
+                pm.control().checkpoint();
+                pm.setProgress(100, 100);
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
                     if (isDestroyed()) return;
                     adapter.setCountEmptyAsTranslated(false);
                     adapter.setBaselineTranslations(configStrings.existingTranslations);
                     applyLoadedStrings(configStrings.sources, R.string.arsc_translation_no_strings);
-                    pm.dismiss();
                 });
             } catch (Throwable e) {
-                AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-                    pm.dismiss();
-                    showError(String.valueOf(e.getMessage()));
-                    finish();
-                });
+                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                    AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, this::finish);
+                } else {
+                    AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
+                        showError(String.valueOf(e.getMessage()));
+                        finish();
+                    });
+                }
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     private TranslationNoiseFilter.Mode currentNoiseMode() {
@@ -1235,8 +1285,11 @@ public class TranslationModeActivity extends BaseActivity {
             keyLayout.setVisibility(isDict ? View.GONE : View.VISIBLE);
             warning.setVisibility(isDict ? View.GONE : View.VISIBLE);
             targetInfo.setVisibility(isDict ? View.GONE : View.VISIBLE);
-            modelLayout.setVisibility(!isDict && p == AutoTranslateClient.PROVIDER_OPENAI
-                    ? View.VISIBLE : View.GONE);
+            boolean showModel = !isDict && (p == AutoTranslateClient.PROVIDER_OPENAI
+                    || p == AutoTranslateClient.PROVIDER_YANDEX
+                    || p == AutoTranslateClient.PROVIDER_BAIDU
+                    || p == AutoTranslateClient.PROVIDER_PLUGIN);
+            modelLayout.setVisibility(showModel ? View.VISIBLE : View.GONE);
             if (!isDict && endpointLayout.getEditText() != null
                     && endpointLayout.getEditText().getText().length() == 0) {
                 endpointLayout.getEditText().setText(AutoTranslateClient.defaultEndpoint(p));
@@ -1411,95 +1464,89 @@ public class TranslationModeActivity extends BaseActivity {
         autoTranslateDone = 0;
         autoTranslateTotal = targets.size();
 
-        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
-        Context dialogContext = builder.getContext();
-        LinearLayout progressView = new LinearLayout(dialogContext);
-        progressView.setOrientation(LinearLayout.VERTICAL);
-        int pad = Extensions.dp2px(dialogContext, 20);
-        progressView.setPadding(pad, pad, pad, pad);
-        autoTranslateProgressText = new TextView(dialogContext);
-        autoTranslateProgressText.setText(
-                getString(R.string.translation_auto_progress, 0, targets.size()));
-        AppFont.applyTo(autoTranslateProgressText);
-        progressView.addView(autoTranslateProgressText);
+        dismissAutoTranslateDialog();
+        final ProgressManager pm = new ProgressManager(this, false)
+                .setOperation(R.string.translation_auto_running_title)
+                .setText(getString(R.string.translation_auto_progress, 0, targets.size()))
+                .setProgress(0, Math.max(1, targets.size()))
+                .setCancellable(true)
+                .setHideable(false);
+        pm.onCancel(() -> autoTranslateCancelled = true);
+        autoTranslatePm = pm;
+        pm.show();
 
-        autoTranslateDialog = DialogUtil.showHorizontal(builder
-                .setTitle(R.string.translation_auto_running_title)
-                .setView(progressView)
-                .setNegativeButton(android.R.string.cancel, (d, w) -> autoTranslateCancelled = true)
-                .setCancelable(false));
-        applyChrome(autoTranslateDialog);
-
-        AppExecutors.io().execute(() -> {
+        java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
             try {
                 if (provider == AutoTranslateClient.PROVIDER_DICTIONARY) {
-                    runDictionaryAutoTranslate(targets, dictChoice);
+                    runDictionaryAutoTranslate(targets, dictChoice, pm);
                     return;
                 }
                 int chunkSize = AutoTranslateClient.batchSize(provider);
                 for (int start = 0; start < targets.size(); start += chunkSize) {
-                    if (autoTranslateCancelled) break;
+                    if (autoTranslateCancelled || pm.control().isCancelled()) break;
                     int end = Math.min(start + chunkSize, targets.size());
                     List<String> chunk = targets.subList(start, end);
                     final List<String> out = AutoTranslateClient.translate(provider, endpoint,
-                            apiKey, model, language, new ArrayList<>(chunk));
-                    if (autoTranslateCancelled) break;
+                            apiKey, model, language, new ArrayList<>(chunk), pm.control());
+                    if (autoTranslateCancelled || pm.control().isCancelled()) break;
                     Map<String, String> updates = new LinkedHashMap<>();
                     for (int i = 0; i < chunk.size() && i < out.size(); i++) {
                         updates.put(chunk.get(i), out.get(i));
                     }
                     AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-                        if (!autoTranslateCancelled) {
+                        if (!autoTranslateCancelled && !pm.control().isCancelled()) {
                             adapter.applyTranslations(updates);
                             dirty = true;
                         }
                     });
                     autoTranslateDone = end;
-                    final int doneF = autoTranslateDone;
-                    AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-                        if (autoTranslateProgressText != null) {
-                            autoTranslateProgressText.setText(
-                                    getString(R.string.translation_auto_progress, doneF, autoTranslateTotal));
-                        }
-                    });
+                    pm.setProgress(end, targets.size());
+                    pm.setText(getString(R.string.translation_auto_progress, end, autoTranslateTotal));
                 }
                 final int done = autoTranslateDone;
-                final boolean cancelled = autoTranslateCancelled;
+                final boolean cancelled = autoTranslateCancelled || pm.control().isCancelled();
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
                     dismissAutoTranslateDialog();
                     autoTranslateActive = false;
                     if (!cancelled) {
                         toast(getString(R.string.translation_auto_finished, done));
                         maybePromptFormatCheckAfterAutoTranslate();
+                    } else {
+                        toast(R.string.cancelled);
                     }
                 });
             } catch (Exception e) {
+                final boolean cancelled = autoTranslateCancelled || pm.control().isCancelled()
+                        || io.github.abdurazaaqmohammed.util.io.TransferCancelledException.isCancellation(e);
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
                     dismissAutoTranslateDialog();
                     autoTranslateActive = false;
-                    if (!autoTranslateCancelled) {
+                    if (cancelled) {
+                        toast(R.string.cancelled);
+                    } else {
                         showError(String.valueOf(e.getMessage()));
                     }
                 });
             }
         });
+        pm.bindFuture(future);
     }
 
     private void dismissAutoTranslateDialog() {
-        if (autoTranslateDialog != null && autoTranslateDialog.isShowing()) {
-            try {
-                autoTranslateDialog.dismiss();
-            } catch (IllegalArgumentException ignored) {
-            }
+        ProgressManager pm = autoTranslatePm;
+        autoTranslatePm = null;
+        if (pm != null) {
+            pm.onFinished();
+            pm.dismiss();
         }
     }
 
-    private void runDictionaryAutoTranslate(List<String> targets, String dictChoice) {
+    private void runDictionaryAutoTranslate(List<String> targets, String dictChoice, ProgressManager pm) {
         Map<String, String> dict = SavedDictionaryHelper.loadDictionaries(
                 dictionaryDir(), dictChoice, language);
         if (dict.isEmpty()) {
             AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-                if (autoTranslateDialog != null) autoTranslateDialog.dismiss();
+                dismissAutoTranslateDialog();
                 autoTranslateActive = false;
                 toast(R.string.translation_no_dictionaries_saved);
             });
@@ -1508,33 +1555,36 @@ public class TranslationModeActivity extends BaseActivity {
         int chunkSize = AutoTranslateClient.batchSize(AutoTranslateClient.PROVIDER_DICTIONARY);
         int matchedTotal = 0;
         for (int start = 0; start < targets.size(); start += chunkSize) {
-            if (autoTranslateCancelled) break;
+            if (autoTranslateCancelled || pm.control().isCancelled()) break;
             int end = Math.min(start + chunkSize, targets.size());
             Map<String, String> matchedChunk = SavedDictionaryHelper.matchTargets(
                     dict, targets.subList(start, end));
+            if (autoTranslateCancelled || pm.control().isCancelled()) break;
             matchedTotal += matchedChunk.size();
             if (!matchedChunk.isEmpty()) {
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-                    adapter.applyTranslations(matchedChunk);
-                    dirty = true;
+                    if (!autoTranslateCancelled && !pm.control().isCancelled()) {
+                        adapter.applyTranslations(matchedChunk);
+                        dirty = true;
+                    }
                 });
             }
             autoTranslateDone = end;
-            final int doneF = autoTranslateDone;
-            AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-                if (autoTranslateProgressText != null) {
-                    autoTranslateProgressText.setText(
-                            getString(R.string.translation_auto_progress, doneF, autoTranslateTotal));
-                }
-            });
+            pm.setProgress(end, targets.size());
+            pm.setText(getString(R.string.translation_auto_progress, end, autoTranslateTotal));
         }
         final int finalMatched = matchedTotal;
         final int totalCount = targets.size();
+        final boolean cancelled = autoTranslateCancelled || pm.control().isCancelled();
         AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-            if (autoTranslateDialog != null) autoTranslateDialog.dismiss();
+            dismissAutoTranslateDialog();
             autoTranslateActive = false;
-            toast(getString(R.string.translation_dict_auto_finished, finalMatched, totalCount));
-            maybePromptFormatCheckAfterAutoTranslate();
+            if (cancelled) {
+                toast(R.string.cancelled);
+            } else {
+                toast(getString(R.string.translation_dict_auto_finished, finalMatched, totalCount));
+                maybePromptFormatCheckAfterAutoTranslate();
+            }
         });
     }
 
@@ -1609,8 +1659,13 @@ public class TranslationModeActivity extends BaseActivity {
             showError(getString(R.string.translation_not_loaded));
             return;
         }
-        ProgressManager pm = new ProgressManager(this, false).show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(this, false)
+                .setOperation(R.string.saving)
+                .setText(getString(R.string.saving))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
             try {
                 int dexVersion = classTree.getOpenedDexVersion();
                 List<ClassDef> classes;
@@ -1622,6 +1677,7 @@ public class TranslationModeActivity extends BaseActivity {
                 final int[] changed = {0};
                 final List<String> failedClasses = new ArrayList<>();
                 for (ClassDef classDef : classes) {
+                    pm.control().checkpoint();
                     String fullType = classDef.getType();
                     String className = fullType.substring(1, fullType.length() - 1);
                     try {
@@ -1646,14 +1702,15 @@ public class TranslationModeActivity extends BaseActivity {
                         failedClasses.add(className + ": " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
                     }
                     done++;
-                    final int fp = done, ft = total;
-                    AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> pm.setProgress(fp, ft));
+                    pm.setProgress(done, total);
+                    pm.setItems(done, total);
                 }
+                pm.control().checkpoint();
                 if (changed[0] > 0) {
                     classTree.saveAllDexFiles(new ClassTree.DexSaveProgress() {
                         @Override
                         public void onProgress(int progress, int total1) {
-                            AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> pm.setProgress(progress, total1));
+                            pm.setProgress(progress, total1);
                         }
 
                         @Override
@@ -1662,13 +1719,12 @@ public class TranslationModeActivity extends BaseActivity {
 
                         @Override
                         public void onMessage(String message) {
-                            AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> pm.setText(message));
+                            pm.setText(message);
                         }
                     });
                 }
                 dirty = false;
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-                    pm.dismiss();
                     toast(getString(R.string.translation_saved, changed[0]));
                     if (!failedClasses.isEmpty()) {
                         StringBuilder errSb = new StringBuilder();
@@ -1692,13 +1748,23 @@ public class TranslationModeActivity extends BaseActivity {
                         returnResultAndFinish();
                     }
                 });
+            } catch (TransferCancelledException ignored) {
+                AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () ->
+                        toast(R.string.cancelled));
             } catch (Throwable e) {
-                AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-                    pm.dismiss();
-                    showError(String.valueOf(e.getMessage()));
-                });
+                if (pm.isCancelling()) {
+                    AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () ->
+                            toast(R.string.cancelled));
+                } else {
+                    AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () ->
+                            showError(String.valueOf(e.getMessage())));
+                }
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     private void saveJsonTranslations(Map<String, String> changes) {
@@ -1706,30 +1772,67 @@ public class TranslationModeActivity extends BaseActivity {
             showError(getString(R.string.translation_not_loaded));
             return;
         }
-        ProgressManager pm = new ProgressManager(this, true).show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(this, false)
+                .setOperation(R.string.saving)
+                .setText(getString(R.string.saving))
+                .setProgress(0, 100)
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
+            File tmp = null;
             try {
+                pm.control().checkpoint();
+                pm.setProgress(10, 100);
                 JsonTranslationEngine.ApplyResult applied = jsonDocument.applyTranslations(changes);
-                try (FileOutputStream fos = new FileOutputStream(new File(jsonTempPath))) {
-                    fos.write(applied.jsonText.getBytes(StandardCharsets.UTF_8));
+                pm.control().checkpoint();
+                pm.setProgress(45, 100);
+                File target = new File(jsonTempPath);
+                File parent = target.getParentFile();
+                if (parent != null && (parent.isDirectory() || parent.mkdirs())) {
+                    tmp = File.createTempFile("." + target.getName() + ".", ".mp.tmp", parent);
+                    try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                        fos.write(applied.jsonText.getBytes(StandardCharsets.UTF_8));
+                    }
+                    pm.control().checkpoint();
+                    pm.setProgress(85, 100);
+                    if (!tmp.renameTo(target)) {
+                        try (FileOutputStream fos = new FileOutputStream(target)) {
+                            fos.write(applied.jsonText.getBytes(StandardCharsets.UTF_8));
+                        }
+                    }
+                } else {
+                    try (FileOutputStream fos = new FileOutputStream(target)) {
+                        fos.write(applied.jsonText.getBytes(StandardCharsets.UTF_8));
+                    }
                 }
+                pm.control().checkpoint();
+                pm.setProgress(100, 100);
                 dirty = false;
                 io.github.abdurazaaqmohammed.ui.editor.UnifiedEditorFragment
                         .deliverCompletedJsonTranslation(jsonTempPath, applied.jsonText);
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-                    pm.dismiss();
                     toast(getString(R.string.json_translation_applied, applied.replacedOccurrences));
                     Intent result = new Intent().putExtra(EXTRA_JSON_FILE, jsonTempPath);
                     setEditorResult(RESULT_OK, result);
                     finish();
                 });
             } catch (Throwable e) {
-                AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-                    pm.dismiss();
-                    showError(String.valueOf(e.getMessage()));
-                });
+                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                    AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () ->
+                            toast(getString(R.string.cancelled)));
+                } else {
+                    AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () ->
+                            showError(String.valueOf(e.getMessage())));
+                }
+            } finally {
+                if (tmp != null && tmp.exists()) //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     private void saveArscTranslations(Map<String, String> changes) {
@@ -1740,25 +1843,37 @@ public class TranslationModeActivity extends BaseActivity {
             return;
         }
         final boolean backedByActivity = sessionData != null;
-        ProgressManager pm = new ProgressManager(this, true).show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(this, false)
+                .setOperation(R.string.saving)
+                .setText(getString(R.string.saving))
+                .setProgress(0, 100)
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
             try {
+                pm.control().checkpoint();
+                pm.setProgress(10, 100);
                 ArscData targetData = cachedTarget;
                 if (targetData == null) {
                     File apk = (zipFilePath == null || zipFilePath.isEmpty()) ? null : new File(zipFilePath);
                     standaloneArscData = ArscData.load(new File(arscFilePath), apk, zipEntryPath);
                     targetData = standaloneArscData;
                 }
+                pm.control().checkpoint();
+                pm.setProgress(35, 100);
                 int applied = ArscTranslationEngine.applyTranslations(
                         targetData.table, arscPackage, arscQualifiers, changes);
+                pm.control().checkpoint();
+                pm.setProgress(75, 100);
                 if (!backedByActivity) {
                     targetData.save();
                 } else if (applied > 0) {
                     ArscTranslationActivity.markSessionDirty(arscSessionId);
                 }
+                pm.setProgress(100, 100);
                 dirty = false;
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-                    pm.dismiss();
                     toast(getString(R.string.arsc_translation_applied, applied));
                     if (!backedByActivity && zipFilePath != null && !zipFilePath.isEmpty()
                             && getCallingActivity() == null) {
@@ -1776,12 +1891,19 @@ public class TranslationModeActivity extends BaseActivity {
                     finish();
                 });
             } catch (Throwable e) {
-                AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
-                    pm.dismiss();
-                    showError(String.valueOf(e.getMessage()));
-                });
+                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                    AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () ->
+                            toast(getString(R.string.cancelled)));
+                } else {
+                    AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () ->
+                            showError(String.valueOf(e.getMessage())));
+                }
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     /** Same result contract as Dex Editor Plus: MainActivity offers the
@@ -1889,6 +2011,15 @@ public class TranslationModeActivity extends BaseActivity {
     // filter (history + scope + match options)
     // ------------------------------------------------------------------
 
+    /** Shows the field error and the shared regex error dialog. */
+    private void showInvalidRegexError(TextInputLayout field, PatternSyntaxException e) {
+        String message = e.getIndex() >= 0
+                ? getString(R.string.invalid_regex_at_index, e.getIndex())
+                : getString(R.string.invalid_regex);
+        MpFields.setError(field, message);
+        if (!isFinishing() && !isDestroyed()) InvalidRegexDialog.show(this, e);
+    }
+
     private void showFilterDialog() {
         SharedPreferences prefs = getSharedPreferences("translation_prefs", 0);
         String lastSpecJson = prefs.getString(PREF_LAST_FILTER, null);
@@ -1922,6 +2053,7 @@ public class TranslationModeActivity extends BaseActivity {
                 getString(R.string.translation_filter_query), null, false);
         final EditText queryView = queryLayout.getEditText();
         queryView.setInputType(InputType.TYPE_CLASS_TEXT);
+        MpFields.allowLongText(queryLayout);
         queryView.setText(last != null ? last.query : "");
         root.addView(queryLayout, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -2031,7 +2163,7 @@ public class TranslationModeActivity extends BaseActivity {
                     Pattern.compile(rawQuery,
                             caseBox.isChecked() ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
                 } catch (PatternSyntaxException e) {
-                    Extensions.showMessage(dialog, R.string.bad_regex);
+                    showInvalidRegexError(queryLayout, e);
                     return;
                 }
             }
@@ -2044,7 +2176,12 @@ public class TranslationModeActivity extends BaseActivity {
             spec.regex = regexBox.isChecked();
             spec.exact = exactBox.isChecked();
             spec.active = !spec.query.isEmpty() || spec.status != 0;
-            adapter.applyFilter(spec);
+            try {
+                adapter.applyFilter(spec);
+            } catch (PatternSyntaxException e) {
+                showInvalidRegexError(queryLayout, e);
+                return;
+            }
             if (!spec.query.trim().isEmpty()) {
                 SearchHistoryHelper.push(this, FILTER_HISTORY_KEY, spec.query);
             }
@@ -2094,6 +2231,7 @@ public class TranslationModeActivity extends BaseActivity {
                 getString(R.string.find), null, false);
         final EditText findInput = findLayout.getEditText();
         findInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        MpFields.allowLongText(findLayout);
         container.addView(findLayout, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -2101,6 +2239,7 @@ public class TranslationModeActivity extends BaseActivity {
                 getString(R.string.replace_with), null, false);
         final EditText replaceInput = replaceLayout.getEditText();
         replaceInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        MpFields.allowLongText(replaceLayout);
         LinearLayout.LayoutParams repLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         repLp.topMargin = Extensions.dp2px(dialogContext, 8);
@@ -2175,20 +2314,24 @@ public class TranslationModeActivity extends BaseActivity {
             String find = String.valueOf(findInput.getText());
             String replace = String.valueOf(replaceInput.getText());
             if (find.isEmpty()) {
-                dialog.dismiss();
+                MpFields.setError(findLayout, getString(R.string.dex_search_find_empty));
+                toast(R.string.dex_search_find_empty);
                 return;
             }
+            Pattern compiledPattern = null;
             if (regexBox.isChecked()) {
                 try {
-                    Pattern.compile(find,
+                    compiledPattern = Pattern.compile(find,
                             matchCaseBox.isChecked() ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
                 } catch (PatternSyntaxException e) {
-                    Extensions.showMessage(dialog, R.string.bad_regex);
+                    showInvalidRegexError(findLayout, e);
                     return;
                 }
             }
             int count = applyReplaceAll(find, replace,
-                    matchCaseBox.isChecked(), regexBox.isChecked(), exactBox.isChecked());
+                    matchCaseBox.isChecked(), regexBox.isChecked(), exactBox.isChecked(),
+                    compiledPattern);
+            if (count < 0) return;
             dialog.dismiss();
             if (count == 0) {
                 toast(R.string.translation_nothing_matched);
@@ -2202,46 +2345,43 @@ public class TranslationModeActivity extends BaseActivity {
     /** Applies find/replace over every string's current translation (or the
      *  original when untranslated outside target-locale ARSC mode). @return how many strings changed. */
     private int applyReplaceAll(String find, String replace, boolean matchCase,
-                                boolean regex, boolean exact) {
+                                boolean regex, boolean exact, Pattern pattern) {
         int changed = 0;
-        Pattern pattern = null;
-        if (regex) {
-            try {
-                pattern = Pattern.compile(find,
-                        matchCase ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-            } catch (Exception e) {
-                showError(String.valueOf(e.getMessage()));
-                return 0;
-            }
-        }
         boolean skipUntranslatedArsc = isArscMode()
                 && !ArscTranslationEngine.normalizeRawQualifiers(arscQualifiers).isEmpty();
-        for (String original : originals) {
-            if (skipUntranslatedArsc && !adapter.hasTranslation(original)) continue;
-            String current = adapter.getPendingValue(original);
-            String updated;
-            if (exact) {
-                boolean eq = matchCase ? current.equals(find)
-                        : current.equalsIgnoreCase(find);
-                updated = eq ? replace : current;
-            } else if (regex) {
-                Matcher m = pattern.matcher(current);
-                try {
-                    updated = m.replaceAll(replace);
-                } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
-                    updated = m.replaceAll(Matcher.quoteReplacement(replace));
+        try {
+            for (String original : originals) {
+                if (skipUntranslatedArsc && !adapter.hasTranslation(original)) continue;
+                String current = adapter.getPendingValue(original);
+                String updated;
+                if (exact) {
+                    boolean eq = matchCase ? current.equals(find)
+                            : current.equalsIgnoreCase(find);
+                    updated = eq ? replace : current;
+                } else if (regex) {
+                    Matcher m = pattern.matcher(current);
+                    try {
+                        updated = m.replaceAll(replace);
+                    } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+                        updated = m.replaceAll(Matcher.quoteReplacement(replace));
+                    }
+                } else {
+                    updated = matchCase
+                            ? current.replace(find, replace)
+                            : Pattern.compile(Pattern.quote(find),
+                                    Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
+                                    .matcher(current).replaceAll(Matcher.quoteReplacement(replace));
                 }
-            } else {
-                updated = matchCase
-                        ? current.replace(find, replace)
-                        : Pattern.compile(Pattern.quote(find),
-                                Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
-                                .matcher(current).replaceAll(Matcher.quoteReplacement(replace));
+                if (!updated.equals(current)) {
+                    adapter.setTranslation(original, updated);
+                    changed++;
+                }
             }
-            if (!updated.equals(current)) {
-                adapter.setTranslation(original, updated);
-                changed++;
-            }
+        } catch (IllegalArgumentException e) {
+            // Show the replacement error and keep the dialog open.
+            // Return a negative value as the error sentinel.
+            showError(String.valueOf(e.getMessage()));
+            return -1;
         }
         return changed;
     }
@@ -2590,6 +2730,7 @@ public class TranslationModeActivity extends BaseActivity {
         }
         if (autoTranslateActive) {
             autoTranslateCancelled = true;
+            if (autoTranslatePm != null) autoTranslatePm.cancel();
         }
         confirmExit();
     }

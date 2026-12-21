@@ -86,6 +86,7 @@ import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.KeyboardUtil;
 import modder.hub.dexeditor.views.FastScrollerRecyclerView;
 
 public class FilePickerDialog {
@@ -359,6 +360,7 @@ public class FilePickerDialog {
         }
         applyFullscreenWindow(dialog.getWindow(), surfaceColor);
 
+        KeyboardUtil.resizeForIme(dialog);
         dialog.setOnDismissListener(d -> {
             loadGeneration.incrementAndGet();
             if (!delivered && cancelListener != null) cancelListener.run();

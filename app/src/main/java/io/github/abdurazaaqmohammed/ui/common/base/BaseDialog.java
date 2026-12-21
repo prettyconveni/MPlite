@@ -6,8 +6,11 @@ import android.view.View;
 
 import androidx.annotation.LayoutRes;
 import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 
 /**
  * Single place for dialog construction. Keeps MaterialAlertDialogBuilder
@@ -19,7 +22,15 @@ public final class BaseDialog {
     }
 
     public static MaterialAlertDialogBuilder builder(@NonNull Context context) {
-        return new MaterialAlertDialogBuilder(context);
+        return new MaterialAlertDialogBuilder(context) {
+            @NonNull
+            @Override
+            public AlertDialog show() {
+                AlertDialog dialog = super.show();
+                DialogUtil.applyFullscreenIfCustom(dialog);
+                return dialog;
+            }
+        };
     }
 
     public static View inflate(@NonNull Context context, @LayoutRes int layout) {

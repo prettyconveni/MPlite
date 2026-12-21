@@ -3,9 +3,15 @@ package io.github.abdurazaaqmohammed.re.api;
 import android.content.Context;
 import android.content.Intent;
 
+import com.reandroid.apk.APKLogger;
+
 import java.io.File;
+import java.io.IOException;
 
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatActivity;
+
+import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 
 /**
  * The seam between the host application (file manager shell) and the
@@ -83,10 +89,36 @@ public interface ReGateway {
     DexToolsFacade newDexTools(android.content.Context host, ReHost capabilities,
                                boolean pane1, DexToolsFacade.OpenWith openWith);
 
+    /** Assembles a smali directory into a temporary mini DEX file. */
+    File assembleMiniDex(File smaliDir, int apiLevel, @Nullable APKLogger logger)
+            throws IOException;
+
+    /**
+     * Starts the signing-key authentication flow. The callback receives a
+     * ready signing session after the user authenticates.
+     */
+    void requireSigningAuth(AppCompatActivity activity, SigningCallback callback);
+
     /** Awaitable result of {@link #preExtractAllDex}. */
     interface DexPreExtractHandle {
         /** Blocks until extraction finishes (or fails). */
         void await() throws InterruptedException;
+
+        /** Waits up to {@code timeout} for extraction to finish; returns {@code true} if finished. */
+        default boolean await(long timeout, java.util.concurrent.TimeUnit unit) throws InterruptedException {
+            await();
+            return true;
+        }
+
+        /** Number of DEX files extracted so far. */
+        default int extracted() {
+            return 0;
+        }
+
+        /** Total DEX files discovered for extraction, or 0 if not yet known. */
+        default int total() {
+            return 0;
+        }
 
         /** Error message when extraction failed, {@code null} on success. */
         @Nullable
@@ -94,5 +126,21 @@ public interface ReGateway {
 
         /** Directory holding the extracted dex files. */
         File outputDir();
+    }
+
+    /** A ready APK signing session after key authentication. */
+    interface SigningSession {
+        /** Signs an aligned APK without a new alignment pass. */
+        void signApkPreAligned(File inputApk, File output) throws Exception;
+
+        /** Signs an aligned APK and reports progress from startPct to endPct. */
+        void signApkPreAligned(File inputApk, File output, ProgressManager pm,
+                               int startPct, int endPct) throws Exception;
+    }
+
+    /** Receives the signing session after authentication succeeds. */
+    interface SigningCallback {
+        /** Delivers the ready signing session. */
+        void onAuthenticated(SigningSession session);
     }
 }

@@ -24,17 +24,23 @@ android {
         minSdk 23
         targetSdk 37
         multiDexEnabled true
-        versionCode 65
-        versionName "1.2.30"
+        versionCode 66
+        versionName "1.2.31"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        // Locale pruning, opt-in via -PresLocales=en,zh-rCN passed explicitly
-        // on the Gradle command line. Unset (IDE/debug builds) keeps every
-        // language so development and instrumented tests are untouched.
-        def resLocales = project.findProperty('resLocales')
-        if (resLocales != null) {
-            resourceConfigurations += resLocales.split(',')
-                    .collect { it.trim() }.findAll { !it.isEmpty() }
+        // The Chinese resources compile straight from the translation
+        // source directory. translations/zh-rCN/ holds valid aapt2 XML,
+        // so no mirror step exists: what translators edit is what the
+        // APK builds. Locale pruning below stays unchanged; it still
+        // decides which locales ship.
+        sourceSets {
+            main {
+                res.srcDirs += "$buildDir/generated/zhResources"
+            }
         }
+        // The APK ships English and Simplified Chinese resources. Other
+        // locales still load from downloadable language packs in
+        // app-private storage.
+        resourceConfigurations += ['en', 'zh-rCN']
         // Sentinel CMake arguments: part of AGP's native configuration hash,
         // so adding/removing the arm64 prebuilts forces a CMake reconfigure
         // instead of silently reusing a stale .cxx cache built the other way.
@@ -160,6 +166,15 @@ android {
         // The vendored libc++_shared.so below stays bundled: the downloaded
         // librive-android.so needs it preloaded before it can load.
         jniLibs.excludes.add("**/librive-android.so")
+        // MuPDF fitz Java classes stay in the APK (about 97 KiB); its native
+        // library is provisioned at runtime by MupdfPack from the pinned
+        // fitz AAR on first PDF text use, after consent.
+        jniLibs.excludes.add("**/libmupdf_java.so")
+        // DjVuLibre Java wrapper stays in the APK; both native libraries are
+        // provisioned at runtime by DjvuPack from the pinned Maven Central
+        // AARs on first DJVU open, after consent.
+        jniLibs.excludes.add("**/libdjvu.so")
+        jniLibs.excludes.add("**/libdjvulibrejni.so")
         // The Capstone bridge and the Ghidra decompiler core are likewise
         // runtime-downloaded (see NativeReLibraries): only their Java facades
         // stay in the APK, and the pinned per-ABI native-re-<abi>.zip archives
@@ -304,10 +319,21 @@ androidComponents {
     }
 }
 
+def zhSrc = rootProject.file('translations/zh-rCN')
+def zhDst = new File(buildDir, 'generated/zhResources/values-zh-rCN')
+tasks.register('copyZhResources', Copy) {
+    from(zhSrc) {
+        include '**/*.xml'
+    }
+    into zhDst
+}
+tasks.named('preBuild') {
+    dependsOn 'copyZhResources'
+}
+
 dependencies {
     implementation project(':sdk')
     implementation project(':apkkit')
-    implementation project(':zero-symbol-input-view')
     implementation project(':zero-symbol-input-view-v2')
     implementation project(':installerx-core')
     implementation 'androidx.exifinterface:exifinterface:1.4.2'
@@ -319,12 +345,13 @@ dependencies {
     implementation 'org.antlr:antlr-runtime:3.5.2'
     // Last detector line supporting Android API 23 without newer platform APIs.
     implementation 'com.github.albfernandez:juniversalchardet:2.0.4'
-    implementation files('libs/bin-zip.jar')
+    // AOSP dx (com.android.dex, com.android.dx.merge) used by the ported
+    // dpt-shell APK protection processor. Apache-2.0.
+    implementation files('libs/dx.jar')
     implementation 'androidx.recyclerview:recyclerview:1.4.0'
     implementation 'androidx.viewpager2:viewpager2:1.1.0'
     implementation files('libs/JCommand.jar')
-    implementation files('libs/arsc-parser.jar')
-    // commons-compress 1.27.x: the vendored 1.21 jar had to go 鈥?its SevenZFile
+    // commons-compress 1.27.x: the vendored 1.21 jar had to go — its SevenZFile
     // assembled entries from a HashMap, whose iteration order differs under ART
     // and scrambled solid 7z blocks. 1.27 builds the list with a LinkedHashMap
     // and reads 7z correctly on old Android (with the NIO desugar variant).
@@ -344,11 +371,13 @@ dependencies {
     implementation 'io.github.skylot:jadx-core:1.4.7'
     implementation 'io.github.skylot:jadx-plugins-api:1.4.7'
     implementation 'io.github.skylot:jadx-dex-input:1.4.7'
-    implementation 'io.github.skylot:jadx-java-input:1.4.7'
+    implementation 'org.benf:cfr:0.152'
+    implementation 'io.github.nbauma109:jd-core:1.3.7'
     // Jasm: JVM class-file disassembly and frame-preserving editing. BSD-3-Clause.
     // 9.8 is already on the graph transitively through dex2jar; declaring the
     // same version here keeps a single ASM line instead of a mixed classpath.
     implementation 'org.ow2.asm:asm:9.8'
+    implementation 'org.ow2.asm:asm-commons:9.8'
     implementation 'org.ow2.asm:asm-tree:9.8'
     implementation 'org.ow2.asm:asm-util:9.8'
     implementation('de.femtopedia.dex2jar:dex2jar:2.4.28') {
@@ -418,12 +447,19 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:5.5.0'
     implementation 'com.airbnb.android:lottie:6.6.6'
     implementation 'app.rive:rive-android:11.17.2'
+    // MuPDF Java bindings (AGPL-3.0); native lib excluded above and
+    // downloaded on demand by MupdfPack. Used only behind the reader packs.
+    implementation 'com.artifex.mupdf:fitz:1.28.5'
+    // DjVuLibre Java wrapper (GPL-2.0+); native libs excluded above and
+    // downloaded on demand by DjvuPack. Transitive libdjvu AAR likewise.
+    implementation 'com.github.axet:djvulibre:0.1.4'
     implementation 'com.caverock:androidsvg-aar:1.4'
     implementation 'com.google.re2j:re2j:1.8'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'net.sf.kxml:kxml2:2.3.0'
     testImplementation 'com.squareup.okhttp3:mockwebserver:5.5.0'
     androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.uiautomator:uiautomator:2.3.0'
     androidTestImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'com.squareup.okhttp3:mockwebserver:5.5.0'
 }

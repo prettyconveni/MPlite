@@ -35,6 +35,8 @@ public final class ToolRegistry {
                     R.drawable.folder_24px, R.string.cat_storage, "tools", true, false),
             new Definition("recycle_bin", R.string.recycle_bin, R.string.tool_recycle_subtitle,
                     R.drawable.baseline_delete_24, R.string.cat_storage, "tools", true, false),
+            new Definition("reader_library", R.string.library_tool_title, R.string.library_tool_subtitle,
+                    R.drawable.pdf_24px, R.string.cat_text, "tools", false, false),
             new Definition("storagemanager", R.string.storage_manager, R.string.storage_subtitle,
                     R.drawable.archive_24px, R.string.cat_storage, null, false, false),
             new Definition("archive_passwords", R.string.archive_passwords_tool_title,
@@ -43,10 +45,10 @@ public final class ToolRegistry {
             new Definition("ftp_server", R.string.ftp_server, R.string.tool_ftp_subtitle,
                     R.drawable.cloud_upload_24px, R.string.cat_network, "tools", true, false),
             new Definition("http_server", R.string.http_file_server, R.string.http_file_server_subtitle,
-                    R.drawable.cloud_upload_24px, R.string.cat_network, "tools", true, false),
+                    R.drawable.cloud_upload_24px, R.string.cat_network, "tools", false, false),
             new Definition("lan_transfer", R.string.lan_transfer_title,
                     R.string.lan_transfer_subtitle,
-                    R.drawable.cloud_upload_24px, R.string.cat_network, "tools", true, false),
+                    R.drawable.cloud_upload_24px, R.string.cat_network, "tools", false, false),
             new Definition("network_client", R.string.network_connections, R.string.tool_network_subtitle,
                     R.drawable.cloud_download_24px, R.string.cat_network, "tools", true, false),
             new Definition("wifi", R.string.wifi_manager, R.string.wifi_subtitle,
@@ -90,7 +92,9 @@ public final class ToolRegistry {
             new Definition("web_js_console", R.string.tool_web_console_title, R.string.tool_web_console_subtitle,
                     R.drawable.terminal_24px, R.string.cat_web_preview, "tools", false, false),
             new Definition("web_project_preview", R.string.tool_web_project_preview_title, R.string.tool_web_project_preview_subtitle,
-                    R.drawable.ic_web_layers_24, R.string.cat_web_preview, "tools", false, false));
+                    R.drawable.ic_web_layers_24, R.string.cat_web_preview, "tools", false, false),
+            new Definition("organizer", R.string.organizer_title, R.string.organizer_tool_subtitle,
+                    R.drawable.baseline_sort_24, R.string.cat_storage, "tools", false, false));
 
     private ToolRegistry() {}
 

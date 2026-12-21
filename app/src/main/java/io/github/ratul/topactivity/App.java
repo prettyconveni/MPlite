@@ -24,7 +24,10 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.os.Build;
+import android.view.LayoutInflater;
 import android.widget.Toast;
 
 import io.github.abdurazaaqmohammed.plugins.packs.PackManager;
@@ -39,6 +42,9 @@ import androidx.core.app.NotificationManagerCompat;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.app.ServiceLocator;
+import io.github.abdurazaaqmohammed.i18n.LanguagePacks;
+import io.github.abdurazaaqmohammed.i18n.LocalizedResources;
+import io.github.abdurazaaqmohammed.i18n.LocalizingLayoutInflater;
 import io.github.abdurazaaqmohammed.data.DexWorkspaceStore;
 import io.github.abdurazaaqmohammed.util.misc.AppLogs;
 import io.github.ratul.topactivity.manager.NotificationUiManager;
@@ -53,9 +59,39 @@ public class App extends Application {
     public static final String REPO_URL = "https://github.com/" + REPO;
 
     private ClipboardManager clipboardManager;
+    private volatile Resources localizedResources;
+    private volatile LayoutInflater localizedInflater;
 
     public ClipboardManager getClipboardManager() {
         return clipboardManager;
+    }
+
+    @Override
+    public Resources getResources() {
+        Resources base = super.getResources();
+        if (base instanceof LocalizedResources) return base;
+        Resources wrapped = localizedResources;
+        if (wrapped instanceof LocalizedResources lr && lr.getBase() == base) return wrapped;
+        synchronized (this) {
+            if (!(localizedResources instanceof LocalizedResources lr) || lr.getBase() != base) {
+                localizedResources = new LocalizedResources(base);
+            }
+            return localizedResources;
+        }
+    }
+
+    @Override
+    public Object getSystemService(String name) {
+        Object service = super.getSystemService(name);
+        if (LAYOUT_INFLATER_SERVICE.equals(name) && service instanceof LayoutInflater inflater) {
+            LayoutInflater wrapped = localizedInflater;
+            if (wrapped == null || wrapped.getContext() != this) {
+                wrapped = LocalizingLayoutInflater.wrap(inflater, this);
+                localizedInflater = wrapped;
+            }
+            return wrapped;
+        }
+        return service;
     }
 
     public static App getInstance() {
@@ -73,6 +109,7 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        LanguagePacks.sync(this);
         io.github.abdurazaaqmohammed.util.misc.SettingsAutoBackupManager.init(this);
         ServiceLocator.init(this);
         // Reverse-engineering domain: bind the in-module gateway before any
@@ -99,6 +136,8 @@ public class App extends Application {
             try {
                 // Tools (except a few built-ins like Storage Manager) ship as
                 // downloadable packs now; load whatever the user installed.
+                // Accent colors come from static M3 overlays selected in
+                // ColorSchemeDialog, not from bundled local theme packs.
                 PackManager.loadInstalledPacks(this);
             } catch (Exception ignored) {
             }
@@ -126,26 +165,40 @@ public class App extends Application {
         }
     }
 
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        LanguagePacks.sync(this);
+    }
+
     public static void copyString(Context context, String str, String msg) {
+        // Background clipboard writes are silently dropped on Android 10+
+        // unless the app is focused or is the default IME. Callers run from
+        // overlays and receivers, so route those through ClipboardActivity,
+        // which gains focus and performs the write. Fall back to a direct
+        // write if the launch is blocked.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            instance.clipboardManager.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.app_name), str));
+            writeClip(context, str);
         } else {
             try {
                 context.startActivity(new Intent(context, ClipboardActivity.class)
                         .putExtra(Intent.EXTRA_TEXT, str)
                         .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (Exception e) {
-                // Launching an activity from the background can be blocked by the
-                // system; writing the clip directly always works (only *reading*
-                // the clipboard is background-restricted), so fall back to that
-                // instead of crashing.
-                try {
-                    instance.clipboardManager.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.app_name), str));
-                } catch (Exception ignored) {
-                }
+            } catch (RuntimeException e) {
+                writeClip(context, str);
             }
         }
         showToast(context, msg);
+    }
+
+    private static void writeClip(Context context, String str) {
+        if (instance != null && instance.clipboardManager != null) {
+            try {
+                instance.clipboardManager.setPrimaryClip(ClipData.newPlainText(
+                        context.getString(R.string.app_name), str));
+            } catch (RuntimeException ignored) {
+            }
+        }
     }
 
     private static void feedback(Activity activity, CharSequence message) {

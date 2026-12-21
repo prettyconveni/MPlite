@@ -23,6 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import io.github.abdurazaaqmohammed.domain.files.PlainXmlSearchScanner;
+import io.github.abdurazaaqmohammed.util.Exceptions;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveBrowseUtil;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingSession;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingStore;
@@ -90,6 +91,9 @@ public final class AxmlBulkReplaceEngine {
     public interface Progress {
         void onFile(String entryName, int scanned);
 
+        default void onProgress(String entryName, int done, int total) {
+        }
+
         default boolean isCancelled() {
             return false;
         }
@@ -126,7 +130,7 @@ public final class AxmlBulkReplaceEngine {
             validateOptions(options);
         } catch (IllegalArgumentException e) {
             counting.failed = true;
-            counting.error = messageOf(e);
+            counting.error = Exceptions.briefMessage(e);
             return counting.outcome();
         }
         List<FileHeader> headers;
@@ -137,7 +141,7 @@ public final class AxmlBulkReplaceEngine {
             return counting.outcome();
         } catch (Exception e) {
             counting.failed = true;
-            counting.error = "Could not read archive: " + messageOf(e);
+            counting.error = "Could not read archive: " + Exceptions.briefMessage(e);
             return counting.outcome();
         }
         // Reject encrypted and split archives up front: neither can be
@@ -161,6 +165,14 @@ public final class AxmlBulkReplaceEngine {
         }
 
         boolean isApk = hasApkExtension(archive.getName());
+        int totalXml = 0;
+        for (FileHeader header : headers) {
+            String name = header.getFileName().replace('\\', '/');
+            if (header.isDirectory() || name.endsWith("/")) continue;
+            if (isApk && isApkSignatureEntry(name)) continue;
+            if (name.toLowerCase(Locale.ROOT).endsWith(".xml")) totalXml++;
+        }
+        int processedXml = 0;
         Map<Integer, ChangedEntry> changedByIndex = new LinkedHashMap<>();
         List<String> signatureEntries = new ArrayList<>();
         try {
@@ -184,6 +196,8 @@ public final class AxmlBulkReplaceEngine {
                         continue;
                     }
                     if (!name.toLowerCase(Locale.ROOT).endsWith(".xml")) continue;
+                    processedXml++;
+                    if (progress != null) progress.onProgress(name, processedXml, totalXml);
                     // Cap by the declared size before loading anything: the
                     // patcher rejects documents over its own cap, so there
                     // is no reason to inflate an oversize entry first.
@@ -202,7 +216,7 @@ public final class AxmlBulkReplaceEngine {
                         if (apply) {
                             counting.failed = true;
                             counting.error = "Could not read archive entry " + name
-                                    + ": " + messageOf(e);
+                                    + ": " + Exceptions.briefMessage(e);
                             break;
                         }
                         counting.skipped++;
@@ -226,7 +240,7 @@ public final class AxmlBulkReplaceEngine {
                             counting.cancelled = true;
                         } else if (apply) {
                             counting.failed = true;
-                            counting.error = messageOf(e);
+                            counting.error = Exceptions.briefMessage(e);
                         } else {
                             counting.skipped++;
                             continue;
@@ -249,7 +263,7 @@ public final class AxmlBulkReplaceEngine {
                             } catch (IOException e) {
                                 counting.failed = true;
                                 counting.error = "Could not stage replaced entry " + name
-                                        + ": " + messageOf(e);
+                                        + ": " + Exceptions.briefMessage(e);
                                 break;
                             }
                         }
@@ -270,7 +284,7 @@ public final class AxmlBulkReplaceEngine {
                     counting.cancelled = true;
                 } else {
                     counting.failed = true;
-                    counting.error = "Could not rewrite archive: " + messageOf(e);
+                    counting.error = "Could not rewrite archive: " + Exceptions.briefMessage(e);
                 }
             }
             return counting.outcome();
@@ -280,7 +294,7 @@ public final class AxmlBulkReplaceEngine {
         } catch (IOException e) {
             if (!counting.failed) {
                 counting.failed = true;
-                counting.error = "Could not read archive: " + messageOf(e);
+                counting.error = "Could not read archive: " + Exceptions.briefMessage(e);
             }
             return counting.outcome();
         } catch (RuntimeException e) {
@@ -288,7 +302,7 @@ public final class AxmlBulkReplaceEngine {
                 counting.cancelled = true;
             } else if (!counting.failed) {
                 counting.failed = true;
-                counting.error = messageOf(e);
+                counting.error = Exceptions.briefMessage(e);
             }
             return counting.outcome();
         } finally {
@@ -365,6 +379,14 @@ public final class AxmlBulkReplaceEngine {
             List<ArchiveBrowseUtil.RawEntry> baseEntries = ArchiveBrowseUtil.listEntries(
                     archive, ArchiveBrowseUtil.getCachedPassword(archive));
             List<ArchiveBrowseUtil.RawEntry> overlay = ArchiveStagingStore.applyOverlay(stagingSession, baseEntries);
+            int totalXml = 0;
+            for (ArchiveBrowseUtil.RawEntry re : overlay) {
+                if (re.isDirectory() || re.path().endsWith("/")) continue;
+                String name = re.path().replace('\\', '/');
+                if (isApk && isApkSignatureEntry(name)) continue;
+                if (name.toLowerCase(Locale.ROOT).endsWith(".xml")) totalXml++;
+            }
+            int processedXml = 0;
             try (ZipCompat.ArchiveReader reader = ZipCompat.openReader(archive)) {
                 for (ArchiveBrowseUtil.RawEntry re : overlay) {
                     if (counting.cancelled || counting.failed) break;
@@ -373,6 +395,8 @@ public final class AxmlBulkReplaceEngine {
                     String name = re.path().replace('\\', '/');
                     if (isApk && isApkSignatureEntry(name)) continue;
                     if (!name.toLowerCase(Locale.ROOT).endsWith(".xml")) continue;
+                    processedXml++;
+                    if (progress != null) progress.onProgress(name, processedXml, totalXml);
                     if (re.size() > maxEntryBytes) {
                         counting.skipped++;
                         continue;
@@ -391,7 +415,7 @@ public final class AxmlBulkReplaceEngine {
                         }
                         if (apply) {
                             counting.failed = true;
-                            counting.error = "Could not read archive entry " + name + ": " + messageOf(e);
+                            counting.error = "Could not read archive entry " + name + ": " + Exceptions.briefMessage(e);
                             break;
                         }
                         counting.skipped++;
@@ -413,7 +437,7 @@ public final class AxmlBulkReplaceEngine {
                             counting.cancelled = true;
                         } else if (apply) {
                             counting.failed = true;
-                            counting.error = messageOf(e);
+                            counting.error = Exceptions.briefMessage(e);
                         } else {
                             counting.skipped++;
                             continue;
@@ -436,7 +460,7 @@ public final class AxmlBulkReplaceEngine {
                                         stageChangedBytes(archive, result.bytes())));
                             } catch (IOException e) {
                                 counting.failed = true;
-                                counting.error = "Could not stage replaced entry " + name + ": " + messageOf(e);
+                                counting.error = "Could not stage replaced entry " + name + ": " + Exceptions.briefMessage(e);
                                 break;
                             }
                         }
@@ -461,7 +485,7 @@ public final class AxmlBulkReplaceEngine {
                 counting.cancelled = true;
             } else if (!counting.failed) {
                 counting.failed = true;
-                counting.error = messageOf(e);
+                counting.error = Exceptions.briefMessage(e);
             }
             return counting.outcome();
         } finally {
@@ -736,11 +760,6 @@ public final class AxmlBulkReplaceEngine {
             throw new IOException("cannot replace archive");
         }
         backup.delete();
-    }
-
-    private static String messageOf(Throwable e) {
-        String message = e.getMessage();
-        return message != null && !message.isEmpty() ? message : e.toString();
     }
 
     private static final class Counting {

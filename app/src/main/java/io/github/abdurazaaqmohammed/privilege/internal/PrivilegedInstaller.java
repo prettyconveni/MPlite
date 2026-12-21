@@ -5,9 +5,11 @@ import io.github.abdurazaaqmohammed.data.prefs.WorkingModePrefs;
 import io.github.abdurazaaqmohammed.feature.apk.ApkInstallAnalysis;
 import io.github.abdurazaaqmohammed.feature.apk.InstallerConfig;
 import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
+import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.privilege.internal.ShizukuShell;
 import io.github.abdurazaaqmohammed.privilege.internal.ipc.IFileService;
 import io.github.abdurazaaqmohammed.privilege.internal.ipc.ShizukuConnection;
+import io.github.abdurazaaqmohammed.util.Exceptions;
 import io.github.abdurazaaqmohammed.util.text.PackageGuards;
 import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 
@@ -24,10 +26,6 @@ import android.net.Uri;
 import android.os.Build;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -37,6 +35,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -137,16 +136,25 @@ public final class PrivilegedInstaller {
     }
 
     public static void installAsync(Context context, List<File> apkFiles, Callback cb) {
+        installAsyncCancellable(context, apkFiles, cb);
+    }
+
+    public static Future<?> installAsyncCancellable(Context context, List<File> apkFiles, Callback cb) {
         ExecutorService executor = Executors.newSingleThreadExecutor();
-        executor.execute(() -> {
+        Future<?> future = executor.submit(() -> {
             try {
                 String recorded = installBlocking(context, apkFiles);
+                if (Thread.currentThread().isInterrupted()) {
+                    cb.onError(new InterruptedException("Installation cancelled"));
+                    return;
+                }
                 cb.onSuccess(recorded);
             } catch (Exception e) {
                 cb.onError(e);
             }
         });
         executor.shutdown();
+        return future;
     }
 
     private static volatile String lastTrace = "";
@@ -211,7 +219,7 @@ public final class PrivilegedInstaller {
                     new Intent(context, APKInstallService.class), PendingIntent.FLAG_MUTABLE);
             return service.installApks(paths, installer, flags, result.getIntentSender());
         } catch (Throwable t) {
-            return "err:" + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
+            return "err:" + (Exceptions.briefMessage(t));
         }
     }
 
@@ -354,7 +362,7 @@ public final class PrivilegedInstaller {
                     while (!usedStageNames.add(stageName)) stageName = "part" + (i++) + ".apk";
                 }
                 File dst = new File(stageDir, stageName);
-                copyFile(src, dst);
+                FileUtils.copyFile(src, dst);
                 staged.add(dst);
             }
             List<String> stagedPaths = absPaths(staged);
@@ -463,15 +471,6 @@ public final class PrivilegedInstaller {
         String last = null;
         while (m.find()) last = m.group(1);
         return last;
-    }
-
-    private static void copyFile(File src, File dst) throws Exception {
-        try (InputStream in = new FileInputStream(src);
-             OutputStream out = new FileOutputStream(dst)) {
-            byte[] buf = new byte[65536];
-            int n;
-            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-        }
     }
 
     // ---- non-privileged PackageInstaller session (enhanced) ----

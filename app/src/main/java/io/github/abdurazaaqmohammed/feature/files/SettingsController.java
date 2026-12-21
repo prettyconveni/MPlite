@@ -8,6 +8,7 @@ import io.github.abdurazaaqmohammed.data.prefs.PrivilegeChannelPrefs;
 import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
 import io.github.abdurazaaqmohammed.data.prefs.WorkingModePrefs;
 import io.github.abdurazaaqmohammed.feature.apk.InstallerConfig;
+import io.github.abdurazaaqmohammed.i18n.LanguagePacks;
 import io.github.abdurazaaqmohammed.feature.files.BottomBarButtonCatalog.BarScope;
 import io.github.abdurazaaqmohammed.feature.system.DeadManProtectedRulesDialog;
 import io.github.abdurazaaqmohammed.plugins.ext.ExtensionRegistry;
@@ -20,12 +21,15 @@ import io.github.abdurazaaqmohammed.plugins.themes.ThemePacks;
 import io.github.abdurazaaqmohammed.privilege.api.DeadManProtectionManager;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.theme.BuiltInThemes;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
 import androidx.appcompat.app.AlertDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.ConfirmingSwitch;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.Haptics;
 import io.github.abdurazaaqmohammed.ui.common.util.ThemeDialogs;
@@ -37,11 +41,15 @@ import io.github.abdurazaaqmohammed.ui.main.PaneHighlightView;
 import io.github.abdurazaaqmohammed.ui.main.SignatureKeyDialog;
 import io.github.abdurazaaqmohammed.ui.main.UIHelper;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingStore;
+import io.github.abdurazaaqmohammed.util.archive.CompressionLevelLabels;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.RecycleBin;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.CloudBackupParser;
+import io.github.abdurazaaqmohammed.util.misc.EditorTasks;
+import io.github.abdurazaaqmohammed.feature.files.network.NetworkProfile;
 import io.github.abdurazaaqmohammed.util.misc.CloudBackupTrigger;
+import io.github.abdurazaaqmohammed.util.misc.RemoteCloudBackupHelper;
 import io.github.abdurazaaqmohammed.util.misc.SettingsAutoBackupManager;
 import io.github.abdurazaaqmohammed.util.misc.SettingsBackupHelper;
 import io.github.abdurazaaqmohammed.util.misc.UpdateUtil;
@@ -164,12 +172,7 @@ public class SettingsController {
     // Inflated dialog title/message/buttons bypass the activity inflater's
     // app-font factory, so apply it explicitly. No-op without a custom font.
     private static void applyChrome(AlertDialog dialog) {
-        if (dialog == null) return;
-        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
-        AppFont.applyTo(dialog.findViewById(android.R.id.message));
-        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
-        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
-        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+        DialogUtil.applyAppFont(dialog);
     }
 
     private void showInstalledThemes(MaterialButton button, MaterialButtonToggleGroup builtIns) {
@@ -268,35 +271,18 @@ public class SettingsController {
     }
 
     private void bindGeneralPage(ViewFinder settingsDialog, SharedPreferences settings) {
-        // Accent color (follow material color / presets / custom picker).
+        // Choose the color scheme: Automatic or one of five fixed M3 seeds.
+        // The scheme marker is applied through one static overlay path, shared
+        // by the theme manager and the accent setting.
         View accentRow = settingsDialog.findViewById(R.id.accentColorRow);
         TextView accentValue = settingsDialog.findViewById(R.id.accentColorValue);
         View.OnClickListener accentClick = v ->
-                ThemeDialogs.showAccentChooser(activity);
+                io.github.abdurazaaqmohammed.ui.common.theme.ColorSchemeDialog.show(
+                        activity, this::refreshTheme);
         if (accentRow != null) accentRow.setOnClickListener(accentClick);
         if (accentValue != null) {
-            Runnable refreshAccent = () -> {
-                String mode = null;
-                try {
-                    mode = PreferenceManager.getDefaultSharedPreferences(activity)
-                            .getString(ThemeRegistry.ACCENT_PREF_KEY, null);
-                } catch (Exception ignored) {
-                }
-                String text;
-                if (mode == null || mode.isEmpty()) {
-                    text = activity.getString(R.string.accent_follow_material);
-                } else if ("custom".equals(mode)) {
-                    int color = PreferenceManager.getDefaultSharedPreferences(activity)
-                            .getInt(ThemeRegistry.ACCENT_CUSTOM_PREF_KEY, 0);
-                    text = activity.getString(R.string.accent_custom_value,
-                            String.format("#%06X", color & 0xFFFFFF));
-                } else if (mode.startsWith("preset:")) {
-                    text = mode.substring("preset:".length());
-                } else {
-                    text = mode;
-                }
-                accentValue.setText(text);
-            };
+            Runnable refreshAccent = () -> accentValue.setText(
+                    ThemeRegistry.currentAccentLabel(activity));
             refreshAccent.run();
             if (accentRow != null) {
                 accentRow.setOnLongClickListener(v -> {
@@ -408,6 +394,25 @@ public class SettingsController {
         backNavigatesFoldersToggle.setOnCheckedChangeListener((buttonView, isChecked) ->
                 settings.edit().putBoolean("back_navigates_folders", isChecked).apply());
 
+        CompoundButton independentWindowsToggle = settingsDialog.findViewById(R.id.independentWindowsToggle);
+        if (independentWindowsToggle != null) {
+            ConfirmingSwitch.Handle independentWindowsHandle = ConfirmingSwitch.attach(
+                    independentWindowsToggle,
+                    toggle -> BaseDialog.builder(activity)
+                            .setTitle(R.string.multi_activity_windows_warning_title)
+                            .setMessage(R.string.multi_activity_windows_warning_message),
+                    R.string.multi_activity_windows_enable,
+                    () -> {
+                        UiPrefs.setMultiWindow(activity, true);
+                        EditorTasks.updateRecentsVisibility(activity, true);
+                    },
+                    () -> {
+                        UiPrefs.setMultiWindow(activity, false);
+                        EditorTasks.updateRecentsVisibility(activity, false);
+                    });
+            independentWindowsHandle.setCheckedQuietly(UiPrefs.isMultiWindow(activity));
+        }
+
         CompoundButton compressPathToggle = settingsDialog.findViewById(R.id.compressPathToggle);
         compressPathToggle.setChecked(settings.getBoolean("compress_path_display", false));
         compressPathToggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -458,12 +463,14 @@ public class SettingsController {
             });
         }
 
-        AutoCompleteTextView minimizedMenuTv = settingsDialog.findViewById(R.id.minimizedProcessesMenuTv);
-        if (minimizedMenuTv != null) {
+        View minimizedMenuRoot = settingsDialog.findViewById(R.id.minimizedProcessesMenuSelect);
+        if (minimizedMenuRoot != null) {
             String[] menuSides = {
                     activity.getString(R.string.shortcut_cat_right),
                     activity.getString(R.string.shortcut_cat_left)
             };
+            AutoCompleteTextView minimizedMenuTv = MpFields.attachSelect(minimizedMenuRoot,
+                    activity.getString(R.string.minimized_processes_menu_side)).input;
             minimizedMenuTv.setAdapter(dropdownAdapter(menuSides));
             minimizedMenuTv.setText(menuSides[UiPrefs.isMinimizedProcessesInLeftMenu(activity) ? 1 : 0], false);
             minimizedMenuTv.setOnItemClickListener((p, v, pos, id) -> {
@@ -473,12 +480,14 @@ public class SettingsController {
             });
         }
 
-        AutoCompleteTextView minimizedDisplayTv = settingsDialog.findViewById(R.id.minimizedProcessesDisplayTv);
-        if (minimizedDisplayTv != null) {
+        View minimizedDisplayRoot = settingsDialog.findViewById(R.id.minimizedProcessesDisplaySelect);
+        if (minimizedDisplayRoot != null) {
             String[] displayModes = {
                     activity.getString(R.string.minimized_display_grouped),
                     activity.getString(R.string.minimized_display_individual)
             };
+            AutoCompleteTextView minimizedDisplayTv = MpFields.attachSelect(minimizedDisplayRoot,
+                    activity.getString(R.string.minimized_processes_display_mode)).input;
             minimizedDisplayTv.setAdapter(dropdownAdapter(displayModes));
             minimizedDisplayTv.setText(displayModes[UiPrefs.isMinimizedProcessesIndividual(activity) ? 1 : 0], false);
             minimizedDisplayTv.setOnItemClickListener((p, v, pos, id) -> {
@@ -762,7 +771,10 @@ public class SettingsController {
 
     public void persist(ViewFinder root) {
         saveSuCommand(root);
-        saveDateFormat(root);
+        View dateSelect = root.findViewById(R.id.dateFormatSelect);
+        if (dateSelect != null) {
+            saveDateFormat(MpFields.resolveSelect(dateSelect).input);
+        }
         saveSearchHistoryLimit(root);
         refreshFileLists();
     }
@@ -1001,7 +1013,11 @@ public class SettingsController {
     }
 
     private void setupLanguageSettings(ViewFinder root) {
-        AutoCompleteTextView languageTv = root.findViewById(R.id.languageTv);
+        MpFields.ActionSelect languageSelect = MpFields.attachActionSelect(
+                root.findViewById(R.id.languageSelect),
+                activity.getString(R.string.language),
+                activity.getString(R.string.language_pack_import));
+        AutoCompleteTextView languageTv = languageSelect.input;
         String[] langTags = {"", "ar", "en", "es", "fa", "id", "ru", "th", "tr", "vi", "zh-CN",
                 "de", "fr", "it", "pt", "ja", "ko", "hi"};
         String[] langLabels = {activity.getString(R.string.language_system), "العربية", "English",
@@ -1012,34 +1028,158 @@ public class SettingsController {
         String current = AppCompatDelegate.getApplicationLocales().toLanguageTags();
         int selected = matchLocaleTagIndex(langTags, current);
         languageTv.setText(langLabels[selected], false);
+        updateImportedPackControls(root);
+        View importPackBtn = languageSelect.actionButton;
+        importPackBtn.setOnClickListener(v -> pickLanguagePack(root));
+        View removePackBtn = root.findViewById(R.id.removeLanguagePackBtn);
+        if (removePackBtn != null) {
+            removePackBtn.setOnClickListener(v -> confirmRemoveImportedPack(root));
+        }
         languageTv.setOnItemClickListener((p, v, pos, id) -> {
-            LocaleListCompat targetLocales = langTags[pos].isEmpty()
+            String targetTag = langTags[pos];
+            LocaleListCompat targetLocales = targetTag.isEmpty()
                     ? LocaleListCompat.getEmptyLocaleList()
-                    : LocaleListCompat.forLanguageTags(langTags[pos]);
-            if (targetLocales.equals(AppCompatDelegate.getApplicationLocales())) {
+                    : LocaleListCompat.forLanguageTags(targetTag);
+            String packTag = targetTag.isEmpty() ? LanguagePacks.systemLocaleTag() : targetTag;
+            String packName = LanguagePacks.packNameForTag(packTag);
+            boolean packMissing = packName != null && !LanguagePacks.isPackReady(activity, packName);
+            if (targetLocales.equals(AppCompatDelegate.getApplicationLocales())
+                    && !packMissing
+                    && (packName == null || LanguagePacks.activePack() != null)) {
                 return;
             }
-            int oldDir = activity.getResources().getConfiguration().getLayoutDirection();
-            Locale targetLocale = langTags[pos].isEmpty()
-                    ? resolveSystemLocale()
-                    : Locale.forLanguageTag(langTags[pos]);
-            int newDir = TextUtils.getLayoutDirectionFromLocale(targetLocale);
+            if (packMissing) {
+                downloadLanguagePackAndApply(targetTag, packTag);
+                return;
+            }
+            applyLanguageChoice(targetTag, false);
+        });
+    }
 
-            AppCompatDelegate.setApplicationLocales(targetLocales);
-            SettingsAutoBackupManager.scheduleAutoBackup();
+    private void updateImportedPackControls(ViewFinder root) {
+        View removePackBtn = root.findViewById(R.id.removeLanguagePackBtn);
+        if (removePackBtn == null) return;
+        String activeTag = LanguagePacks.activeTag(activity);
+        boolean hasCustom = LanguagePacks.customPackForTag(activity, activeTag) != null;
+        removePackBtn.setVisibility(hasCustom ? View.VISIBLE : View.GONE);
+    }
 
-            if (oldDir != newDir) {
-                Intent mainIntent = new Intent(activity, MainActivity.class)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                if (activity instanceof MainSettingsActivity) {
-                    Intent settingsIntent = new Intent(activity, MainSettingsActivity.class);
-                    activity.startActivities(new Intent[]{mainIntent, settingsIntent});
-                } else {
-                    activity.startActivity(mainIntent);
+    private void pickLanguagePack(ViewFinder root) {
+        FilePickerDialog.Properties props = new FilePickerDialog.Properties();
+        props.selection_mode = FilePickerDialog.SINGLE_MODE;
+        props.selection_type = FilePickerDialog.FILE_SELECT;
+        props.root = Environment.getExternalStorageDirectory();
+        props.extensions = new String[]{"json"};
+        props.preferenceKey = "settings_language_pack_import";
+        FilePickerDialog picker = new FilePickerDialog(activity, props);
+        picker.setTitle(activity.getString(R.string.language_pack_import));
+        picker.setDialogSelectionListener(files -> {
+            if (files == null || files.length == 0 || files[0] == null) return;
+            importLanguagePack(new File(files[0]), root);
+        });
+        picker.show();
+    }
+
+    private void importLanguagePack(File file, ViewFinder root) {
+        int generationBefore = LanguagePacks.generation();
+        AppExecutors.io().execute(() -> {
+            String packName;
+            try {
+                packName = LanguagePacks.importPack(activity.getApplicationContext(), file);
+            } catch (Exception e) {
+                String detail = e.getMessage() == null ? e.toString() : e.getMessage();
+                AppExecutors.runOnUiIfAlive(activity, () -> MpFeedback.show(activity,
+                        activity.getString(R.string.language_pack_import_failed, detail), null));
+                return;
+            }
+            final String imported = packName;
+            AppExecutors.runOnUiIfAlive(activity, () -> {
+                updateImportedPackControls(root);
+                MpFeedback.show(activity, activity.getString(
+                        R.string.language_pack_import_success, imported), null);
+                if (LanguagePacks.generation() != generationBefore
+                        && !activity.isFinishing() && !activity.isDestroyed()) {
+                    activity.recreate();
                 }
-                activity.overridePendingTransition(0, 0);
+            });
+        });
+    }
+
+    private void confirmRemoveImportedPack(ViewFinder root) {
+        String activeTag = LanguagePacks.activeTag(activity);
+        String packName = LanguagePacks.customPackForTag(activity, activeTag);
+        if (packName == null) return;
+        AlertDialog dialog = DialogUtil.showHorizontal(BaseDialog.builder(activity)
+                .setTitle(R.string.language_pack_remove_imported)
+                .setMessage(R.string.language_pack_remove_imported_confirm)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    int generationBefore = LanguagePacks.generation();
+                    AppExecutors.io().execute(() -> {
+                        LanguagePacks.removeCustomPack(activity.getApplicationContext(), packName);
+                        AppExecutors.runOnUiIfAlive(activity, () -> {
+                            updateImportedPackControls(root);
+                            MpFeedback.show(activity, activity.getString(
+                                    R.string.language_pack_remove_imported_done), null);
+                            if (LanguagePacks.generation() != generationBefore
+                                    && !activity.isFinishing() && !activity.isDestroyed()) {
+                                activity.recreate();
+                            }
+                        });
+                    });
+                })
+                .setNegativeButton(android.R.string.cancel, null));
+        applyChrome(dialog);
+    }
+
+    private void downloadLanguagePackAndApply(String targetTag, String packTag) {
+        AlertDialog progress = BaseDialog.builder(activity)
+                .setMessage(R.string.language_pack_downloading)
+                .setCancelable(false)
+                .create();
+        progress.show();
+        LanguagePacks.downloadPack(activity, packTag, success -> {
+            try {
+                if (progress.isShowing()) progress.dismiss();
+            } catch (Exception ignored) {
+            }
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            if (success) {
+                LanguagePacks.sync(activity);
+                applyLanguageChoice(targetTag, true);
+            } else {
+                MpFeedback.show(activity, activity.getString(R.string.language_pack_download_failed), null);
             }
         });
+    }
+
+    private void applyLanguageChoice(String targetTag, boolean forceRecreate) {
+        LocaleListCompat targetLocales = targetTag.isEmpty()
+                ? LocaleListCompat.getEmptyLocaleList()
+                : LocaleListCompat.forLanguageTags(targetTag);
+        boolean localesUnchanged = targetLocales.equals(AppCompatDelegate.getApplicationLocales());
+        int oldDir = activity.getResources().getConfiguration().getLayoutDirection();
+        Locale targetLocale = targetTag.isEmpty()
+                ? resolveSystemLocale()
+                : Locale.forLanguageTag(targetTag);
+        int newDir = TextUtils.getLayoutDirectionFromLocale(targetLocale);
+
+        AppCompatDelegate.setApplicationLocales(targetLocales);
+        LanguagePacks.sync(activity);
+        SettingsAutoBackupManager.scheduleAutoBackup();
+
+        if (oldDir != newDir) {
+            Intent mainIntent = new Intent(activity, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            if (activity instanceof MainSettingsActivity) {
+                Intent settingsIntent = new Intent(activity, MainSettingsActivity.class);
+                activity.startActivities(new Intent[]{mainIntent, settingsIntent});
+            } else {
+                activity.startActivity(mainIntent);
+            }
+            activity.overridePendingTransition(0, 0);
+        } else if ((forceRecreate || localesUnchanged) && !activity.isFinishing() && !activity.isDestroyed()) {
+            activity.recreate();
+        }
     }
 
     private static Locale resolveSystemLocale() {
@@ -1087,7 +1227,7 @@ public class SettingsController {
     private ArrayAdapter<String> dropdownAdapter(List<String> items) {
         List<String> all = new ArrayList<>(items);
         return new ArrayAdapter<>(activity,
-                android.R.layout.simple_dropdown_item_1line, new ArrayList<>(all)) {
+                R.layout.dropdownitem, new ArrayList<>(all)) {
             @Override
             public Filter getFilter() {
                 return new Filter() {
@@ -1118,7 +1258,9 @@ public class SettingsController {
         SeekBar sizeSeek = root.findViewById(R.id.fileSizeSeek);
         TextView linesLabel = root.findViewById(R.id.fileLinesLabel);
         SeekBar linesSeek = root.findViewById(R.id.fileLinesSeek);
-        AutoCompleteTextView dateTv = root.findViewById(R.id.dateFormatTv);
+        AutoCompleteTextView dateTv = MpFields.attachSelect(
+                root.findViewById(R.id.dateFormatSelect),
+                activity.getString(R.string.date_format)).input;
         LinearLayout previewHolder = root.findViewById(R.id.fileSizePreview);
         View previewRow = LayoutInflater.from(activity).inflate(R.layout.list_file, previewHolder, false);
         TextView pvName = previewRow.findViewById(R.id.fileName);
@@ -1208,8 +1350,10 @@ public class SettingsController {
             }
         });
 
-        AutoCompleteTextView folderAnimTv = root.findViewById(R.id.folderAnimTv);
-        if (folderAnimTv != null) {
+        View folderAnimRoot = root.findViewById(R.id.folderAnimSelect);
+        if (folderAnimRoot != null) {
+            AutoCompleteTextView folderAnimTv = MpFields.attachSelect(folderAnimRoot,
+                    activity.getString(R.string.folder_transition)).input;
             String[] animValues = {UiPrefs.FOLDER_ANIM_OFF, UiPrefs.FOLDER_ANIM_SLIDE, UiPrefs.FOLDER_ANIM_SLIDE_UP, UiPrefs.FOLDER_ANIM_FADE, UiPrefs.FOLDER_ANIM_SLIDE_FADE};
             String[] animLabels = {
                     activity.getString(R.string.folder_anim_off),
@@ -1232,7 +1376,7 @@ public class SettingsController {
         ArrayAdapter<String> dateAdapter = dropdownAdapter(UiPrefs.DATE_PRESETS);
         dateTv.setAdapter(dateAdapter);
         dateTv.setText(UiPrefs.getDatePattern(activity), false);
-        dateTv.setOnItemClickListener((p, v, pos, id) -> saveDateFormat(root));
+        dateTv.setOnItemClickListener((p, v, pos, id) -> saveDateFormat(dateTv));
         dateTv.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {
@@ -1251,7 +1395,9 @@ public class SettingsController {
     }
 
     private void setupPaneHighlightSettings(ViewFinder root, SharedPreferences settings) {
-        AutoCompleteTextView highlightTv = root.findViewById(R.id.paneHighlightTv);
+        AutoCompleteTextView highlightTv = MpFields.attachSelect(
+                root.findViewById(R.id.paneHighlightSelect),
+                activity.getString(R.string.pane_highlight_style)).input;
         String[] values = {"none", "background", "underline", "border", "background_underline"};
         String[] labels = {
                 activity.getString(R.string.highlight_none),
@@ -1281,7 +1427,11 @@ public class SettingsController {
     }
 
     private void setupFontSettings(ViewFinder root, SharedPreferences settings) {
-        AutoCompleteTextView fontTv = root.findViewById(R.id.fontTv);
+        MpFields.ActionSelect fontSelect = MpFields.attachActionSelect(
+                root.findViewById(R.id.fontSelect),
+                activity.getString(R.string.app_font),
+                activity.getString(R.string.font_pick));
+        AutoCompleteTextView fontTv = fontSelect.input;
         List<String> values = new ArrayList<>();
         List<String> labels = new ArrayList<>();
         final String defaultLabel = activity.getString(R.string.font_default_label);
@@ -1300,7 +1450,7 @@ public class SettingsController {
         // Like every dropdown here, the adapter must not filter: see dropdownAdapter().
         final List<String> fontLabels = new ArrayList<>(labels);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(activity,
-                android.R.layout.simple_dropdown_item_1line, new ArrayList<>(labels)) {
+                R.layout.dropdownitem, new ArrayList<>(labels)) {
             @Override
             public View getView(int position, View convertView, ViewGroup parent) {
                 View v = super.getView(position, convertView, parent);
@@ -1371,7 +1521,7 @@ public class SettingsController {
             activity.recreate();
         });
 
-        root.findViewById(R.id.pickFontBtn).setOnClickListener(v -> pickCustomFont(settings));
+        fontSelect.actionButton.setOnClickListener(v -> pickCustomFont(settings));
 
         if (cachedFonts == null) {
             AppExecutors.io().execute(() -> {
@@ -1434,9 +1584,8 @@ public class SettingsController {
         picker.show();
     }
 
-    private void saveDateFormat(ViewFinder root) {
+    private void saveDateFormat(AutoCompleteTextView dateTv) {
         try {
-            AutoCompleteTextView dateTv = root.findViewById(R.id.dateFormatTv);
             if (dateTv == null) return;
             String pattern = dateTv.getText() != null ? dateTv.getText().toString().trim() : "";
             if (pattern.isEmpty()) return;
@@ -1462,34 +1611,43 @@ public class SettingsController {
     }
 
     private void setupFolderSettings(ViewFinder root, SharedPreferences settings) {
-        AutoCompleteTextView startup1 = root.findViewById(R.id.startupTv1);
-        AutoCompleteTextView startup2 = root.findViewById(R.id.startupTv2);
-        String[] labels = {activity.getString(R.string.opt_home_folder), activity.getString(R.string.opt_last_opened)};
-        ArrayAdapter<String> adapter = dropdownAdapter(labels);
-        startup1.setAdapter(adapter);
-        startup2.setAdapter(dropdownAdapter(labels));
-        startup1.setText("last".equals(UiPrefs.startupMode(activity, true)) ? labels[1] : labels[0], false);
-        startup2.setText("last".equals(UiPrefs.startupMode(activity, false)) ? labels[1] : labels[0], false);
+        MpFields.ActionSelect startupSelect1 = MpFields.attachActionSelect(
+                root.findViewById(R.id.startupSelect1),
+                activity.getString(R.string.startup_pane_1),
+                activity.getString(R.string.pick_folder));
+        MpFields.ActionSelect startupSelect2 = MpFields.attachActionSelect(
+                root.findViewById(R.id.startupSelect2),
+                activity.getString(R.string.startup_pane_2),
+                activity.getString(R.string.pick_folder));
+        AutoCompleteTextView startup1 = startupSelect1.input;
+        AutoCompleteTextView startup2 = startupSelect2.input;
+        startup1.setSingleLine(true);
+        // Middle ellipsize keeps the head and the current folder tail visible
+        // in the same style as the path rows below, and keeps the text clear
+        // of the embedded pick-folder button on long paths.
+        startup1.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        startup2.setSingleLine(true);
+        startup2.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        // Option 0 is the pane home folder path; option 1 is last-opened.
+        refreshStartupOptions(startup1, 1);
+        refreshStartupOptions(startup2, 2);
         startup1.setOnItemClickListener((p, v, pos, id) ->
                 settings.edit().putString("startup_1", pos == 1 ? "last" : "home").apply());
         startup2.setOnItemClickListener((p, v, pos, id) ->
                 settings.edit().putString("startup_2", pos == 1 ? "last" : "home").apply());
 
-        TextView homeTv1 = root.findViewById(R.id.homePathTv1);
-        TextView homeTv2 = root.findViewById(R.id.homePathTv2);
-        homeTv1.setText(homeDirPath(1));
-        homeTv2.setText(homeDirPath(2));
-        root.findViewById(R.id.pickHomeBtn1).setOnClickListener(v ->
-                pickDirInto(homeTv1, "settings_home_1", chosen -> {
+        startupSelect1.actionButton.setOnClickListener(v ->
+                pickDirInto(null, "settings_home_1", chosen -> {
                     settings.edit().putString("home1", chosen).apply();
                     if (host != null) host.setHomeDir1(new File(chosen));
+                    refreshStartupOptions(startup1, 1);
                 }));
-        root.findViewById(R.id.pickHomeBtn2).setOnClickListener(v ->
-                pickDirInto(homeTv2, "settings_home_2", chosen -> {
+        startupSelect2.actionButton.setOnClickListener(v ->
+                pickDirInto(null, "settings_home_2", chosen -> {
                     settings.edit().putString("home2", chosen).apply();
                     if (host != null) host.setHomeDir2(new File(chosen));
+                    refreshStartupOptions(startup2, 2);
                 }));
-
         TextView appPathTv = root.findViewById(R.id.appPathTv);
         appPathTv.setText(UiPrefs.appPathDir(activity, UiPrefs.defaultAppDir()));
         root.findViewById(R.id.pickAppPathBtn).setOnClickListener(v ->
@@ -1515,6 +1673,21 @@ public class SettingsController {
                 }));
     }
 
+    /**
+     * Rebuilds the startup-folder dropdown of one pane. Option 0 shows the
+     * pane home folder full path. Option 1 shows the last-opened label. The
+     * displayed text follows the pane current startup mode. Call this after
+     * the pane home folder changes.
+     */
+    private void refreshStartupOptions(AutoCompleteTextView tv, int pane) {
+        List<String> options = new ArrayList<>();
+        options.add(homeDirPath(pane));
+        options.add(activity.getString(R.string.opt_last_opened));
+        tv.setAdapter(dropdownAdapter(options));
+        tv.setText("last".equals(UiPrefs.startupMode(activity, pane == 1))
+                ? options.get(1) : options.get(0), false);
+    }
+
     public interface DirPicked {
         void onPicked(String path);
     }
@@ -1529,7 +1702,7 @@ public class SettingsController {
         picker.setTitle(activity.getString(R.string.pick_folder));
         picker.setDialogSelectionListener(files -> {
             if (files != null && files.length > 0 && files[0] != null) {
-                label.setText(files[0]);
+                if (label != null) label.setText(files[0]);
                 cb.onPicked(files[0]);
             }
         });
@@ -1568,7 +1741,9 @@ public class SettingsController {
                     settings.edit().putBoolean(UiPrefs.CONFIRM_DELETE_KEY, checked).apply());
         }
 
-        AutoCompleteTextView recycleBinModeTv = root.findViewById(R.id.recycleBinModeTv);
+        AutoCompleteTextView recycleBinModeTv = MpFields.attachSelect(
+                root.findViewById(R.id.recycleBinModeSelect),
+                activity.getString(R.string.recycle_bin)).input;
         List<String> binModes = new ArrayList<>();
         binModes.add(activity.getString(R.string.ask));
         binModes.add(activity.getString(R.string.always));
@@ -1582,7 +1757,9 @@ public class SettingsController {
                 RecycleBin.setMode(activity, pos == 1 ? RecycleBin.MODE_ALWAYS
                         : pos == 2 ? RecycleBin.MODE_NEVER : RecycleBin.MODE_ASK));
 
-        AutoCompleteTextView retentionTv = root.findViewById(R.id.recycleBinRetentionTv);
+        AutoCompleteTextView retentionTv = MpFields.attachSelect(
+                root.findViewById(R.id.recycleBinRetentionSelect),
+                activity.getString(R.string.recycle_bin_retention)).input;
         int[] retentionChoices = {1, 7, 30, 0};
         List<String> retentionLabels = new ArrayList<>();
         for (int d : retentionChoices) {
@@ -1598,6 +1775,25 @@ public class SettingsController {
         retentionTv.setText(retentionLabels.get(selected), false);
         retentionTv.setOnItemClickListener((p, v, pos, id) ->
                 RecycleBin.setRetentionDays(activity, retentionChoices[pos]));
+
+        AutoCompleteTextView conflictNamingTv = MpFields.attachSelect(
+                root.findViewById(R.id.conflictNamingStyleSelect),
+                activity.getString(R.string.conflict_naming_style)).input;
+        List<String> conflictNamingLabels = new ArrayList<>();
+        conflictNamingLabels.add(activity.getString(R.string.conflict_naming_underscore));
+        conflictNamingLabels.add(activity.getString(R.string.conflict_naming_paren));
+        conflictNamingLabels.add(activity.getString(R.string.conflict_naming_timestamp));
+        conflictNamingTv.setAdapter(dropdownAdapter(conflictNamingLabels));
+        String savedNaming = settings.getString(
+                UiPrefs.CONFLICT_NAMING_KEY, UiPrefs.CONFLICT_NAMING_DEFAULT);
+        int namingIdx = UiPrefs.CONFLICT_NAMING_PAREN.equals(savedNaming) ? 1
+                : UiPrefs.CONFLICT_NAMING_TIMESTAMP.equals(savedNaming) ? 2 : 0;
+        conflictNamingTv.setText(conflictNamingLabels.get(namingIdx), false);
+        conflictNamingTv.setOnItemClickListener((p, v, pos, id) ->
+                settings.edit().putString(UiPrefs.CONFLICT_NAMING_KEY,
+                        pos == 1 ? UiPrefs.CONFLICT_NAMING_PAREN
+                                : pos == 2 ? UiPrefs.CONFLICT_NAMING_TIMESTAMP
+                                : UiPrefs.CONFLICT_NAMING_UNDERSCORE).apply());
 
         TextView recycleBinPathTv = root.findViewById(R.id.recycleBinPathTv);
         recycleBinPathTv.setText(RecycleBin.binDir(activity).getPath());
@@ -1632,14 +1828,23 @@ public class SettingsController {
         iconTapToggle.setOnCheckedChangeListener((v, checked) ->
                 UiPrefs.setIconTapTogglesSelection(activity, checked));
 
-        AutoCompleteTextView compressTv = root.findViewById(R.id.compressLevelTv);
+        AutoCompleteTextView compressTv = MpFields.attachSelect(
+                root.findViewById(R.id.compressLevelSelect),
+                activity.getString(R.string.compression_level)).input;
         List<String> levels = new ArrayList<>();
         for (CompressionLevel cl : CompressionLevel.values()) {
             levels.add(cl.name());
         }
-        compressTv.setAdapter(dropdownAdapter(levels));
-        compressTv.setText(settings.getString("compressLevel",
-                CompressionLevel.NO_COMPRESSION.name()), false);
+        List<String> labels = new ArrayList<>();
+        for (String level : levels) {
+            labels.add(CompressionLevelLabels.label(activity, level));
+        }
+        compressTv.setAdapter(dropdownAdapter(labels));
+        String storedLevel = settings.getString("compressLevel",
+                CompressionLevel.NO_COMPRESSION.name());
+        int storedIndex = levels.indexOf(storedLevel);
+        compressTv.setText(labels.get(storedIndex >= 0 ? storedIndex
+                : levels.indexOf(CompressionLevel.NO_COMPRESSION.name())), false);
         compressTv.setOnItemClickListener((p, v, pos, id) ->
                 settings.edit().putString("compressLevel", levels.get(pos)).apply());
     }
@@ -1664,7 +1869,9 @@ public class SettingsController {
         MaterialButton grantDhizukuBtn = root.findViewById(R.id.grantDhizukuBtn);
         MaterialSwitch silentInstallToggle = root.findViewById(R.id.silentInstallToggle);
         MaterialSwitch shizukuSilentToggle = root.findViewById(R.id.shizukuSilentToggle);
-        AutoCompleteTextView installerSourceTv = root.findViewById(R.id.installerSourceTv);
+        AutoCompleteTextView installerSourceTv = MpFields.attachSelect(
+                root.findViewById(R.id.installerSourceSelect),
+                activity.getString(R.string.installer_source)).input;
         View installerCustomPkgLayout = root.findViewById(R.id.installerCustomPkgLayout);
         TextInputEditText installerCustomPkgEt = root.findViewById(R.id.installerCustomPkgEt);
         MaterialSwitch rootFileOpsToggle = root.findViewById(R.id.rootFileOpsToggle);
@@ -1875,8 +2082,8 @@ public class SettingsController {
             if (rootOn) rootStatusTv.setText(
                     PrivilegeManager.Root.peekRootAvailable(activity) == null
                             ? labelChecking
-                            : (rootReady ? activity.getString(R.string.root) + " - " + activity.getString(R.string.elevated_status_available)
-                                         : activity.getString(R.string.root) + " - " + labelUnavailable));
+                            : (rootReady ? activity.getString(R.string.root_channel) + " - " + activity.getString(R.string.elevated_status_available)
+                                         : activity.getString(R.string.root_channel) + " - " + labelUnavailable));
             if (dhizukuOn) {
                 if (dhizukuAvail == null) dhizukuStatusTv.setText(labelChecking);
                 else if (!dhizukuAvail) dhizukuStatusTv.setText(labelDhizukuNotInstalled);
@@ -2365,8 +2572,10 @@ public class SettingsController {
     }
 
     private void setupInstallInfoSetting(ViewFinder root) {
-        AutoCompleteTextView installInfoTv = root.findViewById(R.id.installInfoTv);
-        if (installInfoTv == null) return;
+        View installInfoRoot = root.findViewById(R.id.installInfoSelect);
+        if (installInfoRoot == null) return;
+        AutoCompleteTextView installInfoTv = MpFields.attachSelect(installInfoRoot,
+                activity.getString(R.string.install_info_mode)).input;
         String labelNever = activity.getString(R.string.install_info_never);
         String labelWhenDiffers = activity.getString(R.string.install_info_when_differs);
         String labelAlways = activity.getString(R.string.install_info_always);
@@ -2575,6 +2784,102 @@ public class SettingsController {
     }
 
     private void performCloudBackupNow(View button) {
+        List<NetworkProfile> profiles = RemoteCloudBackupHelper.loadProfiles(activity);
+        if (profiles.isEmpty()) {
+            performBmgrCloudBackupNow(button);
+            return;
+        }
+        String[] options = new String[]{
+                activity.getString(R.string.cloud_backup_now),
+                activity.getString(R.string.cloud_backup_upload_remote),
+                activity.getString(R.string.cloud_backup_restore_remote)
+        };
+        AlertDialog chooser = DialogUtil.showHorizontal(BaseDialog.builder(activity)
+                .setTitle(R.string.cloud_backup_now)
+                .setItems(options, (d, which) -> {
+                    if (which == 0) {
+                        performBmgrCloudBackupNow(button);
+                    } else {
+                        showRemoteCloudProfilePicker(profiles, which == 1);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null));
+        applyChrome(chooser);
+    }
+
+    private void showRemoteCloudProfilePicker(List<NetworkProfile> profiles, boolean upload) {
+        String[] names = new String[profiles.size()];
+        for (int i = 0; i < profiles.size(); i++) {
+            NetworkProfile p = profiles.get(i);
+            names[i] = p.name + " (" + p.protocol + ")";
+        }
+        AlertDialog picker = DialogUtil.showHorizontal(BaseDialog.builder(activity)
+                .setTitle(upload ? R.string.cloud_backup_upload_title : R.string.cloud_backup_restore_title)
+                .setItems(names, (d, idx) -> {
+                    NetworkProfile chosen = profiles.get(idx);
+                    if (upload) {
+                        startRemoteCloudBackup(chosen, true);
+                    } else {
+                        // Restore replaces every preference. A profile tap
+                        // must never do that without explicit confirmation,
+                        // unlike the deliberate local file pick below.
+                        AlertDialog confirm = DialogUtil.showHorizontal(BaseDialog.builder(activity)
+                                .setTitle(R.string.cloud_backup_restore_title)
+                                .setMessage(R.string.cloud_backup_restore_confirm)
+                                .setPositiveButton(android.R.string.ok,
+                                        (dd, w) -> startRemoteCloudBackup(chosen, false))
+                                .setNegativeButton(android.R.string.cancel, null));
+                        applyChrome(confirm);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null));
+        applyChrome(picker);
+    }
+
+    private void startRemoteCloudBackup(NetworkProfile chosen, boolean upload) {
+        if (!cloudBackupInFlight.compareAndSet(false, true)) return;
+        AppExecutors.io().execute(() -> {
+            try {
+                if (upload) {
+                    RemoteCloudBackupHelper.backupToProfile(
+                            activity, chosen, RemoteCloudBackupHelper.DEFAULT_REMOTE_FILENAME);
+                    cloudBackupInFlight.set(false);
+                    AppExecutors.runOnUiIfAlive(activity, () ->
+                            MpFeedback.show(activity,
+                                    activity.getString(R.string.cloud_backup_now_success), null));
+                } else {
+                    String restoredLocales = RemoteCloudBackupHelper.restoreFromProfile(
+                            activity, chosen, RemoteCloudBackupHelper.DEFAULT_REMOTE_FILENAME);
+                    SettingsAutoBackupManager.onAppPathDirChanged(activity);
+                    cloudBackupInFlight.set(false);
+                    AppExecutors.runOnUiIfAlive(activity, () -> {
+                        MpFeedback.show(activity, activity.getString(R.string.settings_imported), null);
+                        updateAutoBackupPathText();
+                        refreshTheme();
+                        AppFont.invalidate();
+                        refreshFileLists();
+                        refreshSidebar();
+                        if (refreshBottomBarsUi != null) refreshBottomBarsUi.run();
+                        boolean localeChanged = SettingsBackupHelper.applyAppLocalesIfNeeded(restoredLocales);
+                        if (!localeChanged) {
+                            if (host != null && host != activity && !host.isFinishing() && !host.isDestroyed()) {
+                                host.recreate();
+                            }
+                            activity.recreate();
+                        }
+                    });
+                }
+            } catch (Throwable t) {
+                cloudBackupInFlight.set(false);
+                String msg = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+                AppExecutors.runOnUiIfAlive(activity, () ->
+                        MpFeedback.show(activity,
+                                activity.getString(R.string.cloud_backup_now_failed, msg), null));
+            }
+        });
+    }
+
+    private void performBmgrCloudBackupNow(View button) {
         if (!cloudBackupInFlight.compareAndSet(false, true)) return;
         button.setEnabled(false);
         if (button instanceof TextView) {

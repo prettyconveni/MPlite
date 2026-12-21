@@ -3,8 +3,10 @@ package io.github.abdurazaaqmohammed.ui.main;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.data.prefs.FolderPins;
 import io.github.abdurazaaqmohammed.data.prefs.ListPrefs;
+import io.github.abdurazaaqmohammed.domain.files.FileTypes;
 import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
 import io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper;
+import io.github.abdurazaaqmohammed.feature.apk.FolderCompiler;
 import io.github.abdurazaaqmohammed.feature.apk.InstallUtil;
 import io.github.abdurazaaqmohammed.feature.boot.BootInspectManager;
 import io.github.abdurazaaqmohammed.feature.database.DatabaseFormat;
@@ -41,6 +43,7 @@ import io.github.abdurazaaqmohammed.ui.editor.ChecksumDialogs;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.ui.main.SwipeTouchListener;
 import io.github.abdurazaaqmohammed.ui.main.UIHelper;
+import io.github.abdurazaaqmohammed.util.Exceptions;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveBrowseUtil;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveUtil;
 import io.github.abdurazaaqmohammed.util.archive.SplitArchiveUtil;
@@ -48,7 +51,6 @@ import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.PathGuards;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.abdurazaaqmohammed.util.io.SafFile;
-import io.github.abdurazaaqmohammed.util.io.SafFs;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.util.text.MimeUtil;
@@ -88,6 +90,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -96,8 +99,6 @@ import io.github.abdurazaaqmohammed.feature.files.FileEncryptionDialog;
 import io.github.abdurazaaqmohammed.feature.files.FileEncryptionTool;
 import io.github.abdurazaaqmohammed.feature.files.FileToolsActions;
 import io.github.abdurazaaqmohammed.feature.files.FileToolsDialog;
-import io.github.abdurazaaqmohammed.feature.files.network.RemoteFile;
-import io.github.abdurazaaqmohammed.feature.ftp.FTPFileWrapper;
 import io.github.abdurazaaqmohammed.feature.lan.QuickTransferDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.codehasan.colorpicker.extensions.Extensions;
@@ -187,7 +188,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
 
     public boolean isParentDisplayedOnScreen() {
         try {
-            RecyclerView otherPane = context.findViewById(!pane1 ? R.id.listViewPane1 : R.id.listViewPane2);
+            RecyclerView otherPane = context.paneView(!pane1);
             if (otherPane == null || otherPane.getVisibility() != View.VISIBLE) return false;
             RecyclerView.Adapter<?> otherAdapter = otherPane.getAdapter();
             if (!(otherAdapter instanceof MainFilesArrayAdapter other)) return false;
@@ -196,7 +197,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
                 if (upZipFile == null) return false;
                 if (upZipPath == null) {
                     if (!other.isInZip) {
-                        File otherFolder = !pane1 ? context.pane1Folder : context.pane2Folder;
+                        File otherFolder = context.paneFolder(!pane1);
                         return otherFolder != null && otherFolder.equals(upZipFile.getParentFile());
                     }
                 } else {
@@ -207,7 +208,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
                     }
                 }
             } else {
-                File current = pane1 ? context.pane1Folder : context.pane2Folder;
+                File current = context.paneFolder(pane1);
                 File target = upFile;
                 if (BootInspectManager.isBootInspectFolder(current)) {
                     File resolved = BootInspectManager.getParentOrImageOrigin(current);
@@ -215,7 +216,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
                 }
                 if (target == null) return false;
                 if (!other.isInZip) {
-                    File otherFolder = !pane1 ? context.pane1Folder : context.pane2Folder;
+                    File otherFolder = context.paneFolder(!pane1);
                     return otherFolder != null && otherFolder.equals(target);
                 }
             }
@@ -256,7 +257,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
             }
             return true;
         }
-        File current = pane1 ? context.pane1Folder : context.pane2Folder;
+        File current = context.paneFolder(pane1);
         File target = upFile;
         boolean virtualOriginResolved = false;
         if (BootInspectManager.isBootInspectFolder(current)) {
@@ -337,6 +338,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
     public int findPositionByName(String name) {
         if (name == null) return -1;
         for (int i = 0; i < values.length; i++) {
+            if (isUpRow(i)) continue;
             Object o = values[i];
             String n = null;
             if (o instanceof File) n = ((File) o).getName();
@@ -460,7 +462,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
             return;
         }
         String path = f.getAbsolutePath();
-        if ("/".equals(path) || PathGuards.isRootOnlyPath(path) || PrivilegeManager.Shizuku.isAndroidDataPath(f)) {
+        if ("/".equals(path)) {
             context.clearGreen(pane1);
             context.setSelectedPane(pane1 ? 1 : 2);
             context.loadFolderInPaneAsync(f, pane1);
@@ -569,7 +571,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
                 },
                 doneText -> {
                     clearSelection();
-                    context.loadFolderInPane(pane1 ? context.pane1Folder : context.pane2Folder, pane1);
+                    context.loadFolderInPane(context.paneFolder(pane1), pane1);
                     feedback( doneText);
                 });
         fileOpener = new FileOpener(context, dialogUtil, pane1, apkTools, checksumDialogs, fileOps);
@@ -1067,13 +1069,18 @@ final View.OnClickListener originalClickListener;
         if (!isInZip) {
             visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.COPY, FileMenuOrder.labelFor(context, FileMenuOrder.COPY, direction)));
         }
+        if (isSearchResultsMode && !isInZip && !multi && file != null) {
+            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.LOCATE_OTHER_PANE,
+                    FileMenuOrder.labelFor(context, FileMenuOrder.LOCATE_OTHER_PANE, direction)));
+            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.LOCATE,
+                    FileMenuOrder.labelFor(context, FileMenuOrder.LOCATE, direction)));
+        }
         if (canMutate) {
             if (!isInZip) {
                 visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.MOVE, FileMenuOrder.labelFor(context, FileMenuOrder.MOVE, direction)));
             }
             visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.RENAME, FileMenuOrder.labelFor(context, FileMenuOrder.RENAME, direction)));
             visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.DELETE, FileMenuOrder.labelFor(context, FileMenuOrder.DELETE, direction)));
-            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.RENAME, FileMenuOrder.labelFor(context, FileMenuOrder.RENAME, direction)));
             if (!isInZip) {
                 visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.TOOLS,
                         FileMenuOrder.labelFor(context, FileMenuOrder.TOOLS, direction)));
@@ -1124,6 +1131,7 @@ final View.OnClickListener originalClickListener;
         }
         if (!isInZip && isSafTarget(multi, file)) {
             disabledIds.add(FileMenuOrder.BATCH_SIGN);
+            disabledIds.add(FileMenuOrder.SIGN_FILE);
             disabledIds.add(FileMenuOrder.BATCH_OPT);
             disabledIds.add(FileMenuOrder.BATCH_INSTALL);
             disabledIds.add(FileMenuOrder.BATCH_CROP);
@@ -1189,7 +1197,7 @@ final View.OnClickListener originalClickListener;
                 visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.SYMLINK,
                         FileMenuOrder.labelFor(context, FileMenuOrder.SYMLINK, direction)));
             }
-            if (!multi && file != null && isPlainLocal(file)
+            if (!multi && file != null && FileTypes.isPlainLocal(file)
                     && ((file.isFile() && file.length() > 0) || file.isDirectory())) {
                 visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.SPLIT,
                         FileMenuOrder.labelFor(context, FileMenuOrder.SPLIT, direction)));
@@ -1199,7 +1207,7 @@ final View.OnClickListener originalClickListener;
                 boolean allLocalRegular = true;
                 for (int bp : selectedPositions) {
                     if (bp < 0 || bp >= values.length || !(values[bp] instanceof File candidate)
-                            || !candidate.isFile() || !isPlainLocal(candidate)) {
+                            || !candidate.isFile() || !FileTypes.isPlainLocal(candidate)) {
                         allLocalRegular = false;
                         break;
                     }
@@ -1251,8 +1259,11 @@ final View.OnClickListener originalClickListener;
         if (!multi && !isInZip && file != null && !file.isDirectory() && (ArchiveUtil.isSupportedArchive(fileName) || ArchiveBrowseUtil.isBrowsable(file) || ArchiveUtil.isMiuiOrAndroidBackup(file))) {
             visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.EXTRACT, FileMenuOrder.labelFor(context, FileMenuOrder.EXTRACT, direction)));
         }
+        if (!multi && !isInZip && file != null && !file.isDirectory() && isSignableFile(fileName)) {
+            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.SIGN_FILE, FileMenuOrder.labelFor(context, FileMenuOrder.SIGN_FILE, direction)));
+        }
 
-        RecyclerView.Adapter a = ((RecyclerView) context.findViewById(pane1 ? R.id.listViewPane2 : R.id.listViewPane1)).getAdapter();
+        RecyclerView.Adapter a = ((RecyclerView) context.paneView(!pane1)).getAdapter();
         Object compareFile1 = null;
         Object compareFile2 = null;
         List<Object> dexCompareItems1 = null;
@@ -1401,6 +1412,12 @@ final View.OnClickListener originalClickListener;
             if (decompiledApkBuildType != null) {
                 visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.COMPILE,
                         FileMenuOrder.labelFor(context, FileMenuOrder.COMPILE, direction)));
+            } else if (FolderCompiler.isResourceFolder(file)) {
+                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.COMPILE_RES,
+                        FileMenuOrder.labelFor(context, FileMenuOrder.COMPILE_RES, direction)));
+            } else if (FolderCompiler.isSmaliFolder(file)) {
+                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.COMPILE_SMALI,
+                        FileMenuOrder.labelFor(context, FileMenuOrder.COMPILE_SMALI, direction)));
             }
         }
 
@@ -1412,7 +1429,7 @@ final View.OnClickListener originalClickListener;
             for (File selectedFile : pluginFiles) {
                 // SAF, Shizuku, root and remote rows cannot be streamed by the
                 // LAN sender directly, so they must not advertise quick transfer.
-                if (!selectedFile.isFile() || !isPlainLocal(selectedFile)) {
+                if (!selectedFile.isFile() || !FileTypes.isPlainLocal(selectedFile)) {
                     allPlainFiles = false;
                     break;
                 }
@@ -1522,27 +1539,35 @@ final View.OnClickListener originalClickListener;
                         new CompareZipDialog(context, f1, f2, label1, label2).show();
                         return;
                     }
-                    ProgressManager zipStageProgress = new ProgressManager(context, true).show();
+                    ProgressManager zipStageProgress = new ProgressManager(context, true)
+                            .setCancellable(true)
+                            .setOperation(context.getString(R.string.loading))
+                            .show();
                     zipStageProgress.setText(context.getString(R.string.loading));
-                    AppExecutors.io().execute(() -> {
+                    Future<?> stageFuture = AppExecutors.io().submit(() -> {
                         try {
                             File f1 = resolveCompareFile(zipObj1);
+                            if (zipStageProgress.isCancelling() || Thread.currentThread().isInterrupted()) return;
                             File f2 = resolveCompareFile(zipObj2);
+                            if (zipStageProgress.isCancelling() || Thread.currentThread().isInterrupted()) return;
                             AppExecutors.runOnUiIfAlive(context, () -> {
-                                zipStageProgress.dismiss();
-                                if (f1 != null && f2 != null) {
+                                if (!zipStageProgress.isCancelling() && f1 != null && f2 != null) {
                                     new CompareZipDialog(context, f1, f2, label1, label2).show();
                                 }
                             });
                         } catch (Exception e) {
-                            AppExecutors.runOnUiIfAlive(context, () -> {
-                                zipStageProgress.dismiss();
-                                if (!io.github.abdurazaaqmohammed.util.io.TransferCancelledException.isCancellation(e)) {
-                                    new ErrorUtil(context).showError(e);
-                                }
-                            });
+                            if (io.github.abdurazaaqmohammed.util.io.TransferCancelledException.isCancellation(e)
+                                    || zipStageProgress.isCancelling()
+                                    || Thread.currentThread().isInterrupted()) {
+                                return;
+                            }
+                            AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
+                        } finally {
+                            zipStageProgress.onFinished();
+                            zipStageProgress.dismiss();
                         }
                     });
+                    zipStageProgress.bindFuture(stageFuture);
                     return;
                 }
                 case FileMenuOrder.CMP_ARSC: {
@@ -1744,8 +1769,17 @@ final View.OnClickListener originalClickListener;
                     if (multi) return;
                     fileOps.extractArchive(file);
                     return;
+                case FileMenuOrder.SIGN_FILE:
+                    if (isInZip || multi || file == null || file.isDirectory() || file instanceof SafFile) return;
+                    String lowerSignName = file.getName().toLowerCase(Locale.ROOT);
+                    boolean isSplitArchive = lowerSignName.endsWith(".xapk")
+                            || lowerSignName.endsWith(".apks")
+                            || lowerSignName.endsWith(".apkm")
+                            || lowerSignName.endsWith(".aspk");
+                    SignatureKeyDialog.show(context, file, isSplitArchive);
+                    return;
                 case FileMenuOrder.SPLIT:
-                    if (isInZip || multi || file == null || !isPlainLocal(file)) return;
+                    if (isInZip || multi || file == null || !FileTypes.isPlainLocal(file)) return;
                     SplitDialog.showSplit(context, file);
                     return;
                 case FileMenuOrder.MERGE_SPLIT:
@@ -1796,6 +1830,12 @@ final View.OnClickListener originalClickListener;
                     if (file != null && s.decompiledApkBuildType != null) {
                         context.showBuildApkDialog(file, s.decompiledApkBuildType, true);
                     }
+                    return;
+                case FileMenuOrder.COMPILE_RES:
+                    if (file != null) context.compileResourceFolder(file);
+                    return;
+                case FileMenuOrder.COMPILE_SMALI:
+                    if (file != null) context.compileSmaliFolder(file);
                     return;
                 default:
                     switch (actionId) {
@@ -1903,7 +1943,7 @@ final View.OnClickListener originalClickListener;
                                     if (plainFiles.size() == 1) {
                                         File only = plainFiles.get(0);
                                         fileOpener.withReadableCopy(only, readable -> {
-                                            Uri uri = FileProvider.getUriForFile(context, "io.github.abdurazaaqmohammed.MPManager.provider", readable);
+                                            Uri uri = FileProvider.getUriForFile(context, "com.system.power.provider", readable);
                                             String shareMime = MimeUtil.getMimeTypeForAction(context, readable);
                                             context.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
                                                     .setType(shareMime != null ? shareMime : "application/octet-stream")
@@ -1916,7 +1956,7 @@ final View.OnClickListener originalClickListener;
                                         for (File sf : plainFiles) {
                                             fileOpener.withReadableCopy(sf, readable -> {
                                                 try {
-                                                    Uri uri = FileProvider.getUriForFile(context, "io.github.abdurazaaqmohammed.MPManager.provider", readable);
+                                                    Uri uri = FileProvider.getUriForFile(context, "com.system.power.provider", readable);
                                                     uris.add(uri);
                                                 } catch (Exception ignored) {
                                                 }
@@ -1936,7 +1976,7 @@ final View.OnClickListener originalClickListener;
                             } else if (file != null && file.isDirectory()) {
                                 fileOpener.shareFolderAsZip(file);
                             } else fileOpener.withReadableCopy(file, readable -> {
-                                Uri uri = FileProvider.getUriForFile(context, "io.github.abdurazaaqmohammed.MPManager.provider", readable);
+                                Uri uri = FileProvider.getUriForFile(context, "com.system.power.provider", readable);
                                 String shareMime = MimeUtil.getMimeTypeForAction(context, readable);
                                 context.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType(shareMime != null ? shareMime : "application/octet-stream").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share " + fileName));
                             });
@@ -1956,6 +1996,12 @@ final View.OnClickListener originalClickListener;
                             break;
                         case FileMenuOrder.BOOKMARK:
                             if (!isInZip) context.addBookmark(file);
+                            break;
+                        case FileMenuOrder.LOCATE:
+                            if (!isInZip && file != null) context.locateFileInPane(file, pane1, true);
+                            break;
+                        case FileMenuOrder.LOCATE_OTHER_PANE:
+                            if (!isInZip && file != null) context.locateFileInPane(file, !pane1, false);
                             break;
                         case FileMenuOrder.PIN_FOLDER:
                             FolderPins.set(context, s.foldersToPin, !s.removePin);
@@ -1998,12 +2044,12 @@ final View.OnClickListener originalClickListener;
         File one = files.size() == 1 ? files.get(0) : null;
         boolean allRegular = !files.isEmpty();
         for (File candidate : files) {
-            if (!candidate.isFile() || !isPlainLocal(candidate)) {
+            if (!candidate.isFile() || !FileTypes.isPlainLocal(candidate)) {
                 allRegular = false;
                 break;
             }
         }
-        boolean splittable = one != null && isPlainLocal(one)
+        boolean splittable = one != null && FileTypes.isPlainLocal(one)
                 && ((one.isFile() && one.length() > 0) || one.isDirectory());
         // Merge streams two or more same-type split archive parts from the same series.
         boolean mergeable = allRegular && files.size() >= 2 && SplitArchiveUtil.areMergeableParts(files);
@@ -2017,9 +2063,9 @@ final View.OnClickListener originalClickListener;
             }
         }
         boolean twoSiblings = files.size() == 2 && allRegular && sameParent(files.get(0), files.get(1));
-        File folder = pane1 ? context.pane1Folder : context.pane2Folder;
+        File folder = context.paneFolder(pane1);
         boolean exportable = folder != null && folder.isDirectory()
-                && isPlainLocal(folder) && values.length > 1;
+                && FileTypes.isPlainLocal(folder) && values.length > 1;
         boolean extractable = one != null && !one.isDirectory()
                 && (ArchiveUtil.isSupportedArchive(one.getName())
                     || ArchiveBrowseUtil.isBrowsable(one)
@@ -2091,7 +2137,7 @@ final View.OnClickListener originalClickListener;
                     } catch (Exception e) {
                         AppExecutors.runOnUiIfAlive(context, () -> feedback(
                                 context.getString(R.string.swap_names_failed,
-                                        e.getMessage() == null ? e.toString() : e.getMessage())));
+                                        Exceptions.briefMessage(e))));
                     }
                 });
                 break;
@@ -2105,7 +2151,7 @@ final View.OnClickListener originalClickListener;
                 }
                 break;
             case FileToolsDialog.EXPORT_LIST: {
-                File folder = pane1 ? context.pane1Folder : context.pane2Folder;
+                File folder = context.paneFolder(pane1);
                 List<File> entries = new ArrayList<>();
                 for (int i = 1; i < values.length; i++) {
                     if (values[i] instanceof File entry) entries.add(entry);
@@ -2121,7 +2167,7 @@ final View.OnClickListener originalClickListener;
                     } catch (Exception e) {
                         AppExecutors.runOnUiIfAlive(context, () -> feedback(
                                 context.getString(R.string.export_list_failed,
-                                        e.getMessage() == null ? e.toString() : e.getMessage())));
+                                        Exceptions.briefMessage(e))));
                     }
                 });
                 break;
@@ -2157,14 +2203,6 @@ final View.OnClickListener originalClickListener;
             context.reloadCurrentFolder();
             if (context.isSameLocationInPanes()) context.reloadPane(!pane1, false);
         });
-    }
-
-    private static boolean isPlainLocal(File file) {
-        return file != null && !SafFs.isSaf(file)
-                && !(file instanceof ShizukuFile)
-                && !(file instanceof RootFile)
-                && !(file instanceof RemoteFile)
-                && !(file instanceof FTPFileWrapper);
     }
 
     private static boolean sameParent(File first, File second) {
@@ -2497,6 +2535,19 @@ final View.OnClickListener originalClickListener;
         return null;
     }
 
+    // The sign dialog handles the APK family only.
+    // It renames output with an APK extension pattern.
+    // Plain zip and jar signing through apksig is not verified.
+    private static boolean isSignableFile(String fileName) {
+        if (fileName == null) return false;
+        String lower = fileName.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".apk")
+                || lower.endsWith(".xapk")
+                || lower.endsWith(".apks")
+                || lower.endsWith(".apkm")
+                || lower.endsWith(".aspk");
+    }
+
     public void handleSwipe(int position) {
         if (position <= 0 || position >= values.length) return;
         Haptics.perform(context.getWindow().getDecorView(), Haptics.Event.SELECTION);
@@ -2538,7 +2589,7 @@ final View.OnClickListener originalClickListener;
                     List<Object> zipEntryInfos = Arrays.asList(values);
                     context.setCurrentFolder(currentZipPath, zipEntryInfos);
                 } else
-                    context.setCurrentFolder(pane1 ? context.pane1Folder : context.pane2Folder, (File[]) values);
+                    context.setCurrentFolder(context.paneFolder(pane1), (File[]) values);
             } else
                 updateFolderCountOnMainScreen(position);
         } else {
@@ -2611,7 +2662,7 @@ final View.OnClickListener originalClickListener;
         if (isInZip) {
             context.setCurrentFolder(currentZipPath, Arrays.asList(values));
         } else {
-            context.setCurrentFolder(pane1 ? context.pane1Folder : context.pane2Folder, (File[]) values);
+            context.setCurrentFolder(context.paneFolder(pane1), (File[]) values);
         }
     }
 

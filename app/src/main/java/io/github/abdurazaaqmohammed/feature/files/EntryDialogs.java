@@ -14,11 +14,14 @@ import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.KeyboardUtil;
 import io.github.abdurazaaqmohammed.ui.main.CopyConflictDialog;
 import io.github.abdurazaaqmohammed.ui.main.FileOperationsHelper;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
+import io.github.abdurazaaqmohammed.util.Exceptions;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingStore;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveUtil;
+import io.github.abdurazaaqmohammed.util.archive.CompressionLevelLabels;
 import io.github.abdurazaaqmohammed.util.archive.ZipProgressPump;
 import io.github.abdurazaaqmohammed.util.io.DirectoryStats;
 import io.github.abdurazaaqmohammed.util.io.FileTreeStats;
@@ -82,6 +85,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.Future;
+import java.util.function.Consumer;
 
 /**
  * Rename/delete/compress entry dialogs extracted from MainFilesArrayAdapter.
@@ -353,7 +358,7 @@ public class EntryDialogs {
         Context dialogContext = deleteDialog.getContext();
         boolean targetInsideBinCalc = false;
         if (!isInZip) {
-            File curDir = pane1 ? context.pane1Folder : context.pane2Folder;
+            File curDir = context.paneFolder(pane1);
             if (curDir != null && RecycleBin.isInsideBin(context, curDir)) {
                 targetInsideBinCalc = true;
             } else if (multi) {
@@ -401,10 +406,11 @@ public class EntryDialogs {
             Runnable doDelete = () -> {
                 ProgressManager pm = new ProgressManager(context, false);
                 pm.showCount(true);
+                pm.setShowItemCounterInTitle(true);
                 pm.setControllable(true);
                 pm.setOperation(R.string.op_deleting);
                 pm.show();
-                AppExecutors.io().execute(() -> {
+                Future<?> future = AppExecutors.io().submit(() -> {
                     try {
                         if (isInZip && !deferStage) {
                             if (UiPrefs.genBackup(context)) FileUtils.backupOnce(zipFile);
@@ -421,8 +427,15 @@ public class EntryDialogs {
                             toBin = recycleCb != null && recycleCb.isChecked();
                             RecycleBin.setLastChoice(context, toBin);
                         }
+                        // With delete confirmation off, a plain-file permanent delete gets a
+                        // reversible 5-second window. The files stay on disk during the window;
+                        // their absolute paths are hidden from listings instead. Undo just stops
+                        // hiding them; expiry performs the real delete. No bin round-trip.
+                        boolean undoMode = !UiPrefs.confirmDelete(context) && !isInZip
+                                && !targetInsideBin && !toBin;
                         long binStartMs = System.currentTimeMillis() - 1000L;
                         List<String> binnedOrigins = new ArrayList<>();
+                        List<File> delayedDeleteFiles = new ArrayList<>();
                         if (!isInZip) {
                             List<File> selectedFiles = new ArrayList<>();
                             if (multi) {
@@ -432,10 +445,22 @@ public class EntryDialogs {
                             } else if (file != null) {
                                 selectedFiles.add(file);
                             }
-                            if (toBin) {
-                                for (File sf : selectedFiles) binnedOrigins.add(sf.getAbsolutePath());
+                            if (undoMode) {
+                                // Hide immediately, but leave the files on disk until the timer expires.
+                                delayedDeleteFiles.addAll(selectedFiles);
+                                List<String> pendingPaths = new ArrayList<>();
+                                for (File sf : selectedFiles) pendingPaths.add(sf.getAbsolutePath());
+                                context.addPendingDeletes(pendingPaths);
+                                context.handler.post(() -> {
+                                    state.clearSelection();
+                                    context.refreshPaneAfterChange(pane1, null);
+                                });
+                            } else {
+                                if (toBin) {
+                                    for (File sf : selectedFiles) binnedOrigins.add(sf.getAbsolutePath());
+                                }
+                                deletePlainFiles(pm, selectedFiles, toBin, useElevatedForDelete, filesToDisplay);
                             }
-                            deletePlainFiles(pm, selectedFiles, toBin, useElevatedForDelete, filesToDisplay);
                         } else if (multi) {
                             List<ZipEntryInfo> selected = new ArrayList<>();
                             for (int i : state.selectedPositions()) selected.add((ZipEntryInfo) values[i]);
@@ -445,9 +470,14 @@ public class EntryDialogs {
                                 pm.setPaths(zipFile != null ? zipFile.getAbsolutePath() : null,
                                         selected.get(0).getFullPath());
                             }
-                            fileOps.deleteZipEntry(selected.toArray(new ZipEntryInfo[0]));
-                            pm.setProgress(Math.max(1, selected.size()), Math.max(1, selected.size()));
-                            if (!deferStage && sign[0]) wrapper[0].signApk(zipFile);
+                            fileOps.deleteZipEntry(pm.control(), selected.toArray(new ZipEntryInfo[0]));
+                            boolean willSign = !deferStage && sign[0] && wrapper[0] != null;
+                            pm.setProgress(willSign ? 60 : Math.max(1, selected.size()), willSign ? 100 : Math.max(1, selected.size()));
+                            if (willSign) {
+                                pm.control().checkpoint();
+                                pm.setText(context.rss.getString(R.string.signing, zipFile.getName()));
+                                wrapper[0].signApk(zipFile, pm, 60, 100);
+                            }
                             File changedZip = zipFile != null ? zipFile
                                     : (selected.isEmpty() ? null : selected.get(0).getZipFile());
                             if (!deferStage) context.offerOuterUpdate(changedZip, pane1);
@@ -457,14 +487,52 @@ public class EntryDialogs {
                             pm.setFile(entry.getName());
                             pm.setPaths(entry.getZipFile() != null ? entry.getZipFile().getAbsolutePath() : null,
                                     entry.getFullPath());
-                            fileOps.deleteZipEntry(entry);
-                            pm.setProgress(1, 1);
-                            if (!deferStage && sign[0]) wrapper[0].signApk(zipFile);
+                            fileOps.deleteZipEntry(pm.control(), entry);
+                            boolean willSign = !deferStage && sign[0] && wrapper[0] != null;
+                            pm.setProgress(willSign ? 60 : 1, willSign ? 100 : 1);
+                            if (willSign) {
+                                pm.control().checkpoint();
+                                pm.setText(context.rss.getString(R.string.signing, zipFile.getName()));
+                                wrapper[0].signApk(zipFile, pm, 60, 100);
+                            }
                             if (!deferStage) context.offerOuterUpdate(zipFile, pane1);
                             context.handler.post(state::clearSelection);
                         }
+                        pm.onFinished();
                         pm.dismiss();
-                        if (toBin && !binnedOrigins.isEmpty()) {
+                        if (undoMode && !delayedDeleteFiles.isEmpty()) {
+                            // The files were only hidden from the listing; nothing was deleted.
+                            // Undo un-hides them; expiry runs the real permanent delete.
+                            List<File> filesToDelete = new ArrayList<>(delayedDeleteFiles);
+                            List<String> pendingPaths = new ArrayList<>();
+                            for (File sf : filesToDelete) pendingPaths.add(sf.getAbsolutePath());
+                            int undoCount = filesToDelete.size();
+                            CharSequence undoMessage = context.rss.getQuantityString(
+                                    R.plurals.deleted_undo_hint, undoCount, undoCount);
+                            context.handler.post(() -> Extensions.showUndoCountdown(
+                                    context, undoMessage, R.string.undo, 5,
+                                    () -> {
+                                        // Undo: files never left disk, just stop hiding them.
+                                        context.removePendingDeletes(pendingPaths);
+                                        context.handler.post(() -> context.refreshPaneAfterChange(pane1, null));
+                                    },
+                                    () -> AppExecutors.io().execute(() -> {
+                                        // Expiry: now actually delete the files for good.
+                                        // The grace period already passed, so this silent delete
+                                        // offers no UI and cannot be cancelled mid-operation.
+                                        ProgressManager deletePm = new ProgressManager(context, false);
+                                        deletePm.setCancellable(false);
+                                        try {
+                                            deletePlainFiles(deletePm, filesToDelete, false,
+                                                    useElevatedForDelete, filesToDisplay);
+                                        } catch (Exception e) {
+                                            context.handler.post(() ->
+                                                    new ErrorUtil(context).showError(e));
+                                        } finally {
+                                            context.removePendingDeletes(pendingPaths);
+                                        }
+                                    })));
+                        } else if (toBin && !binnedOrigins.isEmpty()) {
                             context.handler.post(() -> Extensions.showMessageWithAction(
                                     context, R.string.moved_to_recycle_bin, R.string.undo, () ->
                                             AppExecutors.io().execute(() -> {
@@ -477,6 +545,7 @@ public class EntryDialogs {
                                     feedback(context, R.string.moved_to_recycle_bin));
                         }
                     } catch (Exception e) {
+                        pm.onFinished();
                         pm.dismiss();
                         // A cancelled delete is the user's own choice, not a
                         // failure worth reporting. What was already removed
@@ -485,9 +554,12 @@ public class EntryDialogs {
                             state.clearSelection();
                             context.refreshPaneAfterChange(pane1, null);
                         });
-                        if (!TransferCancelledException.isCancellation(e)) new ErrorUtil(context).showError(e);
+                        if (!TransferCancelledException.isCancellation(e) && !pm.isCancelling()) {
+                            new ErrorUtil(context).showError(e);
+                        }
                     }
                 });
+                pm.bindFuture(future);
             };
             Runnable proceedWithAuth = () -> {
                 if (!deferStage && sign[0]) SignWrapper.requireAuth(context, sw -> {
@@ -796,7 +868,7 @@ public class EntryDialogs {
                             throw new java.io.IOException("Cannot replace " + dest.getName());
                         }
                     } catch (Exception e) {
-                        String detail = e.getMessage() != null ? e.getMessage() : e.toString();
+                        String detail = Exceptions.briefMessage(e);
                         context.handler.post(() -> feedback(context, detail));
                         continue;
                     }
@@ -819,15 +891,15 @@ public class EntryDialogs {
     }
 
     private static String getDuplicateRestoreName(Context context, String fileName, File destinationFolder, boolean useElevated) {
-        String base = FilenameUtils.getBaseName(fileName);
-        String ext = FilenameUtils.getExtension(fileName);
-        int i = 1;
-        String candidate;
-        do {
-            candidate = ext.isEmpty() ? base + " (" + i + ")" : base + " (" + i + ")." + ext;
-            i++;
-        } while (dirHasEntry(context, destinationFolder, candidate, useElevated));
-        return candidate;
+        String saved = UiPrefs.conflictNamingStyle(context);
+        io.github.abdurazaaqmohammed.util.io.FileUtils.ConflictStyle style =
+                UiPrefs.CONFLICT_NAMING_PAREN.equals(saved)
+                        ? io.github.abdurazaaqmohammed.util.io.FileUtils.ConflictStyle.PAREN
+                        : UiPrefs.CONFLICT_NAMING_TIMESTAMP.equals(saved)
+                        ? io.github.abdurazaaqmohammed.util.io.FileUtils.ConflictStyle.TIMESTAMP
+                        : io.github.abdurazaaqmohammed.util.io.FileUtils.ConflictStyle.UNDERSCORE;
+        return io.github.abdurazaaqmohammed.util.io.FileUtils.getUnusedName(fileName, style,
+                candidate -> dirHasEntry(context, destinationFolder, candidate, useElevated));
     }
 
     private static boolean dirHasEntry(Context context, File dir, String name, boolean useElevated) {
@@ -1080,12 +1152,21 @@ public class EntryDialogs {
 
         String[] archiveFormats = ArchiveUtil.getSupportedCreateExts();
         AutoCompleteTextView archiveFormatInput = compressView.findViewById(R.id.compress_format);
+        View pwContainer = compressView.findViewById(R.id.pw_container);
+        TextInputEditText pwEditText = compressView.findViewById(R.id.pw_edittext);
+        Consumer<String> updatePwVisibility = currentFormat -> {
+            boolean isZip = currentFormat != null && ".zip".equalsIgnoreCase(currentFormat.trim());
+            pwContainer.setVisibility(isZip ? View.VISIBLE : View.GONE);
+            if (!isZip) pwEditText.setText("");
+        };
         archiveFormatInput.setText(archiveFormats[0]);
+        updatePwVisibility.accept(archiveFormats[0]);
         archiveFormatInput.setAdapter(new ArrayAdapter<>(dialogContext, R.layout.dropdownitem, archiveFormats));
         // Keep the filename extension in sync with the picked format, so
         // "name.zip" + switching to .7z does not produce "name.zip.7z".
         archiveFormatInput.setOnItemClickListener((parent2, view2, position2, id2) -> {
             String picked = archiveFormats[position2];
+            updatePwVisibility.accept(picked);
             String current = filenameEditText.getText().toString().trim();
             String stripped = current;
             for (String ext : archiveFormats) {
@@ -1098,11 +1179,19 @@ public class EntryDialogs {
         });
 
         AutoCompleteTextView compressLevelInput = compressView.findViewById(R.id.compress_level);
-        compressLevelInput.setText(settings.getString("compressLevel", CompressionLevel.NO_COMPRESSION.name()));
         List<String> compressionLevels = new ArrayList<>();
         for (CompressionLevel cl : CompressionLevel.values()) compressionLevels.add(cl.name());
-        compressLevelInput.setAdapter(new ArrayAdapter<>(dialogContext, R.layout.dropdownitem, compressionLevels));
-        compressLevelInput.setOnItemClickListener((parent2, view1, position2, id1) -> settings.edit().putString("compressLevel", compressionLevels.get(position2)).apply());
+        List<String> compressionLabels = new ArrayList<>();
+        for (String level : compressionLevels) {
+            compressionLabels.add(CompressionLevelLabels.label(dialogContext, level));
+        }
+        compressLevelInput.setAdapter(new ArrayAdapter<>(dialogContext, R.layout.dropdownitem, compressionLabels));
+        String storedCompressLevel = settings.getString("compressLevel", CompressionLevel.NO_COMPRESSION.name());
+        int storedCompressIndex = compressionLevels.indexOf(storedCompressLevel);
+        compressLevelInput.setText(compressionLabels.get(storedCompressIndex >= 0 ? storedCompressIndex
+                : compressionLevels.indexOf(CompressionLevel.NO_COMPRESSION.name())), false);
+        compressLevelInput.setOnItemClickListener((parent2, view1, position2, id1) ->
+                settings.edit().putString("compressLevel", compressionLevels.get(position2)).apply());
         compressDialog.setView(compressView);
         compressDialog.setNegativeButton(context.rss.getString(android.R.string.cancel), null);
         compressDialog.setPositiveButton(context.rss.getString(R.string.compress), (dialog4, which) -> {
@@ -1127,7 +1216,7 @@ public class EntryDialogs {
             }
             runCompress(outputZip, format, file, fileName, multi, compressView);
         });
-        context.handler.post(() -> DialogUtil.showHorizontal(compressDialog));
+        context.handler.post(() -> KeyboardUtil.resizeForIme(DialogUtil.showHorizontal(compressDialog)));
     }
 
     /** Formats that compress exactly one stream (no container), so they only
@@ -1145,15 +1234,24 @@ public class EntryDialogs {
             feedback(context, context.rss.getString(R.string.compress_single_file_only, format));
             return;
         }
+        // Password encryption works only with ZIP archives.
+        CharSequence pwText = ((TextView) compressView.findViewById(R.id.pw_edittext)).getText();
+        if (!".zip".equalsIgnoreCase(format == null ? "" : format.trim()) && !TextUtils.isEmpty(pwText)) {
+            feedback(context, context.rss.getString(R.string.compress_password_zip_only));
+            return;
+        }
         // Compression honours the pause and cancel buttons.
         ProgressManager pm = new ProgressManager(context, false);
         pm.showCount(true);
+        pm.setDualProgress(true);
+        pm.setShowItemCounterInTitle(true);
+        pm.setIncrementItemsOnFile(true);
         pm.setOperation(R.string.op_compressing);
         pm.setText(context.rss.getString(R.string.compressing));
         pm.setControllable(true);
         pm.show();
         SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(context);
-        AppExecutors.io().execute(() -> {
+        Future<?> future = AppExecutors.io().submit(() -> {
             final File[] outerStageRef = new File[1];
             try {
                 List<File> sources = new ArrayList<>();
@@ -1204,6 +1302,7 @@ public class EntryDialogs {
                             compressStageTmp.mkdirs();
                             readableSources = new ArrayList<>();
                             for (File s : sources) {
+                                pm.control().checkpoint();
                                 if (PrivilegeManager.Staging.needsStaging(context, s)) {
                                     File stagedChild = new File(compressStageTmp, s.getName());
                                     if (s.isDirectory()) PrivilegeManager.Files.stageTree(context, s.getAbsolutePath(), stagedChild);
@@ -1213,8 +1312,11 @@ public class EntryDialogs {
                             }
                         } catch (Exception e) {
                             if (outerStageRef[0] != null) Util.deleteDir(outerStageRef[0]);
+                            pm.onFinished();
                             pm.dismiss();
-                            new ErrorUtil(context).showError(e);
+                            if (!TransferCancelledException.isCancellation(e)) {
+                                new ErrorUtil(context).showError(e);
+                            }
                             return;
                         }
                     }
@@ -1275,8 +1377,11 @@ public class EntryDialogs {
                         zipControl = ZipTransferControl.attach(zf, pm.control());
                         // zip4j reports chunk-level progress through its monitor;
                         // the pump turns that into the live byte rate.
-                        pump = new ZipProgressPump(zf.getProgressMonitor(), listener,
-                                path -> listener.onFile(new File(path), null));
+                        pump = new ZipProgressPump(zf.getProgressMonitor(), listener, path -> {
+                            File src = new File(path);
+                            listener.onFile(src, null);
+                            if (src.isFile()) listener.onFileSize(src.length());
+                        });
                         pump.start();
                         int compressed = 0;
                         for (File source : finalSources) {
@@ -1286,15 +1391,17 @@ public class EntryDialogs {
                                 zf.addFolder(source, zipParameters);
                             else zf.addFile(source, zipParameters);
                             compressed += Math.max(1, FileUtils.countFilesForProgress(source, 20000));
-                            pm.setProgress(Math.min(compressed, totalSources), totalSources);
+                            pm.setItemsAtLeast(Math.min(compressed, totalSources), totalSources);
                         }
                         if (pm.control().isCancelled()) throw new TransferCancelledException();
                         if (finalToRoot) PrivilegeManager.Files.uploadFile(context, finalOutput, outputZip.getAbsolutePath());
                         else if (finalToSaf) SafFs.copyFrom(finalOutput, (SafFile) outputZip.getParentFile(), "application/zip");
                         pm.setProgress(totalSources, totalSources);
                         pm.setBytes(totalBytes, totalBytes);
+                        pm.onFinished();
                         pm.dismiss();
                     } catch (Exception e) {
+                        pm.onFinished();
                         pm.dismiss();
                         // A cancelled compression leaves an unusable archive
                         // behind, so it is removed rather than kept.
@@ -1326,9 +1433,11 @@ public class EntryDialogs {
                         else if (finalToSaf) SafFs.copyFrom(finalOutput, (SafFile) outputZip.getParentFile(), null);
                         pm.setProgress(totalSources, totalSources);
                         pm.setBytes(totalBytes, totalBytes);
+                        pm.onFinished();
                         pm.dismiss();
                         context.handler.post(context::reloadCurrentFolder);
                     } catch (Exception e) {
+                        pm.onFinished();
                         pm.dismiss();
                         // A cancelled compression leaves an unusable archive
                         // behind, so it is removed rather than kept.
@@ -1343,6 +1452,7 @@ public class EntryDialogs {
                 }
                 outerStageRef[0] = null;
             } catch (Throwable t) {
+                pm.onFinished();
                 pm.dismiss();
                 if (outerStageRef[0] != null) Util.deleteDir(outerStageRef[0]);
                 if (!TransferCancelledException.isCancellation(t) && !pm.control().isCancelled()) {
@@ -1350,5 +1460,6 @@ public class EntryDialogs {
                 }
             }
         });
+        pm.bindFuture(future);
     }
 }

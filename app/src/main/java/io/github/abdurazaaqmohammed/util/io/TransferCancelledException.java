@@ -32,7 +32,11 @@ public class TransferCancelledException extends RuntimeException {
      */
     public static boolean isCancellation(Throwable t) {
         for (Throwable cause = t; cause != null; cause = cause.getCause()) {
-            if (cause instanceof TransferCancelledException) return true;
+            if (cause instanceof TransferCancelledException
+                    || cause instanceof java.util.concurrent.CancellationException
+                    || cause instanceof InterruptedException) {
+                return true;
+            }
             if (cause == cause.getCause()) break;
         }
         return false;

@@ -40,9 +40,11 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.data.prefs.MinimizedEditors;
+import io.github.abdurazaaqmohammed.util.Exceptions;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
@@ -628,6 +630,7 @@ public class FileCryptoActivity extends BaseActivity {
     private void pickInstalledApp() {
         final List<ApplicationInfo> usable = new ArrayList<>();
         final List<String> labels = new ArrayList<>();
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
 
         MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
         android.content.Context dialogContext = builder.getContext();
@@ -648,8 +651,10 @@ public class FileCryptoActivity extends BaseActivity {
         AlertDialog dialog = builder
                 .setTitle(R.string.crypto_pick_app_title)
                 .setView(container)
-                .setNegativeButton(R.string.cancel, null)
+                .setNegativeButton(R.string.cancel, (d, w) -> cancelled.set(true))
                 .create();
+        dialog.setOnCancelListener(d -> cancelled.set(true));
+        dialog.setOnDismissListener(d -> cancelled.set(true));
         appListView.setOnItemClickListener((parent, view, which, id) -> {
             if (which >= 0 && which < usable.size()) {
                 ApplicationInfo info = usable.get(which);
@@ -663,23 +668,27 @@ public class FileCryptoActivity extends BaseActivity {
 
         final android.content.Context appCtx = getApplicationContext();
         AppExecutors.io().execute(() -> {
+            if (cancelled.get()) return;
             PackageManager pm = appCtx.getPackageManager();
             List<ApplicationInfo> apps = PackageMetaCache.getInstalledApplications(appCtx);
             List<ApplicationInfo> freshUsable = new ArrayList<>();
             for (ApplicationInfo info : apps) {
+                if (cancelled.get()) return;
                 if (info.sourceDir != null && new File(info.sourceDir).isFile()) {
                     PackageMetaCache.getOrLoadLabel(pm, info);
                     freshUsable.add(info);
                 }
             }
+            if (cancelled.get()) return;
             Collections.sort(freshUsable, (a, b) -> PackageMetaCache.getOrLoadLabel(pm, a)
                     .compareToIgnoreCase(PackageMetaCache.getOrLoadLabel(pm, b)));
             List<String> freshLabels = new ArrayList<>(freshUsable.size());
             for (ApplicationInfo info : freshUsable) {
+                if (cancelled.get()) return;
                 freshLabels.add(PackageMetaCache.getOrLoadLabel(pm, info) + "\n" + info.packageName);
             }
             AppExecutors.runOnUiIfAlive(FileCryptoActivity.this, () -> {
-                if (!dialog.isShowing()) return;
+                if (cancelled.get() || !dialog.isShowing()) return;
                 spinner.setVisibility(View.GONE);
                 appListView.setVisibility(View.VISIBLE);
                 usable.clear();
@@ -1093,7 +1102,7 @@ public class FileCryptoActivity extends BaseActivity {
                     count++;
                 }
             } catch (Exception e) {
-                error = e.getMessage() == null ? e.toString() : e.getMessage();
+                error = Exceptions.briefMessage(e);
             }
             final int extracted = count;
             final String err = error;

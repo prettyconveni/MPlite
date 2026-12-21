@@ -103,6 +103,9 @@ public class UIHelper {
                 new AboutLibrary("java-diff-utils", "java-diff-utils", "https://github.com/java-diff-utils/java-diff-utils", "Apache-2.0", "Apache-2.0.txt"),
                 new AboutLibrary("Guava", "Google", "https://github.com/google/guava", "Apache-2.0", "Apache-2.0.txt"),
                 new AboutLibrary("jadx", "skylot", "https://github.com/skylot/jadx", "Apache-2.0", "Apache-2.0.txt"),
+new AboutLibrary("CFR", "Lee Benfield", "https://github.com/leibnitz27/cfr", "MIT", "MIT.txt"),
+new AboutLibrary("JD-Core", "Emmanuel Dupuy and contributors", "https://github.com/nbauma109/jd-core", "GPL-3.0", "GPL-3.0+.txt"),
+new AboutLibrary("Apache Log4j 2", "Apache Software Foundation", "https://logging.apache.org/log4j/2.x/", "Apache-2.0", "Apache-2.0.txt"),
                 new AboutLibrary("AndroidX", "Google", "https://github.com/androidx/androidx", "Apache-2.0", "Apache-2.0.txt"),
                 new AboutLibrary("Material Components", "Google", "https://github.com/material-components/material-components-android", "Apache-2.0", "Apache-2.0.txt"),
                 new AboutLibrary("OkHttp", "Square", "https://github.com/square/okhttp", "Apache-2.0", "Apache-2.0.txt"),
@@ -129,11 +132,20 @@ public class UIHelper {
                 new AboutLibrary("Screen Color Picker", "codehasan", "https://github.com/codehasan/ScreenColorPicker", "MIT", "MIT.txt"),
                 new AboutLibrary("Layout Inspector", "Ratul Hasan", "https://github.com/AbdurazaaqMohammed/Layout-Inspector", "GPL-3.0", "GPL-3.0+.txt"),
                 new AboutLibrary("Viz.js", "Mike Daines", "https://github.com/mdaines/viz.js", "MIT", "MIT.txt"),
-                new AboutLibrary("svg-pan-zoom", "Andrea Leofreddi", "https://github.com/ariutta/svg-pan-zoom", "BSD-2-Clause", ""),
                 new AboutLibrary("AndroidSVG", "Paul LeBeau", "https://github.com/BigBadaboom/androidsvg", "Apache-2.0", "Apache-2.0.txt"),
                 new AboutLibrary("LibVLC", "VideoLAN and VLC authors", "https://code.videolan.org/videolan/libvlcjni", "LGPL-2.1", "LGPL-2.1.txt"),
                 new AboutLibrary("Rive Android runtime", "Rive", "https://github.com/rive-app/rive-android", "MIT", "rive-MIT.txt"),
-                new AboutLibrary("LogFox", "Maksim Zoteev", "https://github.com/F0x1d/LogFox", "GPL-3.0", "GPL-3.0+.txt")
+                new AboutLibrary("LogFox", "Maksim Zoteev", "https://github.com/F0x1d/LogFox", "GPL-3.0", "GPL-3.0+.txt"),
+                new AboutLibrary("dpt-shell", "luoyesiqiu", "https://github.com/luoyesiqiu/dpt-shell", "MIT", "MIT.txt"),
+                new AboutLibrary("dx", "Android Open Source Project", "https://android.googlesource.com/platform/dalvik/+/refs/heads/master/dx/", "Apache-2.0", "Apache-2.0.txt"),
+                new AboutLibrary("AutoJs6", "SuperMonster003", "https://github.com/SuperMonster003/AutoJs6", "MPL-2.0", "MPL-2.0.txt"),
+                new AboutLibrary("ViewOwl", "foxtrotdev", "https://github.com/foxtrotdev/ViewOwl", "MIT", "MIT.txt"),
+                new AboutLibrary("ElementCheck", "vitvu", "https://github.com/vitvu/ElementCheck", "No license file", ""),
+                new AboutLibrary("Current-Activity", "codehasan", "https://github.com/codehasan/Current-Activity", "GPL-3.0", "GPL-3.0+.txt"),
+                new AboutLibrary("gkd", "gkd-kit", "https://github.com/gkd-kit/gkd", "GPL-3.0", "GPL-3.0+.txt"),
+                new AboutLibrary("inspect", "gkd-kit", "https://github.com/gkd-kit/inspect", "No license file", ""),
+                new AboutLibrary("ui-layout-inspector", "ReySunDev", "https://github.com/ReySunDev/ui-layout-inspector", "MIT", "MIT.txt"),
+                new AboutLibrary("Android-Accessibility-Inspector-App", "jwlilly", "https://github.com/jwlilly/Android-Accessibility-Inspector-App", "GPL-3.0", "GPL-3.0+.txt")
         );
 
         LinearLayout libsContainer = aboutView.findViewById(R.id.aboutLibs);

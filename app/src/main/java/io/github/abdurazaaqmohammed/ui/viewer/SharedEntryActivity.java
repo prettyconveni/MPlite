@@ -19,6 +19,7 @@ import io.github.abdurazaaqmohammed.ui.editor.HexEditorActivity;
 import io.github.abdurazaaqmohammed.ui.editor.TextEditorActivity;
 import io.github.abdurazaaqmohammed.ui.main.FileIconSpec;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
+import io.github.abdurazaaqmohammed.util.Exceptions;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.text.MimeUtil;
@@ -44,6 +45,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.util.concurrent.Future;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -812,7 +814,7 @@ public class SharedEntryActivity extends BaseActivity {
                 finish();
             }
         } catch (Exception e) {
-            feedback(e.getMessage() != null ? e.getMessage() : e.toString());
+            feedback(Exceptions.briefMessage(e));
         }
     }
 
@@ -843,7 +845,7 @@ public class SharedEntryActivity extends BaseActivity {
             }
             finish();
         } catch (Exception e) {
-            feedback(e.getMessage() != null ? e.getMessage() : e.toString());
+            feedback(Exceptions.briefMessage(e));
         }
     }
 
@@ -903,7 +905,7 @@ public class SharedEntryActivity extends BaseActivity {
             startActivity(open);
             return true;
         } catch (Exception e) {
-            feedback(e.getMessage() != null ? e.getMessage() : e.toString());
+            feedback(Exceptions.briefMessage(e));
             return false;
         }
     }
@@ -944,7 +946,7 @@ public class SharedEntryActivity extends BaseActivity {
             startActivity(open);
             return true;
         } catch (Exception e) {
-            feedback(e.getMessage() != null ? e.getMessage() : e.toString());
+            feedback(Exceptions.briefMessage(e));
             return false;
         }
     }
@@ -991,7 +993,7 @@ public class SharedEntryActivity extends BaseActivity {
             startActivity(open);
             return true;
         } catch (Exception e) {
-            feedback(e.getMessage() != null ? e.getMessage() : e.toString());
+            feedback(Exceptions.briefMessage(e));
             return false;
         }
     }
@@ -1277,9 +1279,14 @@ public class SharedEntryActivity extends BaseActivity {
     }
 
     private void stageTempCopy(ItemState item, String requiredExtIfMissing, StageConsumer consumer) {
-        ProgressManager pm = new ProgressManager(this, true).show();
+        ProgressManager pm = new ProgressManager(this, true)
+                .setOperation(R.string.loading)
+                .setText(getString(R.string.loading))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
         Uri uri = item.uri;
-        AppExecutors.io().execute(() -> {
+        Future<?> future = AppExecutors.io().submit(() -> {
             File staged = null;
             try {
                 File base = getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir();
@@ -1292,14 +1299,14 @@ public class SharedEntryActivity extends BaseActivity {
                 }
                 staged = new File(dir, name);
                 boolean copied = false;
-                if (uri != null) {
+                if (uri != null && !pm.isCancelling() && !cancelled) {
                     try (InputStream in = getContentResolver().openInputStream(uri)) {
                         copied = copyStreamToFile(in, staged);
                     } catch (Exception ignored) {
                         copied = false;
                     }
                 }
-                if (!copied && item.resolved != null && item.resolved.path != null
+                if (!copied && !pm.isCancelling() && !cancelled && item.resolved != null && item.resolved.path != null
                         && !item.resolved.inaccessible && PrivilegeManager.Files.fileOpsOn(this)) {
                     File elevatedStaged = PrivilegeManager.Files.stageForRead(this, item.resolved.path);
                     if (elevatedStaged != null && elevatedStaged.isFile()) {
@@ -1308,17 +1315,23 @@ public class SharedEntryActivity extends BaseActivity {
                         }
                     }
                 }
-                if (!copied) throw new IOException("empty copy");
+                if (!copied || pm.isCancelling() || cancelled) {
+                    if (staged.exists()) staged.delete();
+                    throw new IOException("empty copy");
+                }
             } catch (Exception e) {
+                if (staged != null && staged.exists()) staged.delete();
                 staged = null;
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
             final File result = staged;
             AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
-                try {
-                    pm.dismiss();
-                } catch (Exception ignored) {
+                if (cancelled || pm.isCancelling() || isFinishing() || isDestroyed()) {
+                    if (result != null && result.exists()) result.delete();
+                    return;
                 }
-                if (cancelled || isFinishing() || isDestroyed()) return;
                 if (result != null && result.isFile()) {
                     consumer.accept(result);
                 } else {
@@ -1326,6 +1339,7 @@ public class SharedEntryActivity extends BaseActivity {
                 }
             });
         });
+        pm.bindFuture(future);
     }
 
     private void pickSaveFolder() {
@@ -1346,56 +1360,90 @@ public class SharedEntryActivity extends BaseActivity {
             });
             picker.show();
         } catch (Exception e) {
-            feedback(e.getMessage() != null ? e.getMessage() : e.toString());
+            feedback(Exceptions.briefMessage(e));
         }
     }
 
     private void saveToFolder(File dir) {
         List<Uri> copy = new ArrayList<>(uris);
         String text = sharedText;
-        ProgressManager pm = new ProgressManager(this, true).show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(this, false)
+                .setOperation(R.string.saving)
+                .setText(getString(R.string.saving))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        Future<?> future = AppExecutors.io().submit(() -> {
             int done = 0;
             int total = copy.size() + ((text != null && !text.isEmpty() && copy.isEmpty()) ? 1 : 0);
-            int n = 0;
-            for (Uri uri : copy) {
-                n++;
-                try {
-                    String name = displayName(uri, n).replaceAll("[\\\\/:*?\"<>|]", "_");
-                    File dest = uniqueDest(dir, name);
-                    try (InputStream in = getContentResolver().openInputStream(uri);
-                         OutputStream os = new FileOutputStream(dest)) {
-                        if (in == null) continue;
-                        byte[] buf = new byte[65536];
-                        int read;
-                        while ((read = in.read(buf)) != -1) os.write(buf, 0, read);
-                    }
-                    done++;
-                } catch (Exception ignored) {
-                }
-                if (cancelled) break;
-            }
-            if (copy.isEmpty() && text != null && !text.isEmpty()) {
-                try {
-                    File dest = uniqueDest(dir, "shared_text.txt");
-                    try (OutputStream os = new FileOutputStream(dest)) {
-                        os.write(text.getBytes(StandardCharsets.UTF_8));
-                    }
-                    done++;
-                } catch (Exception ignored) {
-                }
-            }
             try {
+                pm.setProgress(0, Math.max(total, 1));
+                pm.setItems(0, Math.max(total, 1));
+                int n = 0;
+                for (Uri uri : copy) {
+                    if (cancelled || pm.isCancelling() || Thread.currentThread().isInterrupted()) break;
+                    n++;
+                    File dest = null;
+                    boolean aborted = false;
+                    try {
+                        String name = displayName(uri, n).replaceAll("[\\\\/:*?\"<>|]", "_");
+                        dest = uniqueDest(dir, name);
+                        try (InputStream in = getContentResolver().openInputStream(uri);
+                             OutputStream os = new FileOutputStream(dest)) {
+                            if (in == null) continue;
+                            byte[] buf = new byte[65536];
+                            int read;
+                            while ((read = in.read(buf)) != -1) {
+                                if (cancelled || pm.isCancelling() || Thread.currentThread().isInterrupted()) {
+                                    aborted = true;
+                                    break;
+                                }
+                                os.write(buf, 0, read);
+                            }
+                        }
+                        if (aborted) {
+                            if (dest.exists()) dest.delete();
+                            break;
+                        }
+                        done++;
+                    } catch (Exception ignored) {
+                        if (dest != null && dest.exists() && (aborted || pm.isCancelling() || Thread.currentThread().isInterrupted())) {
+                            dest.delete();
+                        }
+                    }
+                    pm.setProgress(n, Math.max(total, 1));
+                    pm.setItems(n, Math.max(total, 1));
+                }
+                if (!cancelled && !pm.isCancelling() && !Thread.currentThread().isInterrupted()
+                        && copy.isEmpty() && text != null && !text.isEmpty()) {
+                    try {
+                        File dest = uniqueDest(dir, "shared_text.txt");
+                        try (OutputStream os = new FileOutputStream(dest)) {
+                            os.write(text.getBytes(StandardCharsets.UTF_8));
+                        }
+                        done++;
+                        pm.setProgress(1, 1);
+                        pm.setItems(1, 1);
+                    } catch (Exception ignored) {
+                    }
+                }
+            } finally {
+                pm.onFinished();
                 pm.dismiss();
-            } catch (Exception ignored) {
             }
             int doneCount = done;
             int totalCount = Math.max(total, 1);
             AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
+                if (cancelled) return;
+                if (pm.isCancelling()) {
+                    feedback(getString(R.string.op_cancelled));
+                    return;
+                }
                 feedback(getString(R.string.saved_i_of_i_to_x, doneCount, totalCount, dir.getName()));
                 finish();
             });
         });
+        pm.bindFuture(future);
     }
 
     private File uniqueDest(File dir, String name) {

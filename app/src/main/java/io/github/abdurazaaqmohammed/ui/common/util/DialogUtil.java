@@ -1,11 +1,23 @@
 package io.github.abdurazaaqmohammed.ui.common.util;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Intent;
 import android.content.ActivityNotFoundException;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.CompoundButton;
+import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.ProgressBar;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.content.Context;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -17,8 +29,17 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.ButtonBarLayout;
+import androidx.core.graphics.ColorUtils;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.core.widget.NestedScrollView;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.tabs.TabLayout;
 import com.google.android.material.textfield.TextInputEditText;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
@@ -26,8 +47,12 @@ import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.WeakHashMap;
 
 public class DialogUtil {
+    private static final WeakHashMap<View, int[]> INITIAL_PADDING = new WeakHashMap<>();
+    private static final WeakHashMap<View, Boolean> FULLSCREEN_ROOTS = new WeakHashMap<>();
+    private static final WeakHashMap<View, Boolean> OPT_OUT_FULLSCREEN = new WeakHashMap<>();
     private final Activity context;
 
     public DialogUtil(Activity c) {
@@ -53,15 +78,190 @@ public class DialogUtil {
     }
 
     /**
+     * Applies the app font to a shown dialog's title, message, and buttons.
+     * Inflated dialog chrome bypasses the activity inflater's font factory.
+     * Do nothing for a null dialog.
+     */
+    public static void applyAppFont(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
+    /**
      * Keeps a dialog's action buttons readable without ever eclipsing siblings:
      * fits them onto one compact horizontal row whenever possible, and locks
      * AppCompat {@link ButtonBarLayout} auto-stacking off so fallback vertical
      * stacking never reverts to horizontal with full-width children.
      */
+    public static void markNonFullscreen(Dialog dialog) {
+        if (dialog == null || dialog.getWindow() == null) return;
+        View decor = dialog.getWindow().getDecorView();
+        if (decor != null) OPT_OUT_FULLSCREEN.put(decor, Boolean.TRUE);
+    }
+
+    public static boolean isFullscreenRoot(View view) {
+        if (view == null) return false;
+        View root = view.getRootView();
+        return root != null && Boolean.TRUE.equals(FULLSCREEN_ROOTS.get(root));
+    }
+
+    public static void makeFullscreen(Dialog dialog) {
+        if (dialog == null || dialog.getWindow() == null) return;
+        Window w = dialog.getWindow();
+        View decor = w.getDecorView();
+        if (decor == null || Boolean.TRUE.equals(OPT_OUT_FULLSCREEN.get(decor))) return;
+        Context ctx = dialog.getContext();
+        int surfaceColor = resolveSurfaceColor(ctx);
+        w.setBackgroundDrawable(new ColorDrawable(surfaceColor));
+        decor.setPadding(0, 0, 0, 0);
+        w.setGravity(Gravity.FILL);
+        w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        int mode = w.getAttributes().softInputMode;
+        int state = mode & WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE;
+        w.setSoftInputMode(state | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        WindowCompat.setDecorFitsSystemWindows(w, false);
+        w.setStatusBarColor(surfaceColor);
+        w.setNavigationBarColor(surfaceColor);
+        boolean isLight = ColorUtils.calculateLuminance(surfaceColor) > 0.5;
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(w, decor);
+        if (controller != null) {
+            controller.setAppearanceLightStatusBars(isLight);
+            controller.setAppearanceLightNavigationBars(isLight);
+        }
+        if (dialog instanceof AlertDialog ad) {
+            View parentPanel = ad.findViewById(androidx.appcompat.R.id.parentPanel);
+            View customPanel = ad.findViewById(androidx.appcompat.R.id.customPanel);
+            View custom = ad.findViewById(android.R.id.custom);
+            View contentPanel = ad.findViewById(androidx.appcompat.R.id.contentPanel);
+            if (parentPanel != null) {
+                parentPanel.setBackgroundColor(surfaceColor);
+                ViewGroup.LayoutParams lp = parentPanel.getLayoutParams();
+                if (lp != null) {
+                    lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                    lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                    parentPanel.setLayoutParams(lp);
+                }
+                int[] basePad = INITIAL_PADDING.get(parentPanel);
+                if (basePad == null) {
+                    basePad = new int[]{
+                            parentPanel.getPaddingLeft(),
+                            parentPanel.getPaddingTop(),
+                            parentPanel.getPaddingRight(),
+                            parentPanel.getPaddingBottom()
+                    };
+                    INITIAL_PADDING.put(parentPanel, basePad);
+                }
+                final int[] pad = basePad;
+                ViewCompat.setOnApplyWindowInsetsListener(parentPanel, (v, insets) -> {
+                    Insets bars = insets.getInsets(
+                            WindowInsetsCompat.Type.systemBars()
+                                    | WindowInsetsCompat.Type.displayCutout()
+                                    | WindowInsetsCompat.Type.ime());
+                    v.setPadding(pad[0] + bars.left, pad[1] + bars.top,
+                            pad[2] + bars.right, pad[3] + bars.bottom);
+                    return insets;
+                });
+                ViewCompat.requestApplyInsets(parentPanel);
+            }
+            if (customPanel != null && customPanel.getVisibility() == View.VISIBLE) {
+                ViewGroup.LayoutParams clp = customPanel.getLayoutParams();
+                if (clp instanceof LinearLayout.LayoutParams llp) {
+                    llp.height = 0;
+                    llp.weight = 1f;
+                    customPanel.setLayoutParams(llp);
+                }
+                if (custom != null) {
+                    ViewGroup.LayoutParams innerLp = custom.getLayoutParams();
+                    if (innerLp != null) {
+                        innerLp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                        custom.setLayoutParams(innerLp);
+                    }
+                }
+            } else if (contentPanel != null && contentPanel.getVisibility() == View.VISIBLE) {
+                ViewGroup.LayoutParams clp = contentPanel.getLayoutParams();
+                if (clp instanceof LinearLayout.LayoutParams llp) {
+                    llp.height = 0;
+                    llp.weight = 1f;
+                    contentPanel.setLayoutParams(llp);
+                }
+            }
+        }
+        FULLSCREEN_ROOTS.put(decor, Boolean.TRUE);
+    }
+
+    public static void applyFullscreenIfCustom(AlertDialog dialog) {
+        if (dialog == null || dialog.getWindow() == null) return;
+        View decor = dialog.getWindow().getDecorView();
+        if (decor == null || Boolean.TRUE.equals(OPT_OUT_FULLSCREEN.get(decor))) return;
+        View customPanel = dialog.findViewById(androidx.appcompat.R.id.customPanel);
+        View custom = dialog.findViewById(android.R.id.custom);
+        if (customPanel == null || customPanel.getVisibility() != View.VISIBLE
+                || !(custom instanceof ViewGroup customGroup) || customGroup.getChildCount() == 0) {
+            return;
+        }
+        if (isProgressOnlyDialog(dialog, customGroup)) return;
+        makeFullscreen(dialog);
+    }
+
+    private static boolean isProgressOnlyDialog(AlertDialog dialog, ViewGroup root) {
+        int[] buttonIds = {AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL};
+        for (int id : buttonIds) {
+            Button btn = dialog.getButton(id);
+            if (btn != null && btn.getVisibility() == View.VISIBLE) return false;
+        }
+        boolean[] flags = new boolean[2]; // [0] = hasProgressBar, [1] = hasInteractiveOrScroll
+        scanProgressOnly(root, flags);
+        return flags[0] && !flags[1];
+    }
+
+    private static void scanProgressOnly(View view, boolean[] flags) {
+        if (view == null || flags[1]) return;
+        if (view instanceof ProgressBar) {
+            flags[0] = true;
+        } else if (view instanceof EditText
+                || view instanceof CompoundButton
+                || view instanceof TabLayout
+                || view instanceof RecyclerView
+                || view instanceof ListView
+                || view instanceof ScrollView
+                || view instanceof NestedScrollView
+                || view instanceof SeekBar
+                || view instanceof RadioGroup
+                || view instanceof Button) {
+            flags[1] = true;
+            return;
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                scanProgressOnly(group.getChildAt(i), flags);
+                if (flags[1]) return;
+            }
+        }
+    }
+
+    private static int resolveSurfaceColor(Context context) {
+        TypedValue tv = new TypedValue();
+        if (context != null && context.getTheme().resolveAttribute(
+                com.google.android.material.R.attr.colorSurface, tv, true)) {
+            if (tv.resourceId != 0) {
+                return context.getColor(tv.resourceId);
+            }
+            return tv.data;
+        }
+        return Color.WHITE;
+    }
+
     public static void keepButtonsHorizontal(AlertDialog dialog) {
         if (dialog == null) return;
         View decor = dialog.getWindow() == null ? null : dialog.getWindow().getDecorView();
         if (decor == null) return;
+        applyFullscreenIfCustom(dialog);
         LinearLayout panel = buttonPanel(dialog);
         if (panel instanceof ButtonBarLayout bar) {
             bar.setAllowStacking(false);

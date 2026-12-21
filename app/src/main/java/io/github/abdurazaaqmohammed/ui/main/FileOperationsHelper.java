@@ -16,9 +16,11 @@ import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.main.FtpFilesArrayAdapter;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
+import io.github.abdurazaaqmohammed.util.Exceptions;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveBrowseUtil;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveEntryCreation;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingSession;
+import io.github.abdurazaaqmohammed.util.archive.CompressionLevelLabels;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingStore;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveUtil;
 import io.github.abdurazaaqmohammed.util.archive.ZipCompat;
@@ -81,6 +83,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.Future;
 
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.MPManager.R;
@@ -185,6 +188,13 @@ public class FileOperationsHelper {
         ProgressManager pm = new ProgressManager(context, true);
         pm.setText(text);
         if (operationRes != 0) pm.setOperation(operationRes);
+        if (operationRes == R.string.op_copying
+                || operationRes == R.string.op_moving
+                || operationRes == R.string.op_extracting) {
+            pm.setDualProgress(true);
+            pm.setShowItemCounterInTitle(true);
+            pm.setIncrementItemsOnFile(true);
+        }
         // Copy, move and delete all honour the token, so the dialog offers
         // the pause and cancel buttons.
         pm.setControllable(true);
@@ -207,7 +217,7 @@ public class FileOperationsHelper {
 
     private void advanceActiveProgress(int done, int total) {
         ProgressManager pm = activeProgress;
-        if (pm != null && total > 0) pm.setProgress(Math.min(done, total), total);
+        if (pm != null && total > 0) pm.setItemsAtLeast(Math.min(done, total), total);
     }
 
     /** Snaps the dialog to 100% right before it closes, so it never stops short. */
@@ -220,11 +230,12 @@ public class FileOperationsHelper {
 
     private void runWithProgress(String text, IoOperation op) {
         showActiveProgress(text, 0);
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = activeProgress;
+        Future<?> future = AppExecutors.io().submit(() -> {
             try {
                 op.run();
             } catch (Exception e) {
-                if (!TransferCancelledException.isCancellation(e)) {
+                if (!TransferCancelledException.isCancellation(e) && !pm.isCancelling()) {
                     new ErrorUtil(context).showError(e);
                 }
             } finally {
@@ -232,6 +243,7 @@ public class FileOperationsHelper {
                 finishActiveProgress();
             }
         });
+        if (pm != null) pm.bindFuture(future);
     }
 
     private void runWithProgress(String text, List<?> items, IoOperation op) {
@@ -244,14 +256,15 @@ public class FileOperationsHelper {
      */
     private void runWithProgress(String text, List<?> items, int operationRes, IoOperation op) {
         showActiveProgress(text, operationRes);
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = activeProgress;
+        Future<?> future = AppExecutors.io().submit(() -> {
             try {
                 // Measuring happens here, not on the UI thread: an elevated tree
                 // needs a shell round trip to count.
                 applyMeasure(measureInfo(items).total);
                 op.run();
             } catch (Exception e) {
-                if (!TransferCancelledException.isCancellation(e)) {
+                if (!TransferCancelledException.isCancellation(e) && !pm.isCancelling()) {
                     new ErrorUtil(context).showError(e);
                 }
             } finally {
@@ -259,6 +272,7 @@ public class FileOperationsHelper {
                 finishActiveProgress();
             }
         });
+        if (pm != null) pm.bindFuture(future);
     }
 
     /**
@@ -542,9 +556,18 @@ public class FileOperationsHelper {
             }
             context.handler.post(adapter::clearSelection);
             if (!deferStage && autoSign && sw != null && zipFile != null) {
+                ProgressManager pm = activeProgress;
                 try {
-                    sw.signApk(zipFile);
+                    if (pm != null) {
+                        pm.setBytes(0L, 0L);
+                        pm.setProgress(0, 100);
+                        pm.setText(context.rss.getString(R.string.signing, zipFile.getName()));
+                    }
+                    sw.signApk(zipFile, pm, 0, 100);
                 } catch (Exception e) {
+                    if (TransferCancelledException.isCancellation(e)) {
+                        throw e instanceof RuntimeException re ? re : new TransferCancelledException();
+                    }
                     new ErrorUtil(context).showError(e);
                 }
             }
@@ -582,7 +605,7 @@ public class FileOperationsHelper {
     }
 
     private boolean moveToDestination(List<Object> items) throws IOException {
-        return moveToDestination(items, adapter.pane1 ? context.pane2Folder : context.pane1Folder);
+        return moveToDestination(items, context.paneFolder(!adapter.pane1));
     }
 
     private boolean moveToDestination(List<Object> items, File destinationFolder) throws IOException {
@@ -593,7 +616,7 @@ public class FileOperationsHelper {
         }
         if (items.stream().anyMatch(item -> item instanceof SafFile) && !confirmMoveSources(items)) return true;
         if (transferFromSafPane(items, true)) return true;
-        RecyclerView.Adapter rvAdapter = ((RecyclerView) context.findViewById(adapter.pane1 ? R.id.listViewPane2 : R.id.listViewPane1)).getAdapter();
+        RecyclerView.Adapter rvAdapter = ((RecyclerView) context.paneView(!adapter.pane1)).getAdapter();
         if (rvAdapter instanceof FtpFilesArrayAdapter) {
             if (!confirmMoveSources(items)) return true;
             ((FtpFilesArrayAdapter) rvAdapter).uploadFiles(items);
@@ -846,7 +869,7 @@ public class FileOperationsHelper {
             // Source pane also changed after a move (files deleted) — reload only source without clearing dest highlights
             try {
                 if (destPane1 != adapter.pane1) {
-                    context.loadFolderInPane(adapter.pane1 ? context.pane1Folder : context.pane2Folder, adapter.pane1);
+                    context.loadFolderInPane(context.paneFolder(adapter.pane1), adapter.pane1);
                 }
             } catch (Exception ignored) { }
         });
@@ -901,10 +924,14 @@ public class FileOperationsHelper {
             if (!dirHasEntry(destDir, name)) return first;
             String base = FilenameUtils.getBaseName(name);
             String ext = FilenameUtils.getExtension(name);
-            for (int i = 1; i < 1000; i++) {
-                String candidate = ext.isEmpty() ? base + " (" + i + ")" : base + " (" + i + ")." + ext;
-                if (!dirHasEntry(destDir, candidate)) return new File(destDir, candidate);
-            }
+            String unique = FileUtils.getUnusedName(name, conflictStyle(), candidate -> {
+                try {
+                    return dirHasEntry(destDir, candidate);
+                } catch (Exception ignored) {
+                    return new java.io.File(destDir, candidate).exists();
+                }
+            });
+            return new File(destDir, unique);
         } catch (Exception ignored) {
         }
         return first;
@@ -978,7 +1005,7 @@ public class FileOperationsHelper {
     }
 
     private boolean copyToDestination(List<Object> items) throws IOException {
-        return copyToDestination(items, adapter.pane1 ? context.pane2Folder : context.pane1Folder);
+        return copyToDestination(items, context.paneFolder(!adapter.pane1));
     }
 
     private boolean copyToDestination(List<Object> items, File destinationFolder) throws IOException {
@@ -987,7 +1014,7 @@ public class FileOperationsHelper {
             return true;
         }
         if (transferFromSafPane(items, false)) return true;
-        RecyclerView.Adapter rvAdapter = ((RecyclerView) context.findViewById(adapter.pane1 ? R.id.listViewPane2 : R.id.listViewPane1)).getAdapter();
+        RecyclerView.Adapter rvAdapter = ((RecyclerView) context.paneView(!adapter.pane1)).getAdapter();
         if (rvAdapter instanceof FtpFilesArrayAdapter) {
             ((FtpFilesArrayAdapter) rvAdapter).uploadFiles(items);
             return true;
@@ -1018,7 +1045,7 @@ public class FileOperationsHelper {
      */
     private boolean isArchivePaneTarget(MainFilesArrayAdapter otherPaneAdapter, File destinationFolder) {
         if (otherPaneAdapter == null || !otherPaneAdapter.isInZip) return false;
-        File otherPaneFolder = adapter.pane1 ? context.pane2Folder : context.pane1Folder;
+        File otherPaneFolder = context.paneFolder(!adapter.pane1);
         if (otherPaneFolder == null || destinationFolder == null) return false;
         return io.github.abdurazaaqmohammed.util.io.RenameHelper.sameFile(
                 destinationFolder, otherPaneFolder);
@@ -1078,7 +1105,7 @@ public class FileOperationsHelper {
             } catch (Exception e) {
                 // A cancelled transfer must not be reported as a failure.
                 if (TransferCancelledException.isCancellation(e)) throw new TransferCancelledException();
-                feedback(e.getMessage() == null ? e.toString() : e.getMessage());
+                feedback(Exceptions.briefMessage(e));
             }
         }
         if (skipped > 0) feedback(R.string.saf_transfer_unsupported);
@@ -1105,8 +1132,8 @@ public class FileOperationsHelper {
         }
         if (!anySaf) return false;
 
-        File destinationFolder = adapter.pane1 ? context.pane2Folder : context.pane1Folder;
-        RecyclerView.Adapter rvAdapter = ((RecyclerView) context.findViewById(adapter.pane1 ? R.id.listViewPane2 : R.id.listViewPane1)).getAdapter();
+        File destinationFolder = context.paneFolder(!adapter.pane1);
+        RecyclerView.Adapter rvAdapter = ((RecyclerView) context.paneView(!adapter.pane1)).getAdapter();
         final MeasureInfo info = measureInfo(items);
         final int totalFiles = info.total.files;
         final FileUtils.TransferListener listener = transferListener();
@@ -1126,7 +1153,7 @@ public class FileOperationsHelper {
                     try {
                         toUpload.add(PrivilegeManager.Staging.stageForRead(context, ((SafFile) item).getPath()));
                     } catch (Exception e) {
-                        feedback(e.getMessage() == null ? e.toString() : e.getMessage());
+                        feedback(Exceptions.briefMessage(e));
                     }
                 }
                 if (toUpload.isEmpty()) return true;
@@ -1152,7 +1179,7 @@ public class FileOperationsHelper {
                     } catch (Exception e) {
                         // A cancelled transfer must not be reported as a failure.
                         if (TransferCancelledException.isCancellation(e)) throw e;
-                        feedback(e.getMessage() == null ? e.toString() : e.getMessage());
+                        feedback(Exceptions.briefMessage(e));
                     }
                 }
             } else {
@@ -1180,13 +1207,13 @@ public class FileOperationsHelper {
                     } catch (Exception e) {
                         // A cancelled transfer must not be reported as a failure.
                         if (TransferCancelledException.isCancellation(e)) throw e;
-                        feedback(e.getMessage() == null ? e.toString() : e.getMessage());
+                        feedback(Exceptions.briefMessage(e));
                     }
                 }
             }
         } finally {
             if (skipped > 0) feedback(R.string.saf_transfer_unsupported);
-            File sourcePane = adapter.pane1 ? context.pane1Folder : context.pane2Folder;
+            File sourcePane = context.paneFolder(adapter.pane1);
             if (move && sourcePane instanceof SafFile) {
                 context.handler.post(() -> context.loadFolderInPane(sourcePane, adapter.pane1, false));
             }
@@ -1585,16 +1612,25 @@ public class FileOperationsHelper {
     }
 
     private String getDuplicateName(String fileName, File destinationFolder, boolean useElevated) {
-        String base = FilenameUtils.getBaseName(fileName);
-        String ext = FilenameUtils.getExtension(fileName);
-        int i = 1;
-        String candidate;
-        do {
-            candidate = ext.isEmpty() ? base + " (" + i + ")" : base + " (" + i + ")." + ext;
-            i++;
-        } while (useElevated ? dirHasEntry(destinationFolder, candidate)
-                : new File(destinationFolder, candidate).exists());
-        return candidate;
+        String unique = FileUtils.getUnusedName(fileName, conflictStyle(), candidate -> {
+            if (useElevated) {
+                try {
+                    return dirHasEntry(destinationFolder, candidate);
+                } catch (Exception ignored) {
+                    // fall through to the plain test
+                }
+            }
+            return new File(destinationFolder, candidate).exists();
+        });
+        return unique;
+    }
+
+    /** Reads the files-settings naming style for duplicate operations. */
+    private FileUtils.ConflictStyle conflictStyle() {
+        String saved = UiPrefs.conflictNamingStyle(context);
+        if (UiPrefs.CONFLICT_NAMING_PAREN.equals(saved)) return FileUtils.ConflictStyle.PAREN;
+        if (UiPrefs.CONFLICT_NAMING_TIMESTAMP.equals(saved)) return FileUtils.ConflictStyle.TIMESTAMP;
+        return FileUtils.ConflictStyle.UNDERSCORE;
     }
 
     public boolean copyToZip(List items, File zipFile, String currentPath) throws IOException {
@@ -1622,11 +1658,24 @@ public class FileOperationsHelper {
             ll.<TextView>findViewById(R.id.addToZipText).setText(context.rss.getString(R.string.confirm_add_to_zip_f, summarizeItems(items), zipFile.getName()));
 
             AutoCompleteTextView compressLevelInput = ll.findViewById(R.id.compress_level);
-            compressLevelInput.setText(settings.getString("compressLevel", CompressionLevel.NO_COMPRESSION.name()));
             List<String> compressionLevels = new ArrayList<>();
             for (CompressionLevel cl : CompressionLevel.values()) compressionLevels.add(cl.name());
-            compressLevelInput.setAdapter(new ArrayAdapter<>(context, R.layout.dropdownitem, compressionLevels));
-            compressLevelInput.setOnItemClickListener((parent2, view1, position2, id1) -> settings.edit().putString("compressLevel", compressionLevels.get(position2)).apply());
+            List<String> compressionLabels = new ArrayList<>();
+            for (String level : compressionLevels) {
+                compressionLabels.add(CompressionLevelLabels.label(context, level));
+            }
+            compressLevelInput.setAdapter(new ArrayAdapter<>(context, R.layout.dropdownitem, compressionLabels));
+            String storedCompressLevel = settings.getString("compressLevel", CompressionLevel.NO_COMPRESSION.name());
+            int storedCompressIndex = compressionLevels.indexOf(storedCompressLevel);
+            compressLevelInput.setText(compressionLabels.get(storedCompressIndex >= 0 ? storedCompressIndex
+                    : compressionLevels.indexOf(CompressionLevel.NO_COMPRESSION.name())), false);
+            int[] pickedLevel = {compressionLevels.indexOf(storedCompressLevel) >= 0
+                    ? compressionLevels.indexOf(storedCompressLevel)
+                    : compressionLevels.indexOf(CompressionLevel.NO_COMPRESSION.name())};
+            compressLevelInput.setOnItemClickListener((parent2, view1, position2, id1) -> {
+                pickedLevel[0] = position2;
+                settings.edit().putString("compressLevel", compressionLevels.get(position2)).apply();
+            });
 
             AutoCompleteTextView updateModeInput = ll.findViewById(R.id.update_mode);
             List<String> updateModes = new ArrayList<>(Arrays.asList(
@@ -1650,8 +1699,15 @@ public class FileOperationsHelper {
                     .setTitle(add)
                     .setView(ll)
                     .setPositiveButton(add, (d, w) -> {
-                        String level = compressLevelInput.getText().toString();
-                        if (level.isEmpty()) level = settings.getString("compressLevel", CompressionLevel.NO_COMPRESSION.name());
+                        // The dropdown shows localized labels; resolve the
+                        // token by tracked position instead of parsing the
+                        // visible text, which is no longer a valid enum name.
+                        String level = (pickedLevel[0] >= 0 && pickedLevel[0] < compressionLevels.size())
+                                ? compressionLevels.get(pickedLevel[0])
+                                : settings.getString("compressLevel", CompressionLevel.NO_COMPRESSION.name());
+                        if (!compressionLevels.contains(level)) {
+                            level = CompressionLevel.NO_COMPRESSION.name();
+                        }
                         compressionLevel[0] = CompressionLevel.valueOf(level);
                         proceed[0] = true;
                         latch.countDown();
@@ -1687,10 +1743,18 @@ public class FileOperationsHelper {
                 ArchiveEntryCreation.Edit edit = working -> {
                     performAddToZip(items, working, currentPath, compressionLevel[0], updateMode[0], password, createOnly);
                     if (signer != null) {
-                        activeProgress.setText(context.rss.getString(R.string.signing, zipFile.getName()));
+                        ProgressManager pm = activeProgress;
+                        if (pm != null) {
+                            pm.setBytes(0L, 0L);
+                            pm.setProgress(0, 100);
+                            pm.setText(context.rss.getString(R.string.signing, zipFile.getName()));
+                        }
                         try {
-                            signer.signApk(working);
+                            signer.signApk(working, pm, 0, 100);
                         } catch (Exception e) {
+                            if (TransferCancelledException.isCancellation(e)) {
+                                throw e instanceof RuntimeException re ? re : new TransferCancelledException();
+                            }
                             throw new IOException("Could not sign " + zipFile.getName(), e);
                         }
                     }
@@ -2203,14 +2267,14 @@ public class FileOperationsHelper {
     }
 
     private boolean copyFromZip(List<Object> items) throws IOException {
-        File destinationFolder = adapter.pane1 ? context.pane2Folder : context.pane1Folder;
+        File destinationFolder = context.paneFolder(!adapter.pane1);
         if (destinationFolder instanceof RemoteFile) {
             feedback(R.string.network_extract_first);
             // Move callers delete archive sources only when this returns true.
             return false;
         }
         RecyclerView.Adapter destAdapter = ((RecyclerView) context
-                .findViewById(adapter.pane1 ? R.id.listViewPane2 : R.id.listViewPane1)).getAdapter();
+                .paneView(!adapter.pane1)).getAdapter();
         if (SafFs.isSaf(destinationFolder)) {
             // Entries have to be extracted before they can be streamed into a
             // provider folder, which this path does not do yet.
@@ -2587,6 +2651,10 @@ public class FileOperationsHelper {
     }
 
     public void deleteZipEntry(ZipEntryInfo... entryToDelete) throws IOException {
+        deleteZipEntry(transferControl(), entryToDelete);
+    }
+
+    public void deleteZipEntry(TransferControl control, ZipEntryInfo... entryToDelete) throws IOException {
         if (entryToDelete == null || entryToDelete.length == 0) return;
         File f = entryToDelete[0].getZipFile();
         if (!ArchiveBrowseUtil.isZipLike(f))
@@ -2599,6 +2667,7 @@ public class FileOperationsHelper {
                     outer != null && outer.outerZip() != null ? outer.outerZip().getAbsolutePath() : null,
                     outer != null ? outer.entryPath() : null);
             for (ZipEntryInfo info : entryToDelete) {
+                if (control != null) control.checkpoint();
                 if (info == null || info.getFullPath() == null) continue;
                 session.stageDelete(info.getFullPath(), info.isDirectory());
             }
@@ -2618,27 +2687,36 @@ public class FileOperationsHelper {
         // either spelling.
         List<String> toDelete = new ArrayList<>();
         try (ZipFile zf = ZipCompat.openZip(f, ArchiveBrowseUtil.getCachedPassword(f))) {
-            Map<String, String> zip4jNamesByKey = new HashMap<>();
-            for (FileHeader fh : zf.getFileHeaders()) {
-                zip4jNamesByKey.put(ZipCompat.offsetKey(fh.getDiskNumberStart(), fh.getOffsetLocalHeader()),
-                        fh.getFileName());
-            }
-            for (FileHeader fh : ZipCompat.listHeaders(f)) {
-                String name = fh.getFileName().replace('\\', '/');
-                for (ZipEntryInfo info : entryToDelete) {
-                    String target = info.getFullPath();
-                    if (target == null) continue;
-                    if (info.isDirectory() && !target.endsWith("/")) target += "/";
-                    if (name.equals(target) || (info.isDirectory() && name.startsWith(target))) {
-                        String key = ZipCompat.offsetKey(fh.getDiskNumberStart(), fh.getOffsetLocalHeader());
-                        String zip4jName = zip4jNamesByKey.get(key);
-                        toDelete.add(zip4jName != null ? zip4jName : name);
-                        break;
+            ZipTransferControl zipControl = control != null ? ZipTransferControl.attach(zf, control) : null;
+            try {
+                if (control != null) control.checkpoint();
+                Map<String, String> zip4jNamesByKey = new HashMap<>();
+                for (FileHeader fh : zf.getFileHeaders()) {
+                    if (control != null) control.checkpoint();
+                    zip4jNamesByKey.put(ZipCompat.offsetKey(fh.getDiskNumberStart(), fh.getOffsetLocalHeader()),
+                            fh.getFileName());
+                }
+                for (FileHeader fh : ZipCompat.listHeaders(f)) {
+                    if (control != null) control.checkpoint();
+                    String name = fh.getFileName().replace('\\', '/');
+                    for (ZipEntryInfo info : entryToDelete) {
+                        String target = info.getFullPath();
+                        if (target == null) continue;
+                        if (info.isDirectory() && !target.endsWith("/")) target += "/";
+                        if (name.equals(target) || (info.isDirectory() && name.startsWith(target))) {
+                            String key = ZipCompat.offsetKey(fh.getDiskNumberStart(), fh.getOffsetLocalHeader());
+                            String zip4jName = zip4jNamesByKey.get(key);
+                            toDelete.add(zip4jName != null ? zip4jName : name);
+                            break;
+                        }
                     }
                 }
+                if (control != null) control.checkpoint();
+                if (toDelete.isEmpty()) return;
+                zf.removeFiles(toDelete);
+            } finally {
+                if (zipControl != null) zipControl.detach();
             }
-            if (toDelete.isEmpty()) return;
-            zf.removeFiles(toDelete);
         }
         context.loadZipFolderInPane(f, adapter.currentZipPath, adapter.pane1, false);
     }
@@ -2695,7 +2773,18 @@ public class FileOperationsHelper {
     }
 
     public void extractArchive(File archive) {
-        File parent = archive.getParentFile();
+        // Extract into the opposite pane, like copy/move. Fall back to the
+        // archive's own folder when the opposite pane has no usable folder:
+        // not loaded yet, browsing an archive (the pane folder is the archive
+        // file itself), or a remote/FTP pane this writer cannot reach.
+        File sourceParent = archive.getParentFile();
+        File otherFolder = context.paneFolder(!adapter.pane1);
+        boolean useOther = otherFolder != null
+                && !(otherFolder instanceof RemoteFile)
+                && !(otherFolder instanceof FTPFileWrapper)
+                && !otherFolder.isFile();
+        File parent = useOther ? otherFolder : sourceParent;
+        boolean destPane1 = useOther ? !adapter.pane1 : adapter.pane1;
         String baseName = archive.getName();
         String folderName = baseName;
         // ".tar.zst" and friends are in ArchiveBrowseUtil's strip list, so
@@ -2749,9 +2838,14 @@ public class FileOperationsHelper {
                     PrivilegeManager.Files.mkdir(context, destDir.getAbsolutePath(), true);
                 }
                 pm = new ProgressManager(context, false);
+                pm.bindThread(Thread.currentThread());
                 pm.showCount(true);
                 pm.setControllable(true);
                 pm.setOperation(R.string.op_extracting);
+                pm.setDualProgress(true);
+                pm.setShowItemCounterInTitle(true);
+                pm.setIncrementItemsOnFile(true);
+                pm.setDisplayBasePath(destDir);
                 pm.setFile(archive);
                 pm.setPaths(archive, destDir);
                 int totalEntries = archiveEntryCount(readable);
@@ -2803,7 +2897,7 @@ public class FileOperationsHelper {
                             FileUtils.deleteTree(destDir, null);
                             return;
                         }
-                        // A retry restarts the byte & entry counts from zero.
+                        // A retry restarts the byte and entry counters from zero.
                         doneCount.set(0);
                         pm.setProgress(0, totalEntries);
                         pm.setBytes(0L, totalBytes);
@@ -2812,22 +2906,26 @@ public class FileOperationsHelper {
                 if (destIsSaf) {
                     File[] kids = destDir.listFiles();
                     if (kids != null) {
-                        for (File kid : kids) SafFs.copyFromRecursive(kid, safDest, null);
+                        for (File kid : kids) SafFs.copyFromRecursive(kid, safDest, listener);
                     }
                     FileUtils.deleteTree(destDir, null);
                 }
                 pm.setProgress(totalEntries, totalEntries);
                 pm.setBytes(totalBytes, totalBytes);
+                pm.onFinished();
                 pm.dismiss();
                 if (destIsSaf) {
-                    context.handler.post(() -> context.loadFolderInPane(safDest, adapter.pane1, false));
+                    context.handler.post(() -> context.loadFolderInPane(safDest, destPane1, false));
                 } else if (destIsElevated) {
-                    context.handler.post(() -> context.loadFolderInPane(parent, adapter.pane1, false));
+                    context.handler.post(() -> context.loadFolderInPane(parent, destPane1, false));
                 } else {
-                    context.handler.post(() -> context.highlightAndFocusItem(adapter.pane1, destDir.getName()));
+                    context.handler.post(() -> context.highlightAndFocusItem(destPane1, destDir.getName()));
                 }
             } catch (Exception e) {
-                if (pm != null) pm.dismiss();
+                if (pm != null) {
+                    pm.onFinished();
+                    pm.dismiss();
+                }
                 // A cancelled extraction leaves a half-written tree behind, so
                 // it is removed: the user asked to stop, not to keep a mess.
                 FileUtils.deleteTree(destDir, null);
@@ -2844,7 +2942,10 @@ public class FileOperationsHelper {
                     context.handler.post(() -> new ErrorUtil(context).showError(e));
                 }
             } finally {
-                if (pm != null) pm.dismiss();
+                if (pm != null) {
+                    pm.onFinished();
+                    pm.dismiss();
+                }
                 if (staged != null) {
                     //noinspection ResultOfMethodCallIgnored
                     staged.delete();
@@ -2857,7 +2958,13 @@ public class FileOperationsHelper {
     private static int archiveEntryCount(File archive) {
         String lower = archive.getName().toLowerCase(Locale.ROOT);
         try {
-            if (lower.endsWith(".zip")) return Math.max(1, ZipCompat.listHeadersOrEmpty(archive).size());
+            if (lower.endsWith(".zip")) {
+                int files = 0;
+                for (FileHeader fh : ZipCompat.listHeadersOrEmpty(archive)) {
+                    if (!fh.isDirectory()) files++;
+                }
+                return Math.max(1, files);
+            }
             File[] kids = archive.listFiles();
             if (kids != null && kids.length > 0) return kids.length;
         } catch (Exception ignored) {
