@@ -6,7 +6,9 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 
 import androidx.annotation.NonNull;
@@ -14,6 +16,7 @@ import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
+import java.lang.ref.WeakReference;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
@@ -29,12 +32,22 @@ public final class SilentInstallService extends Service {
     private static final int FOREGROUND_ID = 41999;
     private static final String EXTRA_LABEL = "extra_label";
     private static final AtomicInteger ACTIVE_JOBS = new AtomicInteger(0);
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    private static volatile WeakReference<SilentInstallService> sInstance = new WeakReference<>(null);
+    @Nullable
+    private static Runnable sPendingStop;
 
     @Nullable
     private PowerManager.WakeLock wakeLock;
 
     public static void acquire(@NonNull Context context, @NonNull String label) {
         ACTIVE_JOBS.incrementAndGet();
+        MAIN_HANDLER.post(() -> {
+            if (sPendingStop != null) {
+                MAIN_HANDLER.removeCallbacks(sPendingStop);
+                sPendingStop = null;
+            }
+        });
         Context appCtx = context.getApplicationContext();
         Intent intent = new Intent(appCtx, SilentInstallService.class);
         intent.putExtra(EXTRA_LABEL, label);
@@ -45,9 +58,56 @@ public final class SilentInstallService extends Service {
     }
 
     public static void release(@NonNull Context context) {
+        releaseDelayed(context, 0L);
+    }
+
+    /**
+     * Decrements the active job count and, when idle, keeps the foreground service alive
+     * for {@code delayMs} so a completion {@link android.widget.Toast} can be queued and
+     * displayed before the process drops back to cached/background priority.
+     */
+    public static void releaseDelayed(@NonNull Context context, long delayMs) {
         int remaining = ACTIVE_JOBS.updateAndGet(cur -> Math.max(0, cur - 1));
         if (remaining == 0) {
-            Context appCtx = context.getApplicationContext();
+            final Context appCtx = context.getApplicationContext();
+            if (delayMs <= 0L) {
+                stopIfIdle(appCtx);
+                return;
+            }
+            MAIN_HANDLER.post(() -> {
+                if (sPendingStop != null) {
+                    MAIN_HANDLER.removeCallbacks(sPendingStop);
+                }
+                sPendingStop = () -> {
+                    sPendingStop = null;
+                    stopIfIdle(appCtx);
+                };
+                MAIN_HANDLER.postDelayed(sPendingStop, delayMs);
+            });
+        }
+    }
+
+    public static void releaseNowIfIdle(@NonNull Context context) {
+        final Context appCtx = context.getApplicationContext();
+        MAIN_HANDLER.post(() -> {
+            if (ACTIVE_JOBS.get() == 0) {
+                if (sPendingStop != null) {
+                    MAIN_HANDLER.removeCallbacks(sPendingStop);
+                    sPendingStop = null;
+                }
+                stopIfIdle(appCtx);
+            }
+        });
+    }
+
+    @NonNull
+    public static Context toastContext(@NonNull Context fallback) {
+        SilentInstallService svc = sInstance.get();
+        return svc != null ? svc : fallback.getApplicationContext();
+    }
+
+    private static void stopIfIdle(@NonNull Context appCtx) {
+        if (ACTIVE_JOBS.get() == 0) {
             try {
                 appCtx.stopService(new Intent(appCtx, SilentInstallService.class));
             } catch (Throwable ignored) {
@@ -56,7 +116,14 @@ public final class SilentInstallService extends Service {
     }
 
     @Override
+    public void onCreate() {
+        super.onCreate();
+        sInstance = new WeakReference<>(this);
+    }
+
+    @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
+        sInstance = new WeakReference<>(this);
         SilentBackgroundInstaller.ensureChannels(this);
         String label = intent != null ? intent.getStringExtra(EXTRA_LABEL) : null;
         if (label == null || label.trim().isEmpty()) {
@@ -79,7 +146,7 @@ public final class SilentInstallService extends Service {
                 wakeLock.acquire(10L * 60 * 1000L);
             }
         }
-        if (ACTIVE_JOBS.get() <= 0) {
+        if (ACTIVE_JOBS.get() <= 0 && sPendingStop == null) {
             stopSelf();
         }
         return START_NOT_STICKY;
@@ -98,6 +165,9 @@ public final class SilentInstallService extends Service {
 
     @Override
     public void onDestroy() {
+        if (sInstance.get() == this) {
+            sInstance.clear();
+        }
         if (wakeLock != null && wakeLock.isHeld()) {
             wakeLock.release();
         }

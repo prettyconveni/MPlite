@@ -10,10 +10,13 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.format.Formatter;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
 import com.mplite.installerx.InstallerXFacade;
@@ -42,7 +45,11 @@ public final class SilentBackgroundInstaller {
 
     static final String CHANNEL_ID = "mplite_silent_install";
     static final String RESULT_CHANNEL_ID = "mplite_silent_install_result";
+    private static final long TOAST_KEEPALIVE_MS = 4500L;
     private static final AtomicInteger NEXT_NOTIFICATION_ID = new AtomicInteger(42000);
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    @Nullable
+    private static Toast sLastToast;
 
     private SilentBackgroundInstaller() {
     }
@@ -73,9 +80,9 @@ public final class SilentBackgroundInstaller {
         SilentInstallService.acquire(appContext, fallbackName);
         postProgressNotification(appContext, notifId, fallbackName,
                 appContext.getString(R.string.installerx_analyzing), 0, true);
-        Toast.makeText(appContext,
+        showToast(appContext,
                 appContext.getString(R.string.installerx_silent_started, fallbackName),
-                Toast.LENGTH_SHORT).show();
+                Toast.LENGTH_SHORT, null);
 
         dismissHostActivity(activity);
 
@@ -86,8 +93,7 @@ public final class SilentBackgroundInstaller {
                     String err = appContext.getString(R.string.installerx_silent_failed,
                             analysis.getAppLabel(), "Module ZIP requires interactive flash");
                     postResultNotification(appContext, notifId, analysis.getAppLabel(), err, null);
-                    Toast.makeText(appContext, err, Toast.LENGTH_LONG).show();
-                    SilentInstallService.release(appContext);
+                    finishWithToast(appContext, err);
                     return;
                 }
 
@@ -115,8 +121,7 @@ public final class SilentBackgroundInstaller {
                 String detail = error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
                 String msg = appContext.getString(R.string.installerx_silent_failed, fallbackName, detail);
                 postResultNotification(appContext, notifId, fallbackName, msg, null);
-                Toast.makeText(appContext, msg, Toast.LENGTH_LONG).show();
-                SilentInstallService.release(appContext);
+                finishWithToast(appContext, msg);
             }
         });
     }
@@ -136,9 +141,9 @@ public final class SilentBackgroundInstaller {
         SilentInstallService.acquire(appContext, label);
         postProgressNotification(appContext, notifId, label,
                 appContext.getString(R.string.installerx_phase_preparing), 0, true);
-        Toast.makeText(appContext,
+        showToast(appContext,
                 appContext.getString(R.string.installerx_silent_started, label),
-                Toast.LENGTH_SHORT).show();
+                Toast.LENGTH_SHORT, null);
 
         if (context instanceof Activity) {
             dismissIfExternalEntry((Activity) context);
@@ -157,8 +162,7 @@ public final class SilentBackgroundInstaller {
             String msg = appContext.getString(R.string.installerx_silent_failed,
                     label, appContext.getString(R.string.installerx_silent_need_privilege));
             postResultNotification(appContext, notifId, label, msg, null);
-            Toast.makeText(appContext, msg, Toast.LENGTH_LONG).show();
-            SilentInstallService.release(appContext);
+            finishWithToast(appContext, msg);
             return;
         }
         postProgressNotification(appContext, notifId, label,
@@ -189,6 +193,7 @@ public final class SilentBackgroundInstaller {
 
             @Override
             public void onSuccess() {
+                boolean released = false;
                 try {
                     long expectedCode = analysis.getVersionCode();
                     PackageInfo installed = null;
@@ -205,7 +210,8 @@ public final class SilentBackgroundInstaller {
                         String err = appContext.getString(R.string.installerx_silent_verify_mismatch,
                                 label, actualText, expectedText);
                         postResultNotification(appContext, notifId, label, err, null);
-                        Toast.makeText(appContext, err, Toast.LENGTH_LONG).show();
+                        finishWithToast(appContext, err);
+                        released = true;
                         return;
                     }
                     String displayLabel = (installed != null && installed.versionName != null
@@ -224,14 +230,18 @@ public final class SilentBackgroundInstaller {
                         pi = PendingIntent.getActivity(appContext, notifId, launch, flags);
                     }
                     postResultNotification(appContext, notifId, label, msg, pi);
-                    Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show();
+                    finishWithToast(appContext, msg);
+                    released = true;
                 } finally {
-                    SilentInstallService.release(appContext);
+                    if (!released) {
+                        SilentInstallService.release(appContext);
+                    }
                 }
             }
 
             @Override
             public void onError(@NonNull Throwable error) {
+                boolean released = false;
                 try {
                     String detail;
                     if (error instanceof InstallerXException
@@ -243,12 +253,56 @@ public final class SilentBackgroundInstaller {
                     }
                     String msg = appContext.getString(R.string.installerx_silent_failed, label, detail);
                     postResultNotification(appContext, notifId, label, msg, null);
-                    Toast.makeText(appContext, msg, Toast.LENGTH_LONG).show();
+                    finishWithToast(appContext, msg);
+                    released = true;
                 } finally {
-                    SilentInstallService.release(appContext);
+                    if (!released) {
+                        SilentInstallService.release(appContext);
+                    }
                 }
             }
         });
+    }
+
+    private static void finishWithToast(@NonNull Context appContext, @NonNull String message) {
+        SilentInstallService.releaseDelayed(appContext, TOAST_KEEPALIVE_MS);
+        showToast(appContext, message, Toast.LENGTH_LONG,
+                () -> SilentInstallService.releaseNowIfIdle(appContext));
+    }
+
+    private static void showToast(@NonNull Context appContext,
+                                  @NonNull String message,
+                                  int duration,
+                                  @Nullable Runnable onHidden) {
+        Runnable task = () -> {
+            try {
+                if (sLastToast != null) {
+                    sLastToast.cancel();
+                    sLastToast = null;
+                }
+                Context ctx = SilentInstallService.toastContext(appContext);
+                Toast toast = Toast.makeText(ctx, message, duration);
+                if (onHidden != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    toast.addCallback(new Toast.Callback() {
+                        @Override
+                        public void onToastHidden() {
+                            onHidden.run();
+                        }
+                    });
+                }
+                sLastToast = toast;
+                toast.show();
+            } catch (Throwable ignored) {
+                if (onHidden != null) {
+                    onHidden.run();
+                }
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task.run();
+        } else {
+            MAIN_HANDLER.post(task);
+        }
     }
 
     private static long getLongVersionCode(@NonNull PackageInfo info) {
