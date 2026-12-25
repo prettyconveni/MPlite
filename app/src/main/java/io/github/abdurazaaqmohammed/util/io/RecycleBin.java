@@ -103,6 +103,23 @@ public final class RecycleBin {
                 .putInt("recycle_bin_days", Math.max(0, days)).apply();
     }
 
+    public static final String PREF_FLOATING = "recycle_bin_floating";
+
+    /** Open the recycle bin as a floating dialog instead of a full-screen activity. */
+    public static boolean isFloating(Context context) {
+        try {
+            return PreferenceManager.getDefaultSharedPreferences(context)
+                    .getBoolean(PREF_FLOATING, false);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static void setFloating(Context context, boolean floating) {
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putBoolean(PREF_FLOATING, floating).apply();
+    }
+
     /** Side-effect-free bin directory path (custom location or {@code <app dir>/Recycle Bin}). */
     public static File binDirPath(Context context) {
         if (context == null) return null;
@@ -362,8 +379,19 @@ public final class RecycleBin {
     }
 
     private static boolean record(Context context, File original, File target, String reason, long lastModified) {
+        boolean isSaf = SafFs.isSaf(original);
+        String originPath = isSaf ? original.getPath() : original.getAbsolutePath();
+        if (!isSaf && context != null) {
+            PrivilegeManager.Root.invalidateTree(context, originPath);
+            PrivilegeManager.Shizuku.invalidateListingTree(originPath);
+        }
         File root = target.getParentFile();
         if (root == null) return true;
+        if (context != null) {
+            String binPath = root.getAbsolutePath();
+            PrivilegeManager.Root.invalidatePath(context, binPath);
+            PrivilegeManager.Shizuku.invalidateListingTree(binPath);
+        }
         Map<String, Meta> meta = loadMeta(root);
         Meta m = new Meta();
         m.origin = original.getAbsolutePath();
@@ -372,8 +400,7 @@ public final class RecycleBin {
         m.lastModified = lastModified > 0 ? lastModified : original.lastModified();
         meta.put(target.getName(), m);
         saveMeta(root, meta);
-        PrivilegeManager.Staging.purgeForDeletedPath(context,
-                SafFs.isSaf(original) ? original.getPath() : original.getAbsolutePath());
+        PrivilegeManager.Staging.purgeForDeletedPath(context, originPath);
         return true;
     }
 

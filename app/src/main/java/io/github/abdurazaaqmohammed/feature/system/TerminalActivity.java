@@ -658,7 +658,8 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
                 terminalView.attachSession(terminalSession);
             }
         } catch (Throwable t) {
-            Toast.makeText(this, "Terminal launch failed: " + t.getMessage(), Toast.LENGTH_LONG).show();
+            io.github.abdurazaaqmohammed.ui.common.components.MpFeedback.show(this,
+                    "Terminal launch failed: " + t.getMessage(), null);
         }
     }
 
@@ -720,7 +721,8 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
             ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboard != null) {
                 clipboard.setPrimaryClip(ClipData.newPlainText("terminal", fullText));
-                Toast.makeText(this, android.R.string.copy, Toast.LENGTH_SHORT).show();
+                io.github.abdurazaaqmohammed.ui.common.components.MpFeedback.show(this,
+                        getString(android.R.string.copy), null);
             }
         }
     }
@@ -770,7 +772,8 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
                     String baseStatus = getString(isRootSession ? R.string.terminal_running_root : R.string.terminal_running_normal);
                     getSupportActionBar().setSubtitle(baseStatus + " [" + getString(R.string.terminal_finished) + "]");
                 }
-                Toast.makeText(this, R.string.terminal_session_finished, Toast.LENGTH_SHORT).show();
+                io.github.abdurazaaqmohammed.ui.common.components.MpFeedback.show(this,
+                        getString(R.string.terminal_session_finished), null);
             }
         });
     }
@@ -780,7 +783,8 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null && text != null) {
             clipboard.setPrimaryClip(ClipData.newPlainText("terminal", text));
-            Toast.makeText(this, android.R.string.copy, Toast.LENGTH_SHORT).show();
+            io.github.abdurazaaqmohammed.ui.common.components.MpFeedback.show(this,
+                    getString(android.R.string.copy), null);
         }
     }
 

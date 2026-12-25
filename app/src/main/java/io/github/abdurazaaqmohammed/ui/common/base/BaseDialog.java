@@ -8,13 +8,14 @@ import androidx.annotation.LayoutRes;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 
 /**
- * Single place for dialog construction. Keeps MaterialAlertDialogBuilder
- * usage and view inflation consistent across features.
+ * Single place for dialog and modal bottom-sheet construction. Keeps
+ * MaterialAlertDialogBuilder, BottomSheetDialog, and view inflation consistent.
  */
 public final class BaseDialog {
 
@@ -31,6 +32,11 @@ public final class BaseDialog {
                 return dialog;
             }
         };
+    }
+
+    @NonNull
+    public static BottomSheetDialog bottomSheet(@NonNull Context context) {
+        return new BottomSheetDialog(context);
     }
 
     public static View inflate(@NonNull Context context, @LayoutRes int layout) {

@@ -21,18 +21,17 @@ import io.github.abdurazaaqmohammed.plugins.themes.ThemePacks;
 import io.github.abdurazaaqmohammed.privilege.api.DeadManProtectionManager;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.theme.BuiltInThemes;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
 import androidx.appcompat.app.AlertDialog;
 import io.github.abdurazaaqmohammed.ui.common.util.ConfirmingSwitch;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.Haptics;
-import io.github.abdurazaaqmohammed.ui.common.util.ThemeDialogs;
 import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
 import io.github.abdurazaaqmohammed.ui.main.FileMenuCustomizer;
 import io.github.abdurazaaqmohammed.ui.main.FileMenuOrder;
@@ -80,7 +79,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
-import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.Filter;
@@ -96,11 +94,11 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.os.LocaleListCompat;
 import androidx.preference.PreferenceManager;
-import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -112,11 +110,9 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -276,15 +272,21 @@ public class SettingsController {
         // by the theme manager and the accent setting.
         View accentRow = settingsDialog.findViewById(R.id.accentColorRow);
         TextView accentValue = settingsDialog.findViewById(R.id.accentColorValue);
+        boolean pureBlack = ThemeRegistry.isPureBlackTheme(activity);
         View.OnClickListener accentClick = v ->
                 io.github.abdurazaaqmohammed.ui.common.theme.ColorSchemeDialog.show(
                         activity, this::refreshTheme);
-        if (accentRow != null) accentRow.setOnClickListener(accentClick);
+        if (accentRow != null) {
+            accentRow.setEnabled(!pureBlack);
+            accentRow.setClickable(!pureBlack);
+            accentRow.setAlpha(pureBlack ? 0.5f : 1.0f);
+            accentRow.setOnClickListener(pureBlack ? null : accentClick);
+        }
         if (accentValue != null) {
             Runnable refreshAccent = () -> accentValue.setText(
                     ThemeRegistry.currentAccentLabel(activity));
             refreshAccent.run();
-            if (accentRow != null) {
+            if (accentRow != null && !pureBlack) {
                 accentRow.setOnLongClickListener(v -> {
                     refreshAccent.run();
                     return true;
@@ -313,6 +315,15 @@ public class SettingsController {
         View appIcon = settingsDialog.findViewById(R.id.appIconButton);
         if (appIcon != null) appIcon.setOnClickListener(v ->
                 io.github.abdurazaaqmohammed.ui.main.LauncherIconDialog.show(activity));
+        CompoundButton shortcutAppBadgeToggle = settingsDialog.findViewById(R.id.shortcutAppBadgeToggle);
+        if (shortcutAppBadgeToggle != null) {
+            shortcutAppBadgeToggle.setChecked(
+                    io.github.abdurazaaqmohammed.ui.common.util.ShortcutIcons.showAppBadge(activity));
+            shortcutAppBadgeToggle.setOnCheckedChangeListener((v, checked) -> {
+                io.github.abdurazaaqmohammed.ui.common.util.ShortcutIcons.setShowAppBadge(activity, checked);
+                io.github.abdurazaaqmohammed.feature.system.ToolShortcuts.refreshPinnedToolShortcuts(activity);
+            });
+        }
         themeButtons.setSelectionRequired(activePack == null);
         if (activePack != null) {
             themeButtons.clearChecked();
@@ -407,18 +418,15 @@ public class SettingsController {
                         EditorTasks.updateRecentsVisibility(activity, true);
                     },
                     () -> {
-                        UiPrefs.setMultiWindow(activity, false);
-                        EditorTasks.updateRecentsVisibility(activity, false);
+                        // Cancel/dismiss of the confirmation dialog also runs this
+                        // callback; only sync tasks when the setting actually changes.
+                        if (UiPrefs.isMultiWindow(activity)) {
+                            UiPrefs.setMultiWindow(activity, false);
+                            EditorTasks.updateRecentsVisibility(activity, false);
+                        }
                     });
             independentWindowsHandle.setCheckedQuietly(UiPrefs.isMultiWindow(activity));
         }
-
-        CompoundButton compressPathToggle = settingsDialog.findViewById(R.id.compressPathToggle);
-        compressPathToggle.setChecked(settings.getBoolean("compress_path_display", false));
-        compressPathToggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            settings.edit().putBoolean("compress_path_display", isChecked).apply();
-            if (activity instanceof MainActivity main) main.refreshFolderPathDisplay();
-        });
 
         CompoundButton askBookmarkTabToggle = settingsDialog.findViewById(R.id.askBookmarkTabToggle);
         askBookmarkTabToggle.setChecked(settings.getBoolean("ask_bookmark_tab", false));
@@ -505,7 +513,7 @@ public class SettingsController {
 
         setupInstallInfoSetting(settingsDialog);
 
-        CheckBox autosign = settingsDialog.findViewById(R.id.autosign);
+        CompoundButton autosign = settingsDialog.findViewById(R.id.autosign);
         autosign.setChecked(settings.getBoolean("autosign", true));
         autosign.setOnCheckedChangeListener((buttonView, isChecked) -> settings.edit().putBoolean("autosign", isChecked).apply());
         // Signature options are embedded in the Signing card instead of the old
@@ -536,6 +544,14 @@ public class SettingsController {
                     SettingsAutoBackupManager.setAutoBackupEnabled(activity, isChecked));
         }
 
+        CompoundButton soEditorExtraSwitch = settingsDialog.findViewById(R.id.soEditorShowExtraSwitch);
+        if (soEditorExtraSwitch != null) {
+            soEditorExtraSwitch.setOnCheckedChangeListener(null);
+            soEditorExtraSwitch.setChecked(UiPrefs.soEditorShowExtra(activity));
+            soEditorExtraSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
+                    UiPrefs.setSoEditorShowExtra(activity, isChecked));
+        }
+
         View btnCloudBackupNow = settingsDialog.findViewById(R.id.btn_cloud_backup_now);
         if (btnCloudBackupNow != null) {
             btnCloudBackupNow.setOnClickListener(v -> performCloudBackupNow(v));
@@ -550,6 +566,7 @@ public class SettingsController {
         setupClearCache(settingsDialog);
 
         settingsDialog.findViewById(R.id.about).setOnClickListener(v -> new UIHelper(activity).showAboutDialog());
+        setupPacksSection(settingsDialog);
         setupPluginSettings(settingsDialog, settings);
     }
 
@@ -797,6 +814,346 @@ public class SettingsController {
         }
     }
 
+    private void setupPacksSection(ViewFinder root) {
+        View headerRow = root.findViewById(R.id.packsHeaderRow);
+        View content = root.findViewById(R.id.packsContent);
+        ImageView expandIcon = (ImageView) root.findViewById(R.id.packsExpandIcon);
+        LinearLayout list = (LinearLayout) root.findViewById(R.id.packsListContainer);
+        View downloadAll = root.findViewById(R.id.btnDownloadAllMissingPacks);
+        if (headerRow == null || content == null || list == null) return;
+
+        Runnable refresh = new Runnable() {
+            @Override
+            public void run() {
+                renderPacksList(list, downloadAll, this);
+            }
+        };
+
+        headerRow.setOnClickListener(v -> {
+            boolean expanded = content.getVisibility() == View.VISIBLE;
+            content.setVisibility(expanded ? View.GONE : View.VISIBLE);
+            if (expandIcon != null) {
+                expandIcon.setRotation(expanded ? 0f : 90f);
+            }
+            if (!expanded) {
+                refresh.run();
+            }
+        });
+
+        if (downloadAll != null) {
+            downloadAll.setOnClickListener(v -> {
+                io.github.abdurazaaqmohammed.plugins.packs.PackDownloadHelper.showDownloadSelector(activity, () -> refresh.run());
+            });
+        }
+        refresh.run();
+    }
+
+    private void renderPacksList(LinearLayout container, View downloadAllButton, Runnable refresh) {
+        final Context app = activity.getApplicationContext();
+        AppExecutors.io().execute(() -> {
+            java.util.ArrayList<PackRow> rows = new java.util.ArrayList<>();
+
+            // Tool packs from catalog.
+            java.util.HashSet<String> hiddenToolPacks = new java.util.HashSet<>(
+                    java.util.Arrays.asList("media", "device", "network", "math", "text", "notes", "random"));
+            for (io.github.abdurazaaqmohammed.plugins.packs.PackDescriptor pack
+                    : io.github.abdurazaaqmohammed.plugins.packs.PackCatalog.load(app)) {
+                if (pack == null || !pack.supportsDevice()) continue;
+                if (pack.id != null && hiddenToolPacks.contains(pack.id)) continue;
+                boolean installed = io.github.abdurazaaqmohammed.plugins.packs.PackManager.isInstalled(app, pack.id);
+                long size = installed ? fileSize(io.github.abdurazaaqmohammed.plugins.packs.PackManager.packFile(app, pack.id)) : 0L;
+                String name = (pack.title != null && !pack.title.isEmpty()) ? pack.title : pack.id;
+                rows.add(new PackRow(name, pack.description, installed, size, -1L, () -> {
+                    io.github.abdurazaaqmohammed.plugins.packs.PackDownloadHelper.downloadSingleToolPack(activity, pack, refresh);
+                }, () -> {
+                    confirmDeletePack(name, size, () -> {
+                        io.github.abdurazaaqmohammed.plugins.packs.PackManager.uninstallPack(app, pack.id);
+                        showPackDeleted(name, true, refresh);
+                    });
+                }));
+            }
+
+            // MuPDF reader pack.
+            boolean mupdfInstalled = io.github.abdurazaaqmohammed.feature.reader.MupdfPack.isInstalled(app);
+            long mupdfSize = mupdfInstalled ? fileSize(io.github.abdurazaaqmohammed.feature.reader.MupdfPack.libraryFile(app)) : 0L;
+            rows.add(new PackRow(activity.getString(R.string.packs_item_mupdf),
+                    "",
+                    mupdfInstalled, mupdfSize, io.github.abdurazaaqmohammed.feature.reader.MupdfPack.AAR_SIZE,
+                    () -> io.github.abdurazaaqmohammed.plugins.packs.PackDownloadHelper.downloadSingleMupdf(activity, refresh),
+                    () -> confirmDeletePack(activity.getString(R.string.packs_item_mupdf), mupdfSize, () -> {
+                        deleteFileOrDir(io.github.abdurazaaqmohammed.feature.reader.MupdfPack.libraryFile(app).getParentFile());
+                        showPackDeleted(activity.getString(R.string.packs_item_mupdf), true, refresh);
+                    })));
+
+            // AAPT2 binary.
+            boolean aapt2Installed = io.github.abdurazaaqmohammed.feature.apk.Aapt2BinaryManager.isDownloaded(app);
+            java.io.File aapt2File = io.github.abdurazaaqmohammed.feature.apk.Aapt2BinaryManager.binary(app);
+            long aapt2Size = aapt2File != null ? fileSize(aapt2File) : 0L;
+            rows.add(new PackRow(activity.getString(R.string.packs_item_aapt2),
+                    activity.getString(R.string.build_res_engine_aapt2),
+                    aapt2Installed, aapt2Size, -1L,
+                    () -> io.github.abdurazaaqmohammed.plugins.packs.PackDownloadHelper.downloadSingleAapt2(activity, refresh),
+                    () -> confirmDeletePack(activity.getString(R.string.packs_item_aapt2), aapt2Size, () -> {
+                        deleteAapt2(app);
+                        showPackDeleted(activity.getString(R.string.packs_item_aapt2), true, refresh);
+                    })));
+
+            // Video codec pack.
+            boolean codecInstalled = io.github.abdurazaaqmohammed.ui.viewer.CodecPackManager.isInstalled(app);
+            long codecSize = codecInstalled ? dirSize(io.github.abdurazaaqmohammed.ui.viewer.CodecPackManager.directory(app)) : 0L;
+            rows.add(new PackRow(activity.getString(R.string.packs_item_codec),
+                    "",
+                    codecInstalled, codecSize, io.github.abdurazaaqmohammed.ui.viewer.CodecPackManager.archiveBytes(),
+                    () -> io.github.abdurazaaqmohammed.plugins.packs.PackDownloadHelper.downloadSingleCodec(activity, refresh),
+                    () -> confirmDeletePack(activity.getString(R.string.packs_item_codec), codecSize, () -> {
+                        deleteFileOrDir(io.github.abdurazaaqmohammed.ui.viewer.CodecPackManager.directory(app));
+                        showPackDeleted(activity.getString(R.string.packs_item_codec), true, refresh);
+                    })));
+
+            // Language packs.
+            rows.add(PackRow.header(activity.getString(R.string.packs_section_languages)));
+            for (String packName : io.github.abdurazaaqmohammed.i18n.LanguagePacks.availablePackNames()) {
+                boolean installed = io.github.abdurazaaqmohammed.i18n.LanguagePacks.isInstalled(app, packName);
+                java.io.File lf = io.github.abdurazaaqmohammed.i18n.LanguagePacks.packFile(app, packName);
+                long size = installed ? fileSize(lf) : 0L;
+                String label = languagePackLabel(packName);
+                rows.add(new PackRow(label, "", installed, size, -1L,
+                        () -> io.github.abdurazaaqmohammed.plugins.packs.PackDownloadHelper.downloadSingleLanguage(activity, packName, refresh),
+                        () -> confirmDeletePack(label, size, () -> {
+                            boolean ok = deleteLanguagePack(app, packName);
+                            showPackDeleted(label, ok, refresh);
+                        })));
+            }
+
+            AppExecutors.runOnUiIfAlive(activity, () -> {
+                container.removeAllViews();
+                int padV = io.github.abdurazaaqmohammed.ui.common.util.UiButtons.dp(activity, 6);
+                for (PackRow row : rows) {
+                    if (row.isHeader) {
+                        container.addView(buildPackHeaderView(row, padV));
+                    } else {
+                        container.addView(buildPackRowView(row, padV));
+                    }
+                }
+                if (downloadAllButton != null) {
+                    boolean anyMissing = false;
+                    for (PackRow row : rows) { if (!row.isHeader && !row.installed) { anyMissing = true; break; } }
+                    downloadAllButton.setEnabled(anyMissing);
+                }
+            });
+        });
+    }
+
+    private View buildPackHeaderView(PackRow row, int padV) {
+        LinearLayout wrap = new LinearLayout(activity);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        int topPad = io.github.abdurazaaqmohammed.ui.common.util.UiButtons.dp(activity, 10);
+        wrap.setPadding(0, topPad, 0, padV);
+
+        View divider = new View(activity);
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, io.github.abdurazaaqmohammed.ui.common.util.UiButtons.dp(activity, 1)));
+        divLp.bottomMargin = io.github.abdurazaaqmohammed.ui.common.util.UiButtons.dp(activity, 8);
+        divider.setLayoutParams(divLp);
+        android.util.TypedValue tv = new android.util.TypedValue();
+        int dividerColor = activity.getTheme().resolveAttribute(
+                com.google.android.material.R.attr.colorOutlineVariant, tv, true) ? tv.data : 0x33888888;
+        divider.setBackgroundColor(dividerColor);
+        wrap.addView(divider);
+
+        TextView title = new TextView(activity);
+        title.setText(row.name);
+        title.setTextAppearance(R.style.TextAppearance_MPManager_TitleSmall);
+        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+        AppFont.applyTo(title);
+        wrap.addView(title);
+        return wrap;
+    }
+
+    private View buildPackRowView(PackRow row, int padV) {
+        LinearLayout wrap = new LinearLayout(activity);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(0, padV, 0, padV);
+
+        LinearLayout top = new LinearLayout(activity);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+        LinearLayout textCol = new LinearLayout(activity);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        textCol.setLayoutParams(textLp);
+
+        TextView name = new TextView(activity);
+        name.setText(row.name);
+        name.setTextAppearance(R.style.TextAppearance_MPManager_BodyLarge);
+        AppFont.applyTo(name);
+        textCol.addView(name);
+
+        TextView status = new TextView(activity);
+        String statusText;
+        if (row.installed) {
+            statusText = activity.getString(R.string.packs_installed_size,
+                    android.text.format.Formatter.formatShortFileSize(activity, row.size));
+        } else if (row.downloadSize > 0L) {
+            statusText = activity.getString(R.string.packs_not_installed_size,
+                    android.text.format.Formatter.formatShortFileSize(activity, row.downloadSize));
+        } else {
+            statusText = activity.getString(R.string.packs_not_installed);
+        }
+        if (row.description != null && !row.description.isEmpty()) {
+            statusText = statusText + " - " + row.description;
+        }
+        status.setText(statusText);
+        status.setTextAppearance(R.style.TextAppearance_MPManager_BodySmall);
+        AppFont.applyTo(status);
+        textCol.addView(status);
+
+        top.addView(textCol);
+
+        com.google.android.material.button.MaterialButton actionBtn = UiButtons.create(activity,
+                row.installed ? R.string.packs_delete : R.string.packs_download,
+                row.installed ? UiButtons.Variant.OUTLINED : UiButtons.Variant.TONAL);
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        btnLp.setMarginStart(io.github.abdurazaaqmohammed.ui.common.util.UiButtons.dp(activity, 8));
+        actionBtn.setLayoutParams(btnLp);
+        actionBtn.setOnClickListener(v -> {
+            if (row.installed) {
+                row.deleteAction.run();
+            } else {
+                row.downloadAction.run();
+            }
+        });
+        top.addView(actionBtn);
+
+        wrap.addView(top);
+        return wrap;
+    }
+
+    private static final class PackRow {
+        final String name;
+        final String description;
+        final boolean installed;
+        final long size;
+        final long downloadSize;
+        final boolean isHeader;
+        final Runnable downloadAction;
+        final Runnable deleteAction;
+
+        PackRow(String name, String description, boolean installed, long size, long downloadSize,
+                Runnable downloadAction, Runnable deleteAction) {
+            this.name = name;
+            this.description = description;
+            this.installed = installed;
+            this.size = size;
+            this.downloadSize = downloadSize;
+            this.isHeader = false;
+            this.downloadAction = downloadAction;
+            this.deleteAction = deleteAction;
+        }
+
+        static PackRow header(String name) {
+            PackRow r = new PackRow(name, "", false, 0L, -1L, null, null);
+            return new PackRow(name, "", false, 0L, -1L, null, null, true);
+        }
+
+        private PackRow(String name, String description, boolean installed, long size, long downloadSize,
+                Runnable downloadAction, Runnable deleteAction, boolean isHeader) {
+            this.name = name;
+            this.description = description;
+            this.installed = installed;
+            this.size = size;
+            this.downloadSize = downloadSize;
+            this.isHeader = isHeader;
+            this.downloadAction = downloadAction;
+            this.deleteAction = deleteAction;
+        }
+    }
+
+    private void confirmDeletePack(String name, long size, Runnable onConfirm) {
+        String sizeText = android.text.format.Formatter.formatShortFileSize(activity, Math.max(0L, size));
+        AlertDialog dialog = DialogUtil.showHorizontal(BaseDialog.builder(activity)
+                .setTitle(R.string.packs_delete)
+                .setMessage(activity.getString(R.string.packs_delete_confirm, name, sizeText))
+                .setPositiveButton(R.string.packs_delete, (d, w) -> AppExecutors.io().execute(onConfirm))
+                .setNegativeButton(android.R.string.cancel, null));
+        // Keep fonts consistent with the rest of the app.
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+    }
+
+    private void showPackDeleted(String name, boolean ok, Runnable refresh) {
+        AppExecutors.runOnUiIfAlive(activity, () -> {
+            MpFeedback.show(activity, activity.getString(ok ? R.string.packs_deleted_name : R.string.packs_delete_failed_name, name), null);
+            refresh.run();
+        });
+    }
+
+    private static long fileSize(java.io.File file) {
+        if (file == null || !file.exists() || !file.isFile()) return 0L;
+        return Math.max(0L, file.length());
+    }
+
+    private static long dirSize(java.io.File dir) {
+        if (dir == null || !dir.exists()) return 0L;
+        if (dir.isFile()) return Math.max(0L, dir.length());
+        long total = 0L;
+        java.io.File[] children = dir.listFiles();
+        if (children == null) return 0L;
+        for (java.io.File child : children) {
+            total += child.isDirectory() ? dirSize(child) : Math.max(0L, child.length());
+        }
+        return total;
+    }
+
+    private static void deleteFileOrDir(java.io.File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            java.io.File[] children = file.listFiles();
+            if (children != null) {
+                for (java.io.File child : children) deleteFileOrDir(child);
+            }
+        }
+        try { file.delete(); } catch (Exception ignored) {}
+    }
+
+    private static void deleteAapt2(Context app) {
+        java.io.File bin = io.github.abdurazaaqmohammed.feature.apk.Aapt2BinaryManager.binary(app);
+        if (bin != null) {
+            deleteFileOrDir(bin.getParentFile());
+        } else {
+            // Fallback: remove the whole aapt2 cache dir.
+            deleteFileOrDir(new java.io.File(app.getNoBackupFilesDir(), "aapt2"));
+        }
+    }
+
+    private static boolean deleteLanguagePack(Context app, String packName) {
+        java.io.File file = io.github.abdurazaaqmohammed.i18n.LanguagePacks.packFile(app, packName);
+        boolean deleted = !file.exists() || file.delete();
+        try {
+            // Clear in-memory cache by reloading active pack; simplest safe nudge.
+            io.github.abdurazaaqmohammed.i18n.LanguagePacks.clearCache(packName);
+        } catch (Throwable ignored) {
+            // If no clearCache method, ignore; file deletion is the source of truth.
+        }
+        return deleted;
+    }
+
+    private static String languagePackLabel(String packName) {
+        String tag = io.github.abdurazaaqmohammed.i18n.LanguagePacks.tagForPackName(packName);
+        if (tag == null) return packName;
+        java.util.Locale locale = java.util.Locale.forLanguageTag(tag);
+        String name = locale.getDisplayName(java.util.Locale.getDefault());
+        if (name == null || name.isEmpty() || name.equalsIgnoreCase(tag)) {
+            name = locale.getDisplayName(java.util.Locale.ENGLISH);
+        }
+        if (name == null || name.isEmpty()) return tag;
+        return name + " (" + tag + ")";
+    }
+
     /**
      * Appends the third-party "Plugins" section: one switch per
      * {@link SettingToggle} (persisted in DefaultSharedPreferences under the
@@ -835,16 +1192,32 @@ public class SettingsController {
         if (!(rootView instanceof ViewGroup container)) return;
         View existingCard = root.findViewById(R.id.sectionPluginsCard);
         if (existingCard != null) container.removeView(existingCard);
-        float density = activity.getResources().getDisplayMetrics().density;
-        int pad = (int) (16 * density);
+        int pad = io.github.abdurazaaqmohammed.ui.common.util.UiButtons.dimen(
+                activity, R.dimen.mp_card_padding);
+        int spaceSm = io.github.abdurazaaqmohammed.ui.common.util.UiButtons.dimen(
+                activity, R.dimen.mp_space_sm);
+        int spaceXs = io.github.abdurazaaqmohammed.ui.common.util.UiButtons.dimen(
+                activity, R.dimen.mp_space_xs);
+        int radiusLg = io.github.abdurazaaqmohammed.ui.common.util.UiButtons.dimen(
+                activity, R.dimen.mp_radius_lg);
+        int surfaceColor = MaterialColors.getColor(
+                activity, com.google.android.material.R.attr.colorSurfaceContainer, 0);
+        int onSurfaceColor = MaterialColors.getColor(
+                activity, com.google.android.material.R.attr.colorOnSurface, 0);
+        int onSurfaceVariantColor = MaterialColors.getColor(
+                activity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0);
+        int primaryColor = MaterialColors.getColor(
+                activity, androidx.appcompat.R.attr.colorPrimary, onSurfaceColor);
 
-        MaterialCardView card =
-                new MaterialCardView(activity);
+        MaterialCardView card = new MaterialCardView(activity);
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardParams.bottomMargin = (int) (5 * density);
+        cardParams.topMargin = spaceSm;
+        cardParams.bottomMargin = spaceSm;
         card.setLayoutParams(cardParams);
-        card.setRadius(8 * density);
+        card.setRadius(radiusLg);
+        card.setCardBackgroundColor(surfaceColor);
+        card.setStrokeWidth(0);
         card.setCardElevation(0);
 
         LinearLayout box = new LinearLayout(activity);
@@ -854,8 +1227,9 @@ public class SettingsController {
 
         TextView header = new TextView(activity);
         header.setText(activity.getString(R.string.plugins_section));
-        header.setTextSize(16);
-        header.setTypeface(null, Typeface.BOLD);
+        header.setTextAppearance(R.style.TextAppearance_MPManager_SectionHeader);
+        header.setTextColor(primaryColor);
+        AppFont.applyTo(header);
         box.addView(header);
 
         if (toggles != null) {
@@ -866,7 +1240,7 @@ public class SettingsController {
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rowParams.topMargin = (int) (8 * density);
+                rowParams.topMargin = spaceSm;
                 row.setLayoutParams(rowParams);
 
                 LinearLayout texts = new LinearLayout(activity);
@@ -876,13 +1250,16 @@ public class SettingsController {
                 texts.setLayoutParams(textsParams);
                 TextView title = new TextView(activity);
                 title.setText(toggle.title() == null ? toggle.id() : toggle.title());
-                title.setTextSize(14);
+                title.setTextAppearance(R.style.TextAppearance_MPManager_BodyLarge);
+                title.setTextColor(onSurfaceColor);
+                AppFont.applyTo(title);
                 texts.addView(title);
                 if (toggle.summary() != null && !toggle.summary().isEmpty()) {
                     TextView summary = new TextView(activity);
                     summary.setText(toggle.summary());
-                    summary.setTextSize(12);
-                    summary.setAlpha(0.7f);
+                    summary.setTextAppearance(R.style.TextAppearance_MPManager_BodySmall);
+                    summary.setTextColor(onSurfaceVariantColor);
+                    AppFont.applyTo(summary);
                     texts.addView(summary);
                 }
                 row.addView(texts);
@@ -903,11 +1280,12 @@ public class SettingsController {
                 if (action.summary() != null && !action.summary().isEmpty()) {
                     TextView summary = new TextView(activity);
                     summary.setText(action.title() + "\n" + action.summary());
-                    summary.setTextSize(12);
-                    summary.setAlpha(0.7f);
+                    summary.setTextAppearance(R.style.TextAppearance_MPManager_BodySmall);
+                    summary.setTextColor(onSurfaceVariantColor);
+                    AppFont.applyTo(summary);
                     LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    sp.topMargin = (int) (8 * density);
+                    sp.topMargin = spaceSm;
                     summary.setLayoutParams(sp);
                     box.addView(summary);
                 }
@@ -919,7 +1297,7 @@ public class SettingsController {
                         io.github.abdurazaaqmohammed.ui.common.util.UiButtons.Variant.TONAL);
                 LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                bp.topMargin = (int) (4 * density);
+                bp.topMargin = spaceXs;
                 btn.setLayoutParams(bp);
                 btn.setOnClickListener(v -> {
                     try {
@@ -944,11 +1322,13 @@ public class SettingsController {
                     row.setGravity(Gravity.CENTER_VERTICAL);
                     LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    rowParams.topMargin = (int) (8 * density);
+                    rowParams.topMargin = spaceSm;
                     row.setLayoutParams(rowParams);
                     TextView title = new TextView(activity);
                     title.setText(tl);
-                    title.setTextSize(14);
+                    title.setTextAppearance(R.style.TextAppearance_MPManager_BodyLarge);
+                    title.setTextColor(onSurfaceColor);
+                    AppFont.applyTo(title);
                     LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                     title.setLayoutParams(titleParams);
@@ -963,10 +1343,10 @@ public class SettingsController {
                 MaterialButton setup = io.github.abdurazaaqmohammed.ui.common.util.UiButtons.create(
                         activity,
                         isAction ? tl : activity.getString(R.string.setup),
-                        io.github.abdurazaaqmohammed.ui.common.util.UiButtons.Variant.OUTLINED);
+                        io.github.abdurazaaqmohammed.ui.common.util.UiButtons.Variant.TONAL);
                 LinearLayout.LayoutParams setupParams = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                setupParams.topMargin = (int) (4 * density);
+                setupParams.topMargin = spaceXs;
                 setup.setLayoutParams(setupParams);
                 setup.setOnClickListener(v -> openExternalSetting(e, key, isAction, settings));
                 box.addView(setup);
@@ -1253,6 +1633,16 @@ public class SettingsController {
         };
     }
 
+    private android.graphics.drawable.Drawable previewSampleDrawable(String sample) {
+        if (sample == null) {
+            return io.github.abdurazaaqmohammed.ui.main.FileIconSpec.parentDrawable(activity);
+        }
+        if (sample.isEmpty()) {
+            return io.github.abdurazaaqmohammed.ui.main.FileIconSpec.FOLDER.drawable(activity);
+        }
+        return io.github.abdurazaaqmohammed.ui.main.FileIconSpec.drawableForPath(activity, sample, false, 0);
+    }
+
     private void setupAppearanceSettings(ViewFinder root, SharedPreferences settings) {
         TextView sizeLabel = root.findViewById(R.id.fileSizeLabel);
         SeekBar sizeSeek = root.findViewById(R.id.fileSizeSeek);
@@ -1268,26 +1658,118 @@ public class SettingsController {
         ImageView pvIcon = previewRow.findViewById(R.id.fileIcon);
         String sampleName = activity.getString(R.string.preview_sample_name);
         pvName.setText(sampleName);
-        pvIcon.setImageDrawable(io.github.abdurazaaqmohammed.ui.main.FileIconSpec.forPath(
-                sampleName, false).drawable(activity));
+        pvIcon.setImageDrawable(io.github.abdurazaaqmohammed.ui.main.FileIconSpec.drawableForPath(
+                activity, sampleName, false, 0));
         previewHolder.addView(previewRow);
 
-        MaterialSwitch use3dSwitch = new MaterialSwitch(activity);
-        use3dSwitch.setText(R.string.use_3d_icons_title);
-        use3dSwitch.setChecked(UiPrefs.use3dIcons(activity));
-        use3dSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            UiPrefs.setUse3dIcons(activity, isChecked);
-            io.github.abdurazaaqmohammed.ui.main.FileIconArt.clearCache();
-            pvIcon.setImageDrawable(io.github.abdurazaaqmohammed.ui.main.FileIconSpec.forPath(
-                    sampleName, false).drawable(activity));
-            refreshFileLists();
-        });
-        previewHolder.addView(use3dSwitch);
+        // Add a six-type icon strip so Classic, Modern, and 3D contrast clearly.
+        View stripDivider = new View(activity);
+        int outlineColor = MaterialColors.getColor(
+                activity, com.google.android.material.R.attr.colorOutlineVariant, 0);
+        int primaryColor = MaterialColors.getColor(
+                activity, androidx.appcompat.R.attr.colorPrimary, 0);
+        int onSurfaceColor = MaterialColors.getColor(
+                activity, com.google.android.material.R.attr.colorOnSurface, 0);
+        int spaceXs = io.github.abdurazaaqmohammed.ui.common.util.UiButtons.dimen(
+                activity, R.dimen.mp_space_xs);
+        int spaceSm = io.github.abdurazaaqmohammed.ui.common.util.UiButtons.dimen(
+                activity, R.dimen.mp_space_sm);
+        LinearLayout.LayoutParams divParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                io.github.abdurazaaqmohammed.ui.common.util.UiButtons.dimen(
+                        activity, R.dimen.mp_stroke_thin));
+        divParams.topMargin = spaceSm;
+        divParams.bottomMargin = spaceSm;
+        stripDivider.setBackgroundColor(outlineColor);
+        previewHolder.addView(stripDivider, divParams);
+
+        String[] previewSamples = {null, "", "doc.pdf", "Main.kt", "archive.zip", "setup.exe"};
+        LinearLayout iconStrip = new LinearLayout(activity);
+        iconStrip.setOrientation(LinearLayout.HORIZONTAL);
+        iconStrip.setGravity(Gravity.CENTER_VERTICAL);
+        iconStrip.setPadding(0, spaceXs, 0, spaceXs);
+        ImageView[] sampleIcons = new ImageView[previewSamples.length];
+        for (int i = 0; i < previewSamples.length; i++) {
+            android.widget.FrameLayout cell = new android.widget.FrameLayout(activity);
+            ImageView iv = new ImageView(activity);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            iv.setImageDrawable(previewSampleDrawable(previewSamples[i]));
+            android.widget.FrameLayout.LayoutParams ivLp = new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER);
+            cell.addView(iv, ivLp);
+            iconStrip.addView(cell, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            sampleIcons[i] = iv;
+        }
+        previewHolder.addView(iconStrip, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        MaterialButtonToggleGroup iconStyleGroup = root.findViewById(R.id.iconStyleToggleGroup);
+        if (iconStyleGroup != null) {
+            String currentStyle = UiPrefs.fileIconStyle(activity);
+            int initialId = switch (currentStyle) {
+                case UiPrefs.ICON_STYLE_MODERN -> R.id.iconStyleModernButton;
+                case UiPrefs.ICON_STYLE_3D -> R.id.iconStyle3dButton;
+                default -> R.id.iconStyleClassicButton;
+            };
+            iconStyleGroup.check(initialId);
+            iconStyleGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+                if (!isChecked) return;
+                String chosen = checkedId == R.id.iconStyleModernButton
+                        ? UiPrefs.ICON_STYLE_MODERN
+                        : (checkedId == R.id.iconStyle3dButton
+                                ? UiPrefs.ICON_STYLE_3D
+                                : UiPrefs.ICON_STYLE_CLASSIC);
+                if (chosen.equals(UiPrefs.fileIconStyle(activity))) return;
+                UiPrefs.setFileIconStyle(activity, chosen);
+                io.github.abdurazaaqmohammed.ui.main.FileIconArt.clearCache();
+                Haptics.perform(group, Haptics.Event.SELECTION);
+                pvIcon.setImageDrawable(io.github.abdurazaaqmohammed.ui.main.FileIconSpec.drawableForPath(
+                        activity, sampleName, false, 0));
+                for (int i = 0; i < previewSamples.length; i++) {
+                    sampleIcons[i].setImageDrawable(previewSampleDrawable(previewSamples[i]));
+                }
+                refreshFileLists();
+            });
+        }
+
+        final int defaultSizeProgress = 40;
+        final int defaultLinesProgress = 1;
+        TextView sizeBadge = root.findViewById(R.id.fileSizeDefaultBadge);
+        TextView linesBadge = root.findViewById(R.id.fileLinesDefaultBadge);
+        View sizeTick = root.findViewById(R.id.fileSizeDefaultTick);
+        View linesTick = root.findViewById(R.id.fileLinesDefaultTick);
+
+        Runnable positionTicks = () -> {
+            if (sizeTick != null) {
+                sizeSeek.post(() -> {
+                    int trackW = sizeSeek.getWidth() - sizeSeek.getPaddingStart() - sizeSeek.getPaddingEnd();
+                    if (trackW > 0) {
+                        float frac = defaultSizeProgress / (float) Math.max(1, sizeSeek.getMax());
+                        float x = sizeSeek.getPaddingStart() + trackW * frac - sizeTick.getWidth() / 2f;
+                        sizeTick.setTranslationX(x);
+                    }
+                });
+            }
+            if (linesTick != null) {
+                linesSeek.post(() -> {
+                    int trackW = linesSeek.getWidth() - linesSeek.getPaddingStart() - linesSeek.getPaddingEnd();
+                    if (trackW > 0) {
+                        float frac = defaultLinesProgress / (float) Math.max(1, linesSeek.getMax());
+                        float x = linesSeek.getPaddingStart() + trackW * frac - linesTick.getWidth() / 2f;
+                        linesTick.setTranslationX(x);
+                    }
+                });
+            }
+        };
 
         int scale = UiPrefs.getScale(activity);
         sizeSeek.setProgress(scale - 60);
         int lines = UiPrefs.getMaxLines(activity);
         linesSeek.setProgress(lines - 1);
+        positionTicks.run();
 
         Runnable updatePreview = () -> {
             int sc = 60 + sizeSeek.getProgress();
@@ -1315,11 +1797,72 @@ public class SettingsController {
                 lp.height = px;
                 pvIcon.setLayoutParams(lp);
             }
+            int samplePx = Math.max(
+                    io.github.abdurazaaqmohammed.ui.common.util.UiButtons.dp(activity, 20),
+                    Math.min(px, io.github.abdurazaaqmohammed.ui.common.util.UiButtons.dp(activity, 40)));
+            for (ImageView iv : sampleIcons) {
+                ViewGroup.LayoutParams ivLp = iv.getLayoutParams();
+                if (ivLp != null && (ivLp.width != samplePx || ivLp.height != samplePx)) {
+                    ivLp.width = samplePx;
+                    ivLp.height = samplePx;
+                    iv.setLayoutParams(ivLp);
+                }
+            }
+            if (sizeBadge != null) {
+                boolean isDefault = sizeSeek.getProgress() == defaultSizeProgress;
+                sizeBadge.setText(isDefault ? R.string.def : R.string.reset);
+                sizeBadge.setTextColor(isDefault ? primaryColor : onSurfaceColor);
+                sizeBadge.setClickable(!isDefault);
+                sizeBadge.setAlpha(isDefault ? 0.9f : 1.0f);
+            }
+            if (linesBadge != null) {
+                boolean isDefault = linesSeek.getProgress() == defaultLinesProgress;
+                linesBadge.setText(isDefault ? R.string.def : R.string.reset);
+                linesBadge.setTextColor(isDefault ? primaryColor : onSurfaceColor);
+                linesBadge.setClickable(!isDefault);
+                linesBadge.setAlpha(isDefault ? 0.9f : 1.0f);
+            }
         };
+
+        final int[] lastSizeProgress = {sizeSeek.getProgress()};
+        final int[] lastLinesProgress = {linesSeek.getProgress()};
+
+        if (sizeBadge != null) {
+            sizeBadge.setOnClickListener(v -> {
+                if (sizeSeek.getProgress() == defaultSizeProgress) return;
+                sizeSeek.setProgress(defaultSizeProgress);
+                lastSizeProgress[0] = defaultSizeProgress;
+                settings.edit().putInt("file_list_scale", 60 + defaultSizeProgress).apply();
+                updatePreview.run();
+                refreshFileLists();
+                Haptics.perform(v, Haptics.Event.SELECTION);
+            });
+        }
+        if (linesBadge != null) {
+            linesBadge.setOnClickListener(v -> {
+                if (linesSeek.getProgress() == defaultLinesProgress) return;
+                linesSeek.setProgress(defaultLinesProgress);
+                lastLinesProgress[0] = defaultLinesProgress;
+                settings.edit().putInt("filename_max_lines", 1 + defaultLinesProgress).apply();
+                updatePreview.run();
+                refreshFileLists();
+                Haptics.perform(v, Haptics.Event.SELECTION);
+            });
+        }
 
         sizeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                if (fromUser) {
+                    int prev = lastSizeProgress[0];
+                    boolean hitDefault = (p == defaultSizeProgress && prev != defaultSizeProgress)
+                            || (prev < defaultSizeProgress && p > defaultSizeProgress)
+                            || (prev > defaultSizeProgress && p < defaultSizeProgress);
+                    if (hitDefault) {
+                        Haptics.perform(s, Haptics.Event.SELECTION);
+                    }
+                    lastSizeProgress[0] = p;
+                }
                 updatePreview.run();
             }
 
@@ -1336,6 +1879,16 @@ public class SettingsController {
         linesSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                if (fromUser) {
+                    int prev = lastLinesProgress[0];
+                    boolean hitDefault = (p == defaultLinesProgress && prev != defaultLinesProgress)
+                            || (prev < defaultLinesProgress && p > defaultLinesProgress)
+                            || (prev > defaultLinesProgress && p < defaultLinesProgress);
+                    if (hitDefault) {
+                        Haptics.perform(s, Haptics.Event.SELECTION);
+                    }
+                    lastLinesProgress[0] = p;
+                }
                 updatePreview.run();
             }
 
@@ -1775,6 +2328,13 @@ public class SettingsController {
         retentionTv.setText(retentionLabels.get(selected), false);
         retentionTv.setOnItemClickListener((p, v, pos, id) ->
                 RecycleBin.setRetentionDays(activity, retentionChoices[pos]));
+
+        CompoundButton recycleBinFloatingToggle = root.findViewById(R.id.recycleBinFloatingToggle);
+        if (recycleBinFloatingToggle != null) {
+            recycleBinFloatingToggle.setChecked(RecycleBin.isFloating(activity));
+            recycleBinFloatingToggle.setOnCheckedChangeListener((v, checked) ->
+                    RecycleBin.setFloating(activity, checked));
+        }
 
         AutoCompleteTextView conflictNamingTv = MpFields.attachSelect(
                 root.findViewById(R.id.conflictNamingStyleSelect),
@@ -2517,7 +3077,7 @@ public class SettingsController {
                         showInstallerDetailDialog(activity.getString(R.string.xposed_fallback_manual));
                         return;
                     }
-                    new MaterialAlertDialogBuilder(activity)
+                    BaseDialog.builder(activity)
                             .setTitle(R.string.xposed_fallback_after_title)
                             .setMessage(R.string.xposed_fallback_after_install)
                             .setPositiveButton(R.string.xposed_fallback_open_manager,
@@ -2552,7 +3112,7 @@ public class SettingsController {
         body.setPadding(pad, pad, pad, pad);
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(body);
-        new MaterialAlertDialogBuilder(activity)
+        BaseDialog.builder(activity)
                 .setTitle(R.string.system_installer_install_detail_title)
                 .setView(scroll)
                 .setPositiveButton(R.string.system_installer_copy_detail,

@@ -31,7 +31,6 @@ import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputLayout;
 
 import io.github.abdurazaaqmohammed.ui.common.util.MarqueeTextHelper;
@@ -40,7 +39,6 @@ import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
 import io.github.abdurazaaqmohammed.ui.main.RightMenuAdapter;
-import io.github.codehasan.colorpicker.extensions.Extensions;
 
 import io.github.abdurazaaqmohammed.ui.viewer.PlayerManager;
 import io.github.abdurazaaqmohammed.ui.viewer.MediaItem;
@@ -309,6 +307,7 @@ public class RightMenuController {
 
     private void updatePreferencesFooterVisibility(boolean organize) {
         View card = activity.findViewById(R.id.rightMenuPreferencesCard);
+        View divider = activity.findViewById(R.id.rightMenuPreferencesDivider);
         if (card == null) return;
         Set<String> hidden = RightMenuOrder.getHiddenIds(activity);
         boolean isHidden = hidden.contains(RightMenuOrder.PREFERENCES);
@@ -318,6 +317,7 @@ public class RightMenuController {
 
         if (organize) {
             card.setVisibility(View.VISIBLE);
+            if (divider != null) divider.setVisibility(View.VISIBLE);
             card.setAlpha(isHidden ? 0.7f : 1.0f);
             if (hideBtn != null) {
                 hideBtn.setVisibility(View.VISIBLE);
@@ -334,7 +334,9 @@ public class RightMenuController {
                 icon.setAlpha(isHidden ? 0.55f : 1.0f);
             }
         } else {
-            card.setVisibility(isHidden ? View.GONE : View.VISIBLE);
+            int visibility = isHidden ? View.GONE : View.VISIBLE;
+            card.setVisibility(visibility);
+            if (divider != null) divider.setVisibility(visibility);
             card.setAlpha(1.0f);
             if (hideBtn != null) hideBtn.setVisibility(View.GONE);
             if (text != null) {
@@ -590,6 +592,9 @@ public class RightMenuController {
                 }
                 return true;
             }
+            case RightMenuOrder.RESIZE_PANES:
+                activity.setPaneResizeMode(true);
+                return true;
             case RightMenuOrder.SWAP_PANES: {
                 File temp = activity.pane1Folder;
                 activity.pane1Folder = activity.pane2Folder;

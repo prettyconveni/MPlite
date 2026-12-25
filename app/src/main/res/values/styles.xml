@@ -6,73 +6,158 @@
          rationale at Theme.MyApp.System below. -->
     <color name="mp_nav_bar_legacy">#FF1C1B1F</color>
 
-    <style name="Theme.MyApp.Black" parent="Theme.Material3.DynamicColors.Dark.NoActionBar">
-        <item name="colorSurface">@android:color/black</item>
-        <item name="android:windowBackground">@android:color/black</item>
-        <item name="colorSurfaceVariant">@android:color/black</item>
-        <item name="android:statusBarColor">@android:color/black</item>
-        <item name="android:navigationBarColor">@android:color/black</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+    <style name="Base.Theme.MPManager.Dark" parent="Theme.Material3.DynamicColors.Dark.NoActionBar">
         <item name="android:windowActivityTransitions">true</item>
         <item name="android:windowContentTransitions">true</item>
         <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.MPManager.Small</item>
         <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.MPManager.Medium</item>
         <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.MPManager.Large</item>
+        <item name="shapeAppearanceCornerExtraSmall">@style/ShapeAppearance.MPManager.ExtraSmall</item>
+        <item name="shapeAppearanceCornerSmall">@style/ShapeAppearance.MPManager.Small</item>
+        <item name="shapeAppearanceCornerMedium">@style/ShapeAppearance.MPManager.Medium</item>
+        <item name="shapeAppearanceCornerLarge">@style/ShapeAppearance.MPManager.Large</item>
+        <item name="shapeAppearanceCornerExtraLarge">@style/ShapeAppearance.MPManager.ExtraLarge</item>
+        <item name="textAppearanceTitleLarge">@style/TextAppearance.MPManager.TitleLarge</item>
+        <item name="textAppearanceTitleMedium">@style/TextAppearance.MPManager.TitleMedium</item>
+        <item name="textAppearanceTitleSmall">@style/TextAppearance.MPManager.TitleSmall</item>
+        <item name="textAppearanceBodyLarge">@style/TextAppearance.MPManager.BodyLarge</item>
+        <item name="textAppearanceBodyMedium">@style/TextAppearance.MPManager.BodyMedium</item>
+        <item name="textAppearanceBodySmall">@style/TextAppearance.MPManager.BodySmall</item>
+        <item name="textAppearanceLabelLarge">@style/TextAppearance.MPManager.LabelLarge</item>
+        <item name="textAppearanceLabelMedium">@style/TextAppearance.MPManager.LabelMedium</item>
+        <item name="textAppearanceLabelSmall">@style/TextAppearance.MPManager.LabelSmall</item>
+        <item name="toolbarStyle">@style/Widget.MPManager.Toolbar</item>
+        <item name="materialCardViewStyle">@style/Widget.MPManager.Card</item>
+        <item name="textInputStyle">@style/Widget.MPManager.TextField</item>
+        <item name="chipStyle">@style/Widget.MPManager.Chip</item>
+        <item name="tabStyle">@style/Widget.MPManager.TabLayout</item>
+        <item name="floatingActionButtonStyle">@style/Widget.MPManager.FloatingActionButton</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.MPManager.BottomSheetDialog</item>
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.MPManager.MaterialAlertDialog</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.MPManager.AlertDialog</item>
         <item name="materialButtonStyle">@style/Widget.MPManager.Button</item>
         <item name="materialButtonOutlinedStyle">@style/Widget.MPManager.Button.Outlined</item>
+        <item name="popupMenuStyle">@style/Widget.MPManager.PopupMenu</item>
+        <item name="materialSwitchStyle">@style/Widget.MPManager.Switch</item>
+        <item name="checkboxStyle">@style/Widget.MPManager.CheckBox</item>
+        <item name="materialDividerStyle">@style/Widget.MPManager.Divider</item>
     </style>
-    <style name="Theme.MyApp.Dark" parent="Theme.Material3.DynamicColors.Dark.NoActionBar">
-        <item name="android:statusBarColor">?attr/colorSurface</item>
-        <item name="android:navigationBarColor">?attr/colorSurface</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+
+    <style name="Base.Theme.MPManager.Light" parent="Theme.Material3.DynamicColors.Light.NoActionBar">
         <item name="android:windowActivityTransitions">true</item>
         <item name="android:windowContentTransitions">true</item>
         <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.MPManager.Small</item>
         <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.MPManager.Medium</item>
         <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.MPManager.Large</item>
+        <item name="shapeAppearanceCornerExtraSmall">@style/ShapeAppearance.MPManager.ExtraSmall</item>
+        <item name="shapeAppearanceCornerSmall">@style/ShapeAppearance.MPManager.Small</item>
+        <item name="shapeAppearanceCornerMedium">@style/ShapeAppearance.MPManager.Medium</item>
+        <item name="shapeAppearanceCornerLarge">@style/ShapeAppearance.MPManager.Large</item>
+        <item name="shapeAppearanceCornerExtraLarge">@style/ShapeAppearance.MPManager.ExtraLarge</item>
+        <item name="textAppearanceTitleLarge">@style/TextAppearance.MPManager.TitleLarge</item>
+        <item name="textAppearanceTitleMedium">@style/TextAppearance.MPManager.TitleMedium</item>
+        <item name="textAppearanceTitleSmall">@style/TextAppearance.MPManager.TitleSmall</item>
+        <item name="textAppearanceBodyLarge">@style/TextAppearance.MPManager.BodyLarge</item>
+        <item name="textAppearanceBodyMedium">@style/TextAppearance.MPManager.BodyMedium</item>
+        <item name="textAppearanceBodySmall">@style/TextAppearance.MPManager.BodySmall</item>
+        <item name="textAppearanceLabelLarge">@style/TextAppearance.MPManager.LabelLarge</item>
+        <item name="textAppearanceLabelMedium">@style/TextAppearance.MPManager.LabelMedium</item>
+        <item name="textAppearanceLabelSmall">@style/TextAppearance.MPManager.LabelSmall</item>
+        <item name="toolbarStyle">@style/Widget.MPManager.Toolbar</item>
+        <item name="materialCardViewStyle">@style/Widget.MPManager.Card</item>
+        <item name="textInputStyle">@style/Widget.MPManager.TextField</item>
+        <item name="chipStyle">@style/Widget.MPManager.Chip</item>
+        <item name="tabStyle">@style/Widget.MPManager.TabLayout</item>
+        <item name="floatingActionButtonStyle">@style/Widget.MPManager.FloatingActionButton</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.MPManager.BottomSheetDialog</item>
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.MPManager.MaterialAlertDialog</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.MPManager.AlertDialog</item>
         <item name="materialButtonStyle">@style/Widget.MPManager.Button</item>
         <item name="materialButtonOutlinedStyle">@style/Widget.MPManager.Button.Outlined</item>
+        <item name="popupMenuStyle">@style/Widget.MPManager.PopupMenu</item>
+        <item name="materialSwitchStyle">@style/Widget.MPManager.Switch</item>
+        <item name="checkboxStyle">@style/Widget.MPManager.CheckBox</item>
+        <item name="materialDividerStyle">@style/Widget.MPManager.Divider</item>
+    </style>
+
+    <style name="Theme.MyApp.Black" parent="Base.Theme.MPManager.Dark">
+        <item name="colorPrimary">#FFFFFFFF</item>
+        <item name="android:colorPrimary">#FFFFFFFF</item>
+        <item name="colorOnPrimary">#FF000000</item>
+        <item name="colorPrimaryContainer">#FF2E2E2E</item>
+        <item name="colorOnPrimaryContainer">#FFFFFFFF</item>
+        <item name="colorSecondary">#FFD4D4D4</item>
+        <item name="colorOnSecondary">#FF000000</item>
+        <item name="colorSecondaryContainer">#FF262626</item>
+        <item name="colorOnSecondaryContainer">#FFFFFFFF</item>
+        <item name="colorTertiary">#FFBDBDBD</item>
+        <item name="colorOnTertiary">#FF000000</item>
+        <item name="colorTertiaryContainer">#FF212121</item>
+        <item name="colorOnTertiaryContainer">#FFE6E6E6</item>
+        <item name="colorError">#FFFFB4AB</item>
+        <item name="colorOnError">#FF690005</item>
+        <item name="colorErrorContainer">#FF3B1214</item>
+        <item name="colorOnErrorContainer">#FFFFDAD6</item>
+        <item name="colorSurface">@android:color/black</item>
+        <item name="android:colorBackground">@android:color/black</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="colorOnSurface">#FFF2F2F2</item>
+        <item name="colorOnBackground">#FFF2F2F2</item>
+        <item name="colorSurfaceDim">@android:color/black</item>
+        <item name="colorSurfaceBright">#FF262626</item>
+        <item name="colorSurfaceContainerLowest">@android:color/black</item>
+        <item name="colorSurfaceContainerLow">#FF080808</item>
+        <item name="colorSurfaceContainer">#FF0A0A0A</item>
+        <item name="colorSurfaceContainerHigh">#FF141414</item>
+        <item name="colorSurfaceContainerHighest">#FF1F1F1F</item>
+        <item name="colorSurfaceVariant">#FF181818</item>
+        <item name="colorOnSurfaceVariant">#FF9A9A9A</item>
+        <item name="colorOutline">#FF5E5E5E</item>
+        <item name="colorOutlineVariant">#FF242424</item>
+        <item name="colorSurfaceInverse">#FFF2F2F2</item>
+        <item name="colorOnSurfaceInverse">#FF121212</item>
+        <item name="colorPrimaryInverse">#FF1A1A1A</item>
+        <item name="colorPrimaryFixed">#FFE5E5E5</item>
+        <item name="colorPrimaryFixedDim">#FFC6C6C6</item>
+        <item name="colorOnPrimaryFixed">#FF000000</item>
+        <item name="colorOnPrimaryFixedVariant">#FF262626</item>
+        <item name="colorSecondaryFixed">#FFDCDCDC</item>
+        <item name="colorSecondaryFixedDim">#FFBDBDBD</item>
+        <item name="colorOnSecondaryFixed">#FF000000</item>
+        <item name="colorOnSecondaryFixedVariant">#FF2E2E2E</item>
+        <item name="colorTertiaryFixed">#FFD4D4D4</item>
+        <item name="colorTertiaryFixedDim">#FFB5B5B5</item>
+        <item name="colorOnTertiaryFixed">#FF000000</item>
+        <item name="colorOnTertiaryFixedVariant">#FF333333</item>
+        <item name="colorAccent">#FFFFFFFF</item>
+        <item name="android:colorAccent">#FFFFFFFF</item>
+        <item name="android:statusBarColor">?attr/colorSurfaceContainer</item>
+        <item name="android:navigationBarColor">?attr/colorSurfaceContainer</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+    <style name="Theme.MyApp.Dark" parent="Base.Theme.MPManager.Dark">
+        <item name="android:statusBarColor">?attr/colorSurfaceContainer</item>
+        <item name="android:navigationBarColor">?attr/colorSurfaceContainer</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 
     <!-- Base (API < 27): windowLightNavigationBar is ignored there, so a
          surface-colored nav bar would show white icons on white. A dark bar
          keeps the white system icons visible; values-v27 restores the
          surface-colored bar with dark icons. -->
-    <style name="Theme.MyApp.System" parent="Theme.Material3.DynamicColors.Light.NoActionBar">
-        <item name="android:statusBarColor">?attr/colorSurface</item>
+    <style name="Theme.MyApp.System" parent="Base.Theme.MPManager.Light">
+        <item name="android:statusBarColor">?attr/colorSurfaceContainer</item>
         <item name="android:navigationBarColor">@color/mp_nav_bar_legacy</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:windowActivityTransitions">true</item>
-        <item name="android:windowContentTransitions">true</item>
-        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.MPManager.Small</item>
-        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.MPManager.Medium</item>
-        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.MPManager.Large</item>
-        <item name="materialAlertDialogTheme">@style/ThemeOverlay.MPManager.MaterialAlertDialog</item>
-        <item name="alertDialogTheme">@style/ThemeOverlay.MPManager.AlertDialog</item>
-        <item name="materialButtonStyle">@style/Widget.MPManager.Button</item>
-        <item name="materialButtonOutlinedStyle">@style/Widget.MPManager.Button.Outlined</item>
     </style>
-    <style name="Theme.MyApp.Light" parent="Theme.Material3.DynamicColors.Light.NoActionBar">
-        <item name="android:statusBarColor">?attr/colorSurface</item>
+    <style name="Theme.MyApp.Light" parent="Base.Theme.MPManager.Light">
+        <item name="android:statusBarColor">?attr/colorSurfaceContainer</item>
         <item name="android:navigationBarColor">@color/mp_nav_bar_legacy</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:windowActivityTransitions">true</item>
-        <item name="android:windowContentTransitions">true</item>
-        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.MPManager.Small</item>
-        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.MPManager.Medium</item>
-        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.MPManager.Large</item>
-        <item name="materialAlertDialogTheme">@style/ThemeOverlay.MPManager.MaterialAlertDialog</item>
-        <item name="alertDialogTheme">@style/ThemeOverlay.MPManager.AlertDialog</item>
-        <item name="materialButtonStyle">@style/Widget.MPManager.Button</item>
-        <item name="materialButtonOutlinedStyle">@style/Widget.MPManager.Button.Outlined</item>
     </style>
     <style name="AppTheme.PopupOverlay" parent="ThemeOverlay.Material3">
         <item name="android:textColor">?attr/colorOnSurface</item>
@@ -82,11 +167,11 @@
         <item name="android:windowEnterAnimation">@anim/anim_text_action_popup_enter</item>
         <item name="android:windowExitAnimation">@anim/anim_text_action_popup_exit</item>
     </style>
-    <style name="TabTextAppearance" parent="TextAppearance.Material3.TitleSmall">
+    <style name="TabTextAppearance" parent="TextAppearance.MPManager.LabelLarge">
         <item name="android:textStyle">normal</item>
         <item name="textAllCaps">false</item>
     </style>
-    <style name="ToolbarSmallSubtitle" parent="TextAppearance.Material3.LabelSmall">
+    <style name="ToolbarSmallSubtitle" parent="TextAppearance.MPManager.LabelSmall">
         <item name="android:textSize">10sp</item>
         <item name="textSize">10sp</item>
     </style>
@@ -128,10 +213,38 @@
     </style>
 
     <style name="ThemeOverlay.MPManager.Defaults" parent="android:ThemeOverlay">
+        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.MPManager.Small</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.MPManager.Medium</item>
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.MPManager.Large</item>
+        <item name="shapeAppearanceCornerExtraSmall">@style/ShapeAppearance.MPManager.ExtraSmall</item>
+        <item name="shapeAppearanceCornerSmall">@style/ShapeAppearance.MPManager.Small</item>
+        <item name="shapeAppearanceCornerMedium">@style/ShapeAppearance.MPManager.Medium</item>
+        <item name="shapeAppearanceCornerLarge">@style/ShapeAppearance.MPManager.Large</item>
+        <item name="shapeAppearanceCornerExtraLarge">@style/ShapeAppearance.MPManager.ExtraLarge</item>
+        <item name="textAppearanceTitleLarge">@style/TextAppearance.MPManager.TitleLarge</item>
+        <item name="textAppearanceTitleMedium">@style/TextAppearance.MPManager.TitleMedium</item>
+        <item name="textAppearanceTitleSmall">@style/TextAppearance.MPManager.TitleSmall</item>
+        <item name="textAppearanceBodyLarge">@style/TextAppearance.MPManager.BodyLarge</item>
+        <item name="textAppearanceBodyMedium">@style/TextAppearance.MPManager.BodyMedium</item>
+        <item name="textAppearanceBodySmall">@style/TextAppearance.MPManager.BodySmall</item>
+        <item name="textAppearanceLabelLarge">@style/TextAppearance.MPManager.LabelLarge</item>
+        <item name="textAppearanceLabelMedium">@style/TextAppearance.MPManager.LabelMedium</item>
+        <item name="textAppearanceLabelSmall">@style/TextAppearance.MPManager.LabelSmall</item>
+        <item name="toolbarStyle">@style/Widget.MPManager.Toolbar</item>
+        <item name="materialCardViewStyle">@style/Widget.MPManager.Card</item>
+        <item name="textInputStyle">@style/Widget.MPManager.TextField</item>
+        <item name="chipStyle">@style/Widget.MPManager.Chip</item>
+        <item name="tabStyle">@style/Widget.MPManager.TabLayout</item>
+        <item name="floatingActionButtonStyle">@style/Widget.MPManager.FloatingActionButton</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.MPManager.BottomSheetDialog</item>
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.MPManager.MaterialAlertDialog</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.MPManager.AlertDialog</item>
         <item name="materialButtonStyle">@style/Widget.MPManager.Button</item>
         <item name="materialButtonOutlinedStyle">@style/Widget.MPManager.Button.Outlined</item>
+        <item name="popupMenuStyle">@style/Widget.MPManager.PopupMenu</item>
+        <item name="materialSwitchStyle">@style/Widget.MPManager.Switch</item>
+        <item name="checkboxStyle">@style/Widget.MPManager.CheckBox</item>
+        <item name="materialDividerStyle">@style/Widget.MPManager.Divider</item>
     </style>
 
     <style name="HexCell">
@@ -199,7 +312,10 @@
         <item name="colorErrorContainer">#FFFFDAD6</item>
         <item name="colorOnErrorContainer">#FF410002</item>
         <item name="colorSurface">#FFF5FAFB</item>
+        <item name="android:colorBackground">#FFF5FAFB</item>
+        <item name="android:windowBackground">#FFF5FAFB</item>
         <item name="colorOnSurface">#FF171D1D</item>
+        <item name="colorOnBackground">#FF171D1D</item>
         <item name="colorSurfaceVariant">#FFDAE4E6</item>
         <item name="colorOnSurfaceVariant">#FF3F484A</item>
         <item name="colorOutline">#FF6F797A</item>
@@ -247,7 +363,10 @@
         <item name="colorErrorContainer">#FF93000A</item>
         <item name="colorOnErrorContainer">#FFFFDAD6</item>
         <item name="colorSurface">#FF0E1415</item>
+        <item name="android:colorBackground">#FF0E1415</item>
+        <item name="android:windowBackground">#FF0E1415</item>
         <item name="colorOnSurface">#FFDEE4E4</item>
+        <item name="colorOnBackground">#FFDEE4E4</item>
         <item name="colorSurfaceVariant">#FF3F484A</item>
         <item name="colorOnSurfaceVariant">#FFBEC8CA</item>
         <item name="colorOutline">#FF899294</item>
@@ -295,7 +414,10 @@
         <item name="colorErrorContainer">#FFFFDAD6</item>
         <item name="colorOnErrorContainer">#FF410002</item>
         <item name="colorSurface">#FFFAF8FF</item>
+        <item name="android:colorBackground">#FFFAF8FF</item>
+        <item name="android:windowBackground">#FFFAF8FF</item>
         <item name="colorOnSurface">#FF1A1B21</item>
+        <item name="colorOnBackground">#FF1A1B21</item>
         <item name="colorSurfaceVariant">#FFE1E2EC</item>
         <item name="colorOnSurfaceVariant">#FF45464F</item>
         <item name="colorOutline">#FF757780</item>
@@ -343,7 +465,10 @@
         <item name="colorErrorContainer">#FF93000A</item>
         <item name="colorOnErrorContainer">#FFFFDAD6</item>
         <item name="colorSurface">#FF121318</item>
+        <item name="android:colorBackground">#FF121318</item>
+        <item name="android:windowBackground">#FF121318</item>
         <item name="colorOnSurface">#FFE2E2E9</item>
+        <item name="colorOnBackground">#FFE2E2E9</item>
         <item name="colorSurfaceVariant">#FF45464F</item>
         <item name="colorOnSurfaceVariant">#FFC5C6D0</item>
         <item name="colorOutline">#FF8F909A</item>
@@ -391,7 +516,10 @@
         <item name="colorErrorContainer">#FFFFDAD6</item>
         <item name="colorOnErrorContainer">#FF410002</item>
         <item name="colorSurface">#FFFDF7FF</item>
+        <item name="android:colorBackground">#FFFDF7FF</item>
+        <item name="android:windowBackground">#FFFDF7FF</item>
         <item name="colorOnSurface">#FF1D1B20</item>
+        <item name="colorOnBackground">#FF1D1B20</item>
         <item name="colorSurfaceVariant">#FFE7E0EB</item>
         <item name="colorOnSurfaceVariant">#FF49454E</item>
         <item name="colorOutline">#FF7A757F</item>
@@ -439,7 +567,10 @@
         <item name="colorErrorContainer">#FF93000A</item>
         <item name="colorOnErrorContainer">#FFFFDAD6</item>
         <item name="colorSurface">#FF141218</item>
+        <item name="android:colorBackground">#FF141218</item>
+        <item name="android:windowBackground">#FF141218</item>
         <item name="colorOnSurface">#FFE6E0E9</item>
+        <item name="colorOnBackground">#FFE6E0E9</item>
         <item name="colorSurfaceVariant">#FF49454E</item>
         <item name="colorOnSurfaceVariant">#FFCAC4CF</item>
         <item name="colorOutline">#FF948F99</item>
@@ -487,7 +618,10 @@
         <item name="colorErrorContainer">#FFFFDAD6</item>
         <item name="colorOnErrorContainer">#FF410002</item>
         <item name="colorSurface">#FFFFF8F8</item>
+        <item name="android:colorBackground">#FFFFF8F8</item>
+        <item name="android:windowBackground">#FFFFF8F8</item>
         <item name="colorOnSurface">#FF21191D</item>
+        <item name="colorOnBackground">#FF21191D</item>
         <item name="colorSurfaceVariant">#FFF1DEE4</item>
         <item name="colorOnSurfaceVariant">#FF504348</item>
         <item name="colorOutline">#FF827379</item>
@@ -535,7 +669,10 @@
         <item name="colorErrorContainer">#FF93000A</item>
         <item name="colorOnErrorContainer">#FFFFDAD6</item>
         <item name="colorSurface">#FF181114</item>
+        <item name="android:colorBackground">#FF181114</item>
+        <item name="android:windowBackground">#FF181114</item>
         <item name="colorOnSurface">#FFEEDFE3</item>
+        <item name="colorOnBackground">#FFEEDFE3</item>
         <item name="colorSurfaceVariant">#FF504348</item>
         <item name="colorOnSurfaceVariant">#FFD4C2C8</item>
         <item name="colorOutline">#FF9D8D92</item>
@@ -583,7 +720,10 @@
         <item name="colorErrorContainer">#FFFFDAD6</item>
         <item name="colorOnErrorContainer">#FF410002</item>
         <item name="colorSurface">#FFFFF8F7</item>
+        <item name="android:colorBackground">#FFFFF8F7</item>
+        <item name="android:windowBackground">#FFFFF8F7</item>
         <item name="colorOnSurface">#FF231918</item>
+        <item name="colorOnBackground">#FF231918</item>
         <item name="colorSurfaceVariant">#FFF5DDDA</item>
         <item name="colorOnSurfaceVariant">#FF534341</item>
         <item name="colorOutline">#FF857370</item>
@@ -631,7 +771,10 @@
         <item name="colorErrorContainer">#FF93000A</item>
         <item name="colorOnErrorContainer">#FFFFDAD6</item>
         <item name="colorSurface">#FF1A1110</item>
+        <item name="android:colorBackground">#FF1A1110</item>
+        <item name="android:windowBackground">#FF1A1110</item>
         <item name="colorOnSurface">#FFF1DEDC</item>
+        <item name="colorOnBackground">#FFF1DEDC</item>
         <item name="colorSurfaceVariant">#FF534341</item>
         <item name="colorOnSurfaceVariant">#FFD8C2BE</item>
         <item name="colorOutline">#FFA08C89</item>
@@ -661,151 +804,107 @@
         <item name="colorAccent">#FFFFB4AA</item>
         <item name="android:colorAccent">#FFFFB4AA</item>
     </style>
-    <style name="ShapeAppearance.MPManager.Small" parent="ShapeAppearance.Material3.SmallComponent">
-        <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">12dp</item>
+    <style name="ThemeOverlay.Accent.Monochrome.Light" parent="android:ThemeOverlay">
+        <item name="colorPrimary">#FF000000</item>
+        <item name="colorOnPrimary">#FFFFFFFF</item>
+        <item name="colorPrimaryContainer">#FFDFDFDF</item>
+        <item name="colorOnPrimaryContainer">#FF1B1B1B</item>
+        <item name="colorSecondary">#FF5E5E5E</item>
+        <item name="colorOnSecondary">#FFFFFFFF</item>
+        <item name="colorSecondaryContainer">#FFD4D4D4</item>
+        <item name="colorOnSecondaryContainer">#FF1B1B1B</item>
+        <item name="colorTertiary">#FF3B3B3B</item>
+        <item name="colorOnTertiary">#FFFFFFFF</item>
+        <item name="colorTertiaryContainer">#FF747474</item>
+        <item name="colorOnTertiaryContainer">#FFFFFFFF</item>
+        <item name="colorError">#FFBA1A1A</item>
+        <item name="colorOnError">#FFFFFFFF</item>
+        <item name="colorErrorContainer">#FFFFDAD6</item>
+        <item name="colorOnErrorContainer">#FF410002</item>
+        <item name="colorSurface">#FFF9F9F9</item>
+        <item name="android:colorBackground">#FFF9F9F9</item>
+        <item name="android:windowBackground">#FFF9F9F9</item>
+        <item name="colorOnSurface">#FF1B1B1B</item>
+        <item name="colorOnBackground">#FF1B1B1B</item>
+        <item name="colorSurfaceVariant">#FFE2E2E2</item>
+        <item name="colorOnSurfaceVariant">#FF474747</item>
+        <item name="colorOutline">#FF777777</item>
+        <item name="colorOutlineVariant">#FFC6C6C6</item>
+        <item name="colorSurfaceDim">#FFDADADA</item>
+        <item name="colorSurfaceBright">#FFF9F9F9</item>
+        <item name="colorSurfaceContainerLowest">#FFFFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFF3F3F3</item>
+        <item name="colorSurfaceContainer">#FFEEEEEE</item>
+        <item name="colorSurfaceContainerHigh">#FFE8E8E8</item>
+        <item name="colorSurfaceContainerHighest">#FFE2E2E2</item>
+        <item name="colorSurfaceInverse">#FF303030</item>
+        <item name="colorOnSurfaceInverse">#FFF1F1F1</item>
+        <item name="colorPrimaryInverse">#FFE2E2E2</item>
+        <item name="colorPrimaryFixed">#FF5E5E5E</item>
+        <item name="colorPrimaryFixedDim">#FF474747</item>
+        <item name="colorOnPrimaryFixed">#FFFFFFFF</item>
+        <item name="colorOnPrimaryFixedVariant">#FFE2E2E2</item>
+        <item name="colorSecondaryFixed">#FFC6C6C6</item>
+        <item name="colorSecondaryFixedDim">#FFABABAB</item>
+        <item name="colorOnSecondaryFixed">#FF1B1B1B</item>
+        <item name="colorOnSecondaryFixedVariant">#FF303030</item>
+        <item name="colorTertiaryFixed">#FF5E5E5E</item>
+        <item name="colorTertiaryFixedDim">#FF474747</item>
+        <item name="colorOnTertiaryFixed">#FFFFFFFF</item>
+        <item name="colorOnTertiaryFixedVariant">#FFE2E2E2</item>
+        <item name="colorAccent">#FF000000</item>
+        <item name="android:colorAccent">#FF000000</item>
     </style>
-    <style name="ShapeAppearance.MPManager.Medium" parent="ShapeAppearance.Material3.MediumComponent">
-        <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">16dp</item>
-    </style>
-    <style name="ShapeAppearance.MPManager.Large" parent="ShapeAppearance.Material3.LargeComponent">
-        <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">24dp</item>
-    </style>
-    <style name="Widget.MPManager.Card" parent="Widget.Material3.CardView.Elevated">
-        <item name="cardCornerRadius">16dp</item>
-        <item name="cardElevation">2dp</item>
-        <item name="cardUseCompatPadding">true</item>
-    </style>
-    <style name="Widget.MPManager.Button" parent="Widget.Material3.Button">
-        <item name="cornerRadius">18dp</item>
-        <item name="android:minHeight">44dp</item>
-        <item name="android:insetTop">4dp</item>
-        <item name="android:insetBottom">4dp</item>
-        <item name="android:paddingStart">18dp</item>
-        <item name="android:paddingEnd">18dp</item>
-        <item name="android:textAllCaps">false</item>
-        <item name="android:maxLines">2</item>
-        <item name="android:ellipsize">end</item>
-    </style>
-
-    <style name="Widget.MPManager.Button.Tonal" parent="Widget.Material3.Button.TonalButton">
-        <item name="cornerRadius">18dp</item>
-        <item name="android:minHeight">42dp</item>
-        <item name="android:insetTop">4dp</item>
-        <item name="android:insetBottom">4dp</item>
-        <item name="android:paddingStart">16dp</item>
-        <item name="android:paddingEnd">16dp</item>
-        <item name="android:textAllCaps">false</item>
-        <item name="android:maxLines">2</item>
-        <item name="android:ellipsize">end</item>
-    </style>
-
-    <style name="Widget.MPManager.Button.Outlined" parent="Widget.Material3.Button.OutlinedButton">
-        <item name="cornerRadius">18dp</item>
-        <item name="android:minHeight">42dp</item>
-        <item name="android:insetTop">4dp</item>
-        <item name="android:insetBottom">4dp</item>
-        <item name="android:paddingStart">16dp</item>
-        <item name="android:paddingEnd">16dp</item>
-        <item name="android:textAllCaps">false</item>
-        <item name="android:maxLines">2</item>
-        <item name="android:ellipsize">end</item>
-    </style>
-
-    <style name="Widget.MPManager.Button.Text" parent="Widget.Material3.Button.TextButton">
-        <item name="cornerRadius">18dp</item>
-        <item name="android:minHeight">40dp</item>
-        <item name="android:insetTop">4dp</item>
-        <item name="android:insetBottom">4dp</item>
-        <item name="android:paddingStart">14dp</item>
-        <item name="android:paddingEnd">14dp</item>
-        <item name="android:textAllCaps">false</item>
-        <item name="android:maxLines">2</item>
-        <item name="android:ellipsize">end</item>
-    </style>
-
-    <style name="Widget.MPManager.IconButton" parent="">
-        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
-        <item name="android:minWidth">40dp</item>
-        <item name="android:minHeight">40dp</item>
-        <item name="android:padding">8dp</item>
-        <item name="android:scaleType">centerInside</item>
-    </style>
-
-    <!-- M3 segmented icon button for the theme mode toggle group. MaterialButtonToggleGroup
-         rounds the outer corners automatically; selected state gets the tonal fill. -->
-    <style name="Widget.MPManager.SegmentedIconButton" parent="Widget.Material3.Button.OutlinedButton">
-        <item name="android:minWidth">0dp</item>
-        <item name="android:minHeight">56dp</item>
-        <item name="android:insetTop">0dp</item>
-        <item name="android:insetBottom">0dp</item>
-        <item name="iconPadding">0dp</item>
-        <item name="iconSize">32dp</item>
-        <item name="android:paddingStart">20dp</item>
-        <item name="android:paddingEnd">20dp</item>
-        <item name="cornerRadius">24dp</item>
-    </style>
-
-    <!-- Unified exposed dropdown box with explicit, consistent corner radius across settings pages. -->
-    <style name="Widget.MPManager.Dropdown" parent="Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu">
-        <item name="boxCornerRadiusTopStart">12dp</item>
-        <item name="boxCornerRadiusTopEnd">12dp</item>
-        <item name="boxCornerRadiusBottomStart">12dp</item>
-        <item name="boxCornerRadiusBottomEnd">12dp</item>
-    </style>
-
-    <!-- Borderless dropdown that blends into a segmented group container. -->
-    <style name="Widget.MPManager.Dropdown.Segmented" parent="Widget.MPManager.Dropdown">
-        <item name="boxStrokeWidth">0dp</item>
-        <item name="boxStrokeWidthFocused">0dp</item>
-        <item name="boxBackgroundColor">@android:color/transparent</item>
-    </style>
-
-    <!-- Plain outlined text field matching the dropdown corner radius for a consistent look. -->
-    <style name="Widget.MPManager.TextField" parent="Widget.Material3.TextInputLayout.OutlinedBox">
-        <item name="boxCornerRadiusTopStart">12dp</item>
-        <item name="boxCornerRadiusTopEnd">12dp</item>
-        <item name="boxCornerRadiusBottomStart">12dp</item>
-        <item name="boxCornerRadiusBottomEnd">12dp</item>
-    </style>
-
-    <!-- Borderless action button used inside the vertical segmented group. -->
-    <style name="Widget.MPManager.SegmentedActionButton" parent="Widget.Material3.Button.TextButton">
-        <item name="android:minHeight">48dp</item>
-        <item name="android:insetTop">0dp</item>
-        <item name="android:insetBottom">0dp</item>
-        <item name="android:maxLines">1</item>
-        <item name="android:ellipsize">end</item>
-        <item name="android:textAllCaps">false</item>
-        <item name="android:textColor">?attr/colorPrimary</item>
-    </style>
-
-    <style name="Widget.MPManager.Dialog.PositiveButton" parent="Widget.Material3.Button.TonalButton">
-        <item name="cornerRadius">20dp</item>
-        <item name="android:minHeight">42dp</item>
-        <item name="android:minWidth">64dp</item>
-        <item name="android:insetTop">4dp</item>
-        <item name="android:insetBottom">4dp</item>
-        <item name="android:paddingStart">18dp</item>
-        <item name="android:paddingEnd">18dp</item>
-        <item name="android:textAllCaps">false</item>
-        <item name="android:maxLines">2</item>
-        <item name="android:ellipsize">end</item>
-    </style>
-
-    <style name="Widget.MPManager.Dialog.SecondaryButton" parent="Widget.Material3.Button.TextButton.Dialog">
-        <item name="cornerRadius">20dp</item>
-        <item name="android:minHeight">42dp</item>
-        <item name="android:minWidth">56dp</item>
-        <item name="android:insetTop">4dp</item>
-        <item name="android:insetBottom">4dp</item>
-        <item name="android:paddingStart">14dp</item>
-        <item name="android:paddingEnd">14dp</item>
-        <item name="android:textAllCaps">false</item>
-        <item name="android:maxLines">2</item>
-        <item name="android:ellipsize">end</item>
+    <style name="ThemeOverlay.Accent.Monochrome.Dark" parent="android:ThemeOverlay">
+        <item name="colorPrimary">#FFFFFFFF</item>
+        <item name="colorOnPrimary">#FF1B1B1B</item>
+        <item name="colorPrimaryContainer">#FF3B3B3B</item>
+        <item name="colorOnPrimaryContainer">#FFFFFFFF</item>
+        <item name="colorSecondary">#FFC6C6C6</item>
+        <item name="colorOnSecondary">#FF1B1B1B</item>
+        <item name="colorSecondaryContainer">#FF474747</item>
+        <item name="colorOnSecondaryContainer">#FFE2E2E2</item>
+        <item name="colorTertiary">#FFE2E2E2</item>
+        <item name="colorOnTertiary">#FF1B1B1B</item>
+        <item name="colorTertiaryContainer">#FF919191</item>
+        <item name="colorOnTertiaryContainer">#FF000000</item>
+        <item name="colorError">#FFFFB4AB</item>
+        <item name="colorOnError">#FF690005</item>
+        <item name="colorErrorContainer">#FF93000A</item>
+        <item name="colorOnErrorContainer">#FFFFDAD6</item>
+        <item name="colorSurface">#FF131313</item>
+        <item name="android:colorBackground">#FF131313</item>
+        <item name="android:windowBackground">#FF131313</item>
+        <item name="colorOnSurface">#FFE2E2E2</item>
+        <item name="colorOnBackground">#FFE2E2E2</item>
+        <item name="colorSurfaceVariant">#FF474747</item>
+        <item name="colorOnSurfaceVariant">#FFC6C6C6</item>
+        <item name="colorOutline">#FF919191</item>
+        <item name="colorOutlineVariant">#FF474747</item>
+        <item name="colorSurfaceDim">#FF131313</item>
+        <item name="colorSurfaceBright">#FF393939</item>
+        <item name="colorSurfaceContainerLowest">#FF0E0E0E</item>
+        <item name="colorSurfaceContainerLow">#FF1B1B1B</item>
+        <item name="colorSurfaceContainer">#FF1F1F1F</item>
+        <item name="colorSurfaceContainerHigh">#FF2A2A2A</item>
+        <item name="colorSurfaceContainerHighest">#FF353535</item>
+        <item name="colorSurfaceInverse">#FFE2E2E2</item>
+        <item name="colorOnSurfaceInverse">#FF303030</item>
+        <item name="colorPrimaryInverse">#FF5E5E5E</item>
+        <item name="colorPrimaryFixed">#FF5E5E5E</item>
+        <item name="colorPrimaryFixedDim">#FF474747</item>
+        <item name="colorOnPrimaryFixed">#FFFFFFFF</item>
+        <item name="colorOnPrimaryFixedVariant">#FFE2E2E2</item>
+        <item name="colorSecondaryFixed">#FFC6C6C6</item>
+        <item name="colorSecondaryFixedDim">#FFABABAB</item>
+        <item name="colorOnSecondaryFixed">#FF1B1B1B</item>
+        <item name="colorOnSecondaryFixedVariant">#FF303030</item>
+        <item name="colorTertiaryFixed">#FF5E5E5E</item>
+        <item name="colorTertiaryFixedDim">#FF474747</item>
+        <item name="colorOnTertiaryFixed">#FFFFFFFF</item>
+        <item name="colorOnTertiaryFixedVariant">#FFE2E2E2</item>
+        <item name="colorAccent">#FFFFFFFF</item>
+        <item name="android:colorAccent">#FFFFFFFF</item>
     </style>
 
     <style name="Theme.MPlite.TranslucentInstaller" parent="Theme.Material3.DayNight.NoActionBar">

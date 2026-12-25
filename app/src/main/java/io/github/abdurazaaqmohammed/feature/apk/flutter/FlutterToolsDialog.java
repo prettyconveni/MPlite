@@ -383,10 +383,9 @@ public final class FlutterToolsDialog {
         int pad = UiButtons.dp(dialogContext, 12);
         root.setPadding(pad, pad, pad, pad);
 
-        TextInputLayout searchLayout = MpFields.outlinedText(dialogContext, null,
-                dialogContext.getString(R.string.flutter_search_hint), false);
+        TextInputLayout searchLayout = MpFields.searchField(dialogContext, null,
+                dialogContext.getString(R.string.flutter_search_hint));
         TextInputEditText searchInput = (TextInputEditText) searchLayout.getEditText();
-        searchInput.setSingleLine(true);
         root.addView(searchLayout);
 
         TextView countView = new TextView(dialogContext);
@@ -592,7 +591,7 @@ public final class FlutterToolsDialog {
     /** Refreshes the host pane when the caller is the file-manager shell. */
     private static void refreshHostPane(Activity context) {
         if (context instanceof io.github.abdurazaaqmohammed.re.api.ReHost) {
-            ((io.github.abdurazaaqmohammed.re.api.ReHost) context).refreshPane(true);
+            ((io.github.abdurazaaqmohammed.re.api.ReHost) context).refreshPaneAfterChange(true, null);
         }
     }
 }

@@ -8,11 +8,9 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.text.TextUtils;
-import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatActivity;
 
 import com.mplite.installerx.InstallerXFacade;
 import com.mplite.installerx.executor.ActiveSessionRegistry;
@@ -27,6 +25,8 @@ import java.util.Locale;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.apk.installerx.InstallerXDialog;
 import io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
@@ -39,7 +39,7 @@ import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
  * first to break self-hijack loops immediately, and hosts {@link InstallerXDialog}
  * directly without bouncing through {@code SharedEntryActivity}.
  */
-public class SystemPackageInstallerActivity extends AppCompatActivity {
+public class SystemPackageInstallerActivity extends BaseActivity {
 
     private static final String ACTION_CONFIRM_INSTALL = "android.content.pm.action.CONFIRM_INSTALL";
     private static final String ACTION_CONFIRM_PERMISSIONS = "android.content.pm.action.CONFIRM_PERMISSIONS";
@@ -90,7 +90,7 @@ public class SystemPackageInstallerActivity extends AppCompatActivity {
                 handleConfirmInstall(incoming);
                 return;
             }
-            Toast.makeText(this, R.string.installer_takeover_invalid_uri, Toast.LENGTH_SHORT).show();
+            MpFeedback.show(this, getString(R.string.installer_takeover_invalid_uri), null);
             finishCleanly();
             return;
         }
@@ -102,7 +102,7 @@ public class SystemPackageInstallerActivity extends AppCompatActivity {
                 if (stagedFile != null && stagedFile.isFile()) {
                     InstallerXDialog.show(this, Collections.singletonList(stagedFile), this::finishCleanly);
                 } else {
-                    Toast.makeText(this, R.string.installer_takeover_invalid_uri, Toast.LENGTH_SHORT).show();
+                    MpFeedback.show(this, getString(R.string.installer_takeover_invalid_uri), null);
                     finishCleanly();
                 }
             });
@@ -126,7 +126,7 @@ public class SystemPackageInstallerActivity extends AppCompatActivity {
                 return;
             }
         }
-        Toast.makeText(this, R.string.installerx_error_confirm_hijacked, Toast.LENGTH_LONG).show();
+        MpFeedback.show(this, getString(R.string.installerx_error_confirm_hijacked), null);
         finishCleanly();
     }
 

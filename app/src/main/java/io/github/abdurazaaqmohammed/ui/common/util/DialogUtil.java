@@ -191,6 +191,15 @@ public class DialogUtil {
                     contentPanel.setLayoutParams(llp);
                 }
             }
+            LinearLayout buttons = buttonPanel(ad);
+            if (buttons != null) {
+                buttons.setPadding(
+                        Math.max(buttons.getPaddingLeft(), dp(ctx, 12)),
+                        Math.max(buttons.getPaddingTop(), dp(ctx, 8)),
+                        Math.max(buttons.getPaddingRight(), dp(ctx, 12)),
+                        Math.max(buttons.getPaddingBottom(), dp(ctx, 12))
+                );
+            }
         }
         FULLSCREEN_ROOTS.put(decor, Boolean.TRUE);
     }

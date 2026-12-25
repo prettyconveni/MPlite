@@ -53,6 +53,8 @@ The two factory sites are `BaseDialog` and `DialogUtil`.
 `DialogUtil.getDialogBuilder` is a legacy host-bound factory.
 Use `BaseDialog.builder` for new dialogs.
 Do not add callers to `DialogUtil.getDialogBuilder`.
+Build modal bottom sheets with `BaseDialog.bottomSheet`.
+Do not write `new BottomSheetDialog` in feature code.
 
 Follow these steps for a dialog:
 
@@ -74,6 +76,11 @@ NOTE: Activity-context construction can lose the applied theme.
 
 Build fields with `MpFields`.
 Use `outlinedText` for text input fields.
+Use `searchField` for search fields.
+Use `Widget.MPManager.SearchField` for search fields in XML layouts.
+Use `Widget.MPManager.EmptyState` for empty list messages.
+Use `Widget.MPManager.SectionHeader` for section headings.
+Use `Widget.MPManager.Card` variants for grouped surfaces.
 Use `exposedSelect` for exposed dropdown fields.
 Use `attachActionSelect` for an exposed dropdown with one embedded
 trailing text action. Inflate `view_field_exposed_select_action`
@@ -107,6 +114,7 @@ Use `createIcon` for icon buttons.
 Use `createResponsiveBar` for button rows.
 Keep a 48dp minimum target for every touch target.
 Give every icon button a content description.
+Use `PathBreadcrumbBar` for interactive filesystem path breadcrumbs with slanted segment dividers.
 
 ## 6. Popup Menus
 
@@ -151,6 +159,18 @@ NOTE: The retained sites are in the archived plan §3 deferrals.
 ## 8. Colors and Themes
 
 Get colors from `ThemeRegistry` and the applied theme.
+Use the design-system resource files for shared tokens and defaults:
+
+- `app/src/main/res/values/mp_tokens.xml` defines spacing, radius, touch, icon, stroke, and elevation tokens.
+- `app/src/main/res/values/mp_typography.xml` defines the `TextAppearance.MPManager.*` scale.
+- `app/src/main/res/values/mp_components.xml` defines shared shapes and widget styles.
+
+Inherit concrete themes from `Base.Theme.MPManager.Light` or `Base.Theme.MPManager.Dark`.
+These base themes wire the global widget defaults.
+Keep `Theme.MyApp.Black` pure AMOLED monochrome and detached from Monet colors.
+Use tonal `colorSurfaceContainer*` tokens for cards and containers.
+Use `Widget.MPManager.Card.DialogItem` with `colorSurfaceContainerHighest` for action cards inside dialogs and modal bottom sheets.
+Use `colorSurfaceContainer` with a `colorOutlineVariant` border for informational banners inside dialogs.
 Resolve colors with the calling view or activity context.
 Use Material 3 color tokens for chrome text and dividers.
 Use `colorOnSurface` for primary row text.
@@ -164,6 +184,10 @@ Do not add a competing palette policy.
 Do not infer colors from theme identifiers.
 Preserve theme-pack precedence.
 Preserve the black-theme dynamic-color restrictions.
+Let `ColorSchemeDialog` offer `System`, `Monochrome`, preset seeds, and custom seeds.
+Use an HCT hue slider and `Soft`, `Tonal`, or `Vibrant` styles for custom Monet seeds.
+Hide custom seeds and Monet style toggles below Android 11 because runtime loaders require API 30.
+Tint status and navigation bars with `colorSurfaceContainer` and decor scrims on Android 15+.
 
 Triage each literal color on its own.
 These literals can be intentional:
@@ -180,6 +204,27 @@ Keep an intentional literal and record the reason.
 Add a test or a comment that names the reason.
 Do not change icon and type-pack contracts in a theme slice.
 
+### Modern File Icon Mode
+
+Use `UiPrefs.fileIconStyle` to choose `Classic`, `Modern`, or `3D` file icons.
+Keep `use_3d_icons` synchronized so legacy preferences continue to work.
+Let an active theme pack bitmap override every built-in icon mode.
+
+Render `Modern` icons through `FileIconModernArt` at full tile bounds with zero outer inset.
+Use a corner radius of `18.75%` so `Modern` tiles match the `Classic` `6dp` square at `32dp`.
+Draw folders with neutral achromatic tiles (`#4E5257` light, `#242528` dark) and a thin dark-mode rim.
+Draw file categories with the six matte hues (`FOLDER`, `BLUE`, `BRONZE`, `SAGE`, `CORAL`, `SLATE`).
+
+Use official filled Google Material Symbols Rounded vectors (`ic_ms_*_24.xml`, Apache 2.0) in `res/drawable/`.
+Size full glyphs at `76%` of the tile for folders, parent rows, and extensionless files.
+Size upper glyphs at `69.7%` when a file shows a bottom extension strip.
+
+Draw the extension strip over the lower `29.1%` of the tile with a `28%` darker shade.
+Separate the strip from the upper glyph with a `38%` darker divider line.
+Render uppercase ASCII labels (`1..4` chars) in bold white with `0.10` letter spacing.
+Do not draw an extension strip on folders or on extensionless unknown files.
+Show automatic extension strips for unknown `1..4` character extensions on the `SLATE` tile.
+
 ## 9. Text and Fonts
 
 Apply the app font with `AppFont.applyTo`.
@@ -187,6 +232,8 @@ Call `AppFont.applyTo` for every programmatic text view.
 Preserve bold and italic when you apply the font.
 Keep monospace text only for data text and pager text.
 Keep system-font glyphs where a glyph needs the system font.
+Use `FileNameTextView` for file name rows so long file names keep their extension visible.
+Set `isDirectory` to `true` through `FileNameTextView.setFileName` so folders use standard end truncation.
 
 ## 10. Layout, Accessibility, and RTL
 
@@ -264,8 +311,11 @@ Do not write tests that only assert implementation strings.
 ```powershell
 .\gradlew.bat :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest -PeditorRegressionBuild --console=plain
 .\gradlew.bat :app:connectedLiteDebugAndroidTest -PeditorRegressionBuild "-Pandroid.testInstrumentationRunnerArguments.class=<fully.qualified.TestClass>"
+python3 tools/check-ui-system.py --files <changed files>
 git diff --check
 ```
+
+Run `python3 tools/check-ui-system.py` with no flags to print the repository baseline.
 
 WARNING: Verify the isolated `.editorregression` package before adb install.
 WARNING: Do not install a test APK over production app data.
@@ -300,6 +350,7 @@ Complete every item before you close a slice:
 Do not do these things:
 
 - Do not write `new MaterialAlertDialogBuilder` in feature code.
+- Do not write `new BottomSheetDialog` in feature code.
 - Do not write `new PopupMenu` in feature code.
 - Do not call `Snackbar.make` without an action or a factory reason.
 - Do not call `Toast.makeText` in activity code.

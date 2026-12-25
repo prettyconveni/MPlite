@@ -118,6 +118,8 @@ public class SharedEntryActivity extends BaseActivity {
     private ExecutorService webPreviewExecutor;
     private Future<?> resolveJob;
     private volatile boolean cancelled;
+    /** Increments for each loaded intent. Old resolver work must stop when it changes. */
+    private int loadGeneration;
 
     private ImageView iconView;
     private TextView nameView;
@@ -134,6 +136,7 @@ public class SharedEntryActivity extends BaseActivity {
     private MaterialButton hexBtn;
     private MaterialButton compareDexBtn;
     private MaterialButton archiveBtn;
+    private MaterialButton saveDownloadBtn;
     private MaterialButton saveBtn;
     private TextView locateHint;
     private TextView textHint;
@@ -194,6 +197,7 @@ public class SharedEntryActivity extends BaseActivity {
         hexBtn = findViewById(R.id.sharedEntryHex);
         compareDexBtn = findViewById(R.id.sharedEntryCompareDex);
         archiveBtn = findViewById(R.id.sharedEntryArchive);
+        saveDownloadBtn = findViewById(R.id.sharedEntrySaveDownload);
         saveBtn = findViewById(R.id.sharedEntrySave);
         locateHint = findViewById(R.id.sharedEntryLocateHint);
         textHint = findViewById(R.id.sharedEntryTextHint);
@@ -229,12 +233,63 @@ public class SharedEntryActivity extends BaseActivity {
             });
         }
 
-        parseIntent(getIntent());
+        locateBtn.setOnClickListener(v -> openLocate());
+        textBtn.setOnClickListener(v -> openTextEditor());
+        webPreviewBtn.setOnClickListener(v -> openWebPreview());
+        imageBtn.setOnClickListener(v -> openImageEditor());
+        mediaBtn.setOnClickListener(v -> openMediaPlayer());
+        hexBtn.setOnClickListener(v -> openHexEditor());
+        compareDexBtn.setOnClickListener(v -> openCompareDex());
+        archiveBtn.setOnClickListener(v -> openArchiveViewer());
+        if (saveDownloadBtn != null) {
+            saveDownloadBtn.setOnClickListener(v -> saveToDownloads());
+        }
+        saveBtn.setOnClickListener(v -> pickSaveFolder());
+
+        loadSharedIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent == null) return;
+        // Route a new share to the existing instance if reused.
+        setIntent(intent);
+        loadSharedIntent(intent);
+    }
+
+    /**
+     * Stops the work for the old intent and loads the new intent into this
+     * instance.
+     */
+    private void loadSharedIntent(Intent intent) {
+        loadGeneration++;
+        try {
+            if (resolveJob != null) resolveJob.cancel(true);
+        } catch (Exception ignored) {
+        }
+        try {
+            if (executor != null) executor.shutdownNow();
+        } catch (Exception ignored) {
+        }
+        try {
+            if (webPreviewExecutor != null) webPreviewExecutor.shutdownNow();
+        } catch (Exception ignored) {
+        }
+        items.clear();
+        selected = 0;
+        sourcePackage = null;
+        intentMime = null;
+        progress.setVisibility(View.GONE);
+        progress.setIndeterminate(false);
+        fileList.removeAllViews();
+
+        parseIntent(intent);
         if (uris.isEmpty() && (sharedText == null || sharedText.isEmpty())) {
             finish();
             return;
         }
-        sourcePackage = detectSourcePackage(getIntent());
+        sourcePackage = detectSourcePackage(intent);
         // Remember who handed us the file so the "app that shared this file"
         // installer-package mode can attribute an install back to them.
         InstallerConfig.setInitiatorPackage(this, sourcePackage);
@@ -255,19 +310,8 @@ public class SharedEntryActivity extends BaseActivity {
         }
 
         webPreviewExecutor = Executors.newSingleThreadExecutor();
-
         updateCapabilities();
         renderSelection();
-
-        locateBtn.setOnClickListener(v -> openLocate());
-        textBtn.setOnClickListener(v -> openTextEditor());
-        webPreviewBtn.setOnClickListener(v -> openWebPreview());
-        imageBtn.setOnClickListener(v -> openImageEditor());
-        mediaBtn.setOnClickListener(v -> openMediaPlayer());
-        hexBtn.setOnClickListener(v -> openHexEditor());
-        compareDexBtn.setOnClickListener(v -> openCompareDex());
-        archiveBtn.setOnClickListener(v -> openArchiveViewer());
-        saveBtn.setOnClickListener(v -> pickSaveFolder());
 
         try {
             PrivilegeManager.Shizuku.warmUp(this);
@@ -275,13 +319,21 @@ public class SharedEntryActivity extends BaseActivity {
         }
 
         // Resolve immediately on a worker thread; the UI is already visible.
+        final int generation = loadGeneration;
+        final List<ItemState> snapshot = new ArrayList<>(items);
+        final String source = sourcePackage;
         executor = Executors.newSingleThreadExecutor();
-        resolveJob = executor.submit(this::resolveAll);
+        resolveJob = executor.submit(() -> resolveAll(generation, snapshot, source));
+    }
+
+    private boolean isCurrentLoad(int generation) {
+        return generation == loadGeneration && !cancelled;
     }
 
     @Override
     protected void onDestroy() {
         cancelled = true;
+        loadGeneration++;
         try {
             if (resolveJob != null) resolveJob.cancel(true);
         } catch (Exception ignored) {
@@ -511,7 +563,7 @@ public class SharedEntryActivity extends BaseActivity {
 
     // ------------------------------------------------------------ resolving
 
-    private void resolveAll() {
+    private void resolveAll(int generation, List<ItemState> snapshot, String source) {
         // A rooted device that never enabled root mode still resolves content
         // uris as non-root. Arming here (only when the user opted in via the
         // startup toggle and never touched the mode prefs) keeps private
@@ -521,28 +573,32 @@ public class SharedEntryActivity extends BaseActivity {
         } catch (Exception ignored) {
         }
         // Fast meta first (one indexed query per uri), then the path lookup.
-        for (int i = 0; i < items.size() && !cancelled; i++) {
-            ItemState item = items.get(i);
+        for (int i = 0; i < snapshot.size() && isCurrentLoad(generation); i++) {
+            ItemState item = snapshot.get(i);
             queryMeta(item);
             final int index = i;
             AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
+                if (!isCurrentLoad(generation)) return;
                 if (index == selected) renderSelection();
                 renderFileList();
             });
         }
-        AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, this::updateCapabilities);
-        for (int i = 0; i < items.size() && !cancelled; i++) {
-            ItemState item = items.get(i);
+        AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
+            if (isCurrentLoad(generation)) updateCapabilities();
+        });
+        for (int i = 0; i < snapshot.size() && isCurrentLoad(generation); i++) {
+            ItemState item = snapshot.get(i);
             if (item.resolved != null && item.resolved.otherProfile) {
                 continue;
             }
             SharedPathResolver.Result r;
             try {
-                r = SharedPathResolver.resolve(this, item.uri, sourcePackage,
-                        item.name, item.size, () -> cancelled);
+                r = SharedPathResolver.resolve(this, item.uri, source,
+                        item.name, item.size, () -> !isCurrentLoad(generation));
             } catch (Exception e) {
                 r = new SharedPathResolver.Result();
             }
+            if (!isCurrentLoad(generation)) return;
             item.resolved = r;
             item.resolving = false;
             if (item.name == null || item.name.isEmpty()) item.name = r.displayName;
@@ -561,11 +617,13 @@ public class SharedEntryActivity extends BaseActivity {
             item.webPreviewChecked = false;
             final int index = i;
             AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
+                if (!isCurrentLoad(generation)) return;
                 if (index == selected) renderSelection();
                 renderFileList();
             });
         }
         AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
+            if (!isCurrentLoad(generation)) return;
             progress.setVisibility(View.GONE);
             progress.setIndeterminate(false);
             updateCapabilities();
@@ -573,7 +631,7 @@ public class SharedEntryActivity extends BaseActivity {
             renderSelection();
             renderFileList();
             String action = getIntent() != null ? getIntent().getAction() : null;
-            if (!cancelled && Intent.ACTION_VIEW.equals(action) && items.size() == 1) {
+            if (Intent.ACTION_VIEW.equals(action) && items.size() == 1) {
                 ItemState only = items.get(0);
                 if (isDexCompareFile(effectiveMime(only), extensionOf(only.name))) {
                     openCompareDex();
@@ -1124,13 +1182,16 @@ public class SharedEntryActivity extends BaseActivity {
     }
 
     private void inspectItemForWebPreview(ItemState item, SharedWebPreviewHelper.CandidateKind kind) {
-        if (webPreviewExecutor == null || webPreviewExecutor.isShutdown() || cancelled) return;
+        ExecutorService worker = webPreviewExecutor;
+        if (worker == null || worker.isShutdown() || cancelled) return;
+        final int generation = loadGeneration;
         item.webPreviewInspecting = true;
-        webPreviewExecutor.execute(() -> {
+        worker.execute(() -> {
             boolean eligible = false;
             boolean corrupt = false;
             String warning = null;
             try {
+                if (!isCurrentLoad(generation)) return;
                 if (kind == SharedWebPreviewHelper.CandidateKind.HTML_FILE) {
                     File readable = usableReadableFile(item);
                     if (readable != null) {
@@ -1189,12 +1250,13 @@ public class SharedEntryActivity extends BaseActivity {
             final boolean finalCorrupt = corrupt;
             final String finalWarning = warning;
             AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
+                if (!isCurrentLoad(generation)) return;
                 item.webPreviewInspecting = false;
                 item.webPreviewChecked = true;
                 item.webPreviewEligible = finalEligible;
                 item.webPreviewCorrupt = finalCorrupt;
                 item.webPreviewWarning = finalWarning;
-                if (!cancelled && item == current()) {
+                if (item == current()) {
                     updateWebPreviewCapability();
                 }
             });
@@ -1359,6 +1421,21 @@ public class SharedEntryActivity extends BaseActivity {
         pm.bindFuture(future);
     }
 
+    private void saveToDownloads() {
+        if (uris.isEmpty() && (sharedText == null || sharedText.isEmpty())) return;
+        File downloadDir = android.os.Environment.getExternalStoragePublicDirectory(
+                android.os.Environment.DIRECTORY_DOWNLOADS);
+        if (downloadDir == null) {
+            pickSaveFolder();
+            return;
+        }
+        if (!downloadDir.exists() && !downloadDir.mkdirs()) {
+            pickSaveFolder();
+            return;
+        }
+        saveToFolder(downloadDir);
+    }
+
     private void pickSaveFolder() {
         if (uris.isEmpty() && (sharedText == null || sharedText.isEmpty())) return;
         try {
@@ -1403,7 +1480,9 @@ public class SharedEntryActivity extends BaseActivity {
                     File dest = null;
                     boolean aborted = false;
                     try {
-                        String name = displayName(uri, n).replaceAll("[\\\\/:*?\"<>|]", "_");
+                        String rawName = displayName(uri, n).replaceAll("[\\\\/:*?\"<>|]", "_");
+                        String name = io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper
+                                .stripObfuscatedPackageSuffix(rawName);
                         dest = uniqueDest(dir, name);
                         try (InputStream in = getContentResolver().openInputStream(uri);
                              OutputStream os = new FileOutputStream(dest)) {

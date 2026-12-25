@@ -25,6 +25,7 @@ import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.VideoView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -55,6 +56,8 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -63,6 +66,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.Future;
 
+import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
+import io.github.abdurazaaqmohammed.feature.files.EntryDialogs;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveBrowseUtil;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingSession;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingStore;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
@@ -72,6 +80,7 @@ import io.github.codehasan.colorpicker.extensions.Extensions;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.ui.editor.NinePatchEditorDialog;
+import io.github.abdurazaaqmohammed.util.image.LivePhotoDetector;
 import io.github.abdurazaaqmohammed.util.ninepatch.NinePatchPng;
 
 public class ImageViewerActivity extends BaseActivity {
@@ -93,8 +102,33 @@ public class ImageViewerActivity extends BaseActivity {
     private boolean comicFitHeight;
     private int comicSpacingDp;
     private View btnComicOptions;
+    private View btnLivePhoto;
+    private VideoView liveVideoView;
+    private boolean livePhotoPlaying;
+    private boolean livePhotoPreparing;
+    private File extractedLiveVideo;
+    private static final LivePhotoDetector.Info NOT_LIVE_PHOTO = new LivePhotoDetector.Info(-1L, null, null);
+    private final Map<String, LivePhotoDetector.Info> livePhotoCache = new ConcurrentHashMap<>();
+
+    private static final int MAX_ZIP_CACHE_FILES = 24;
+    private static final long MAX_ZIP_CACHE_BYTES = 48L * 1024L * 1024L;
+    private static final long STALE_ZIP_DIR_MS = 24L * 60L * 60L * 1000L;
 
     private List<String> imagePaths;
+    private List<String> zipEntryPaths;
+    private List<String> zipEntryNames;
+    private File archiveZipFile;
+    private String archiveStartPath;
+    private String archiveStartEntry;
+    private String archiveOuterPath;
+    private String archiveOuterEntry;
+    private boolean archiveCanDeferDelete;
+    private volatile File zipSessionDir;
+    private final Object zipCacheLock = new Object();
+    private final Object zipExtractLock = new Object();
+    private final Map<String, String> zipPathToEntry = new ConcurrentHashMap<>();
+    private final LinkedHashMap<String, Long> zipDiskLru = new LinkedHashMap<>(32, 0.75f, true);
+    private long zipDiskBytes;
     private String stagedImagePath;
     private int currentIndex;
     private int pagerPage;
@@ -145,6 +179,22 @@ public class ImageViewerActivity extends BaseActivity {
         intent.putExtra("image_path", filePath);
         activity.startActivity(intent);
     }
+
+    public static void open(Activity activity, String filePath, File zipFile, String zipEntryPath) {
+        open(activity, filePath, zipFile, zipEntryPath, null, null);
+    }
+
+    public static void open(Activity activity, String filePath, File zipFile, String zipEntryPath,
+                            @Nullable String outerZipPath, @Nullable String outerEntryPath) {
+        Intent intent = new Intent(activity, ImageViewerActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        intent.putExtra("image_path", filePath);
+        if (zipFile != null) intent.putExtra("zip_path", zipFile.getAbsolutePath());
+        if (zipEntryPath != null) intent.putExtra("zip_entry", zipEntryPath);
+        if (outerZipPath != null) intent.putExtra("outer_zip_path", outerZipPath);
+        if (outerEntryPath != null) intent.putExtra("outer_zip_entry", outerEntryPath);
+        activity.startActivity(intent);
+    }
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -161,65 +211,31 @@ public class ImageViewerActivity extends BaseActivity {
         View btnInfo = findViewById(R.id.btnInfo);
 
         findViewById(R.id.btnDelete).setOnClickListener(v -> {
-            StringBuilder sb = new StringBuilder();
-            boolean multi = batchCheck.isChecked() && !checkedPositions.isEmpty();
-            String currPath, currName;
-            if (multi) {
-                currPath = null;
-                currName = null;
-                int size = checkedPositions.size();
-                for (int p : checkedPositions) {
-                    String s = imagePaths.get(p);
-                    sb.append(s.substring(s.lastIndexOf(File.separatorChar) + 1));
-                    if (p < size) sb.append(',').append(' ');
+            if (archiveZipFile != null) {
+                if (archiveCanDeferDelete) {
+                    confirmDeferredArchiveDelete();
                 }
-            } else {
-                currPath = imagePaths.get(currentIndex);
-                currName = currPath.substring(currPath.lastIndexOf(File.separatorChar) + 1);
-                sb.append(currName);
+                return;
             }
-            AlertDialog confirmDialog = DialogUtil.showHorizontal(BaseDialog.builder(this)
-                    .setTitle(R.string.confirm)
-                    .setMessage(getString(R.string.confirm_delete_f, sb))
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(R.string.delete, (dialog, which) -> {
-                        ProgressManager pm = new ProgressManager(this, false)
-                                .setOperation(R.string.delete)
-                                .setCancellable(true)
-                                .setHideable(false)
-                                .show();
-                        Future<?> future = AppExecutors.io().submit(() -> {
-                            try {
-                                if (multi) {
-                                    int size = checkedPositions.size();
-                                    int idx = 0;
-                                    for (int p : checkedPositions) {
-                                        if (pm.isCancelling() || Thread.currentThread().isInterrupted()) break;
-                                        String pathname = imagePaths.get(p);
-                                        pm.setText(getString(R.string.deleting, pathname.substring(pathname.lastIndexOf(File.separatorChar) + 1)));
-                                        pm.setProgress(idx, size);
-                                        pm.setItems(idx, size);
-                                        //noinspection ResultOfMethodCallIgnored
-                                        new File(pathname).delete();
-                                        idx++;
-                                        pm.setProgress(idx, size);
-                                        pm.setItems(idx, size);
-                                    }
-                                } else if (!pm.isCancelling() && !Thread.currentThread().isInterrupted()) {
-                                    pm.setText(getString(R.string.deleting, currName));
-                                    pm.setProgress(0, 1);
-                                    //noinspection ResultOfMethodCallIgnored
-                                    new File(currPath).delete();
-                                    pm.setProgress(1, 1);
-                                }
-                            } finally {
-                                pm.onFinished();
-                                pm.dismiss();
-                            }
-                        });
-                        pm.bindFuture(future);
-                    }));
-            applyChrome(confirmDialog);
+            boolean multi = batchCheck.isChecked() && !checkedPositions.isEmpty();
+            List<File> targets = new ArrayList<>();
+            StringBuilder sb = new StringBuilder();
+            if (multi) {
+                for (int p : checkedPositions) {
+                    if (p < 0 || p >= imagePaths.size()) continue;
+                    String s = imagePaths.get(p);
+                    targets.add(new File(s));
+                    if (sb.length() > 0) sb.append(", ");
+                    sb.append(s.substring(s.lastIndexOf(File.separatorChar) + 1));
+                }
+            } else if (currentIndex >= 0 && currentIndex < imagePaths.size()) {
+                String currPath = imagePaths.get(currentIndex);
+                targets.add(new File(currPath));
+                sb.append(currPath.substring(currPath.lastIndexOf(File.separatorChar) + 1));
+            }
+            if (targets.isEmpty()) return;
+            EntryDialogs.confirmDeletePlainFiles(this, targets, sb.toString(),
+                    this::onImagesDeleted);
         });
 
         String startPath = getIntent().getStringExtra("image_path");
@@ -227,14 +243,44 @@ public class ImageViewerActivity extends BaseActivity {
             finish();
             return;
         }
+        String zipPath = getIntent().getStringExtra("zip_path");
+        String zipEntry = getIntent().getStringExtra("zip_entry");
+        if (zipPath != null && zipEntry != null) {
+            archiveZipFile = new File(zipPath);
+            archiveStartPath = startPath;
+            archiveStartEntry = zipEntry;
+            archiveOuterPath = getIntent().getStringExtra("outer_zip_path");
+            archiveOuterEntry = getIntent().getStringExtra("outer_zip_entry");
+            archiveCanDeferDelete = ArchiveStagingStore.shouldStage(this, archiveZipFile);
+            File session = new File(getCacheDir(),
+                    "viewer_zip_" + System.currentTimeMillis() + "_" + System.identityHashCode(this));
+            //noinspection ResultOfMethodCallIgnored
+            session.mkdirs();
+            zipSessionDir = session;
+            pruneOldZipSessionsAsync(getCacheDir(), session);
+            zipPathToEntry.put(startPath, zipEntry);
+        }
         if (PrivilegeManager.Staging.isStagingPath(this, startPath)) {
             stagedImagePath = startPath;
+            if (!archiveCanDeferDelete) {
+                View btnDelete = findViewById(R.id.btnDelete);
+                if (btnDelete != null) btnDelete.setVisibility(View.GONE);
+            }
+        }
+        if (archiveZipFile != null && !archiveCanDeferDelete) {
+            // Non-staged archives stay read-only in the viewer.
             View btnDelete = findViewById(R.id.btnDelete);
             if (btnDelete != null) btnDelete.setVisibility(View.GONE);
         }
 
         imagePaths = new ArrayList<>();
         imagePaths.add(startPath);
+        if (archiveZipFile != null) {
+            zipEntryPaths = new ArrayList<>();
+            zipEntryPaths.add(archiveStartEntry);
+            zipEntryNames = new ArrayList<>();
+            zipEntryNames.add(entryBaseName(archiveStartEntry));
+        }
         currentIndex = 0;
         if (savedInstanceState != null) {
             restoredIndex = savedInstanceState.getInt(STATE_CURRENT_INDEX, -1);
@@ -273,7 +319,11 @@ public class ImageViewerActivity extends BaseActivity {
 
         ZoomPagerLayoutManager pagerLayout = new ZoomPagerLayoutManager(this);
         pager.setLayoutManager(pagerLayout);
-        pagerAdapter = new ImagePagerAdapter(imagePaths, imageDims, imageCacheEpoch);
+        pagerAdapter = new ImagePagerAdapter(imagePaths, imageDims, imageCacheEpoch,
+                this::ensureZipPageReady,
+                pos -> {
+                    if (currentIndex == pos) updateForPosition(pos);
+                });
         pagerAdapter.restoredIndex = restoredIndex;
         pagerAdapter.restoredZoom = restoredZoom;
         pager.setAdapter(pagerAdapter);
@@ -301,6 +351,20 @@ public class ImageViewerActivity extends BaseActivity {
         });
         btnComicOptions = findViewById(R.id.btnComicOptions);
         btnComicOptions.setOnClickListener(v -> showComicOptions());
+        btnLivePhoto = findViewById(R.id.btnLivePhoto);
+        liveVideoView = findViewById(R.id.liveVideoView);
+        if (btnLivePhoto != null) {
+            btnLivePhoto.setOnClickListener(v -> toggleLivePhotoPlayback());
+        }
+        if (liveVideoView != null) {
+            liveVideoView.setOnClickListener(v -> stopLivePhoto());
+            liveVideoView.setOnCompletionListener(mp -> stopLivePhoto());
+            liveVideoView.setOnErrorListener((mp, what, extra) -> {
+                stopLivePhoto();
+                showError(getString(R.string.live_photo_failed));
+                return true;
+            });
+        }
 
         pager.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -519,7 +583,263 @@ public class ImageViewerActivity extends BaseActivity {
         }
     }
 
+    private static String entryBaseName(String entryPath) {
+        if (entryPath == null) return "";
+        int s = entryPath.lastIndexOf('/');
+        return s >= 0 ? entryPath.substring(s + 1) : entryPath;
+    }
+
+    private void pruneOldZipSessionsAsync(File cacheDir, File keep) {
+        AppExecutors.io().execute(() -> {
+            File[] children = cacheDir.listFiles();
+            if (children == null) return;
+            long cutoff = System.currentTimeMillis() - STALE_ZIP_DIR_MS;
+            for (File child : children) {
+                if (!child.isDirectory() || child.equals(keep)) continue;
+                if (!child.getName().startsWith("viewer_zip_")) continue;
+                if (child.lastModified() >= cutoff) continue;
+                FileUtils.deleteTree(child, null);
+            }
+        });
+    }
+
+    private boolean ensureZipPageReady(String path, int position) {
+        if (archiveZipFile == null) return true;
+        File out = new File(path);
+        if (path.equals(archiveStartPath)) {
+            return out.isFile() && out.length() > 0;
+        }
+        String entryPath = zipPathToEntry.get(path);
+        if (entryPath == null) {
+            return out.isFile() && out.length() > 0;
+        }
+        synchronized (zipCacheLock) {
+            if (out.isFile() && out.length() > 0) {
+                // Touch entry in access-ordered LRU map so recent swipes stay cached.
+                long len = out.length();
+                Long prev = zipDiskLru.put(path, len);
+                if (prev == null) zipDiskBytes += len;
+                return true;
+            }
+            zipDiskLru.remove(path);
+        }
+        File sessionDir = zipSessionDir;
+        if (sessionDir == null || (!sessionDir.isDirectory() && !sessionDir.mkdirs())) {
+            return false;
+        }
+        File tmp = new File(sessionDir, out.getName() + ".part");
+        boolean extracted = false;
+        synchronized (zipExtractLock) {
+            if (zipSessionDir == null || isFinishing() || isDestroyed()) {
+                return false;
+            }
+            if (out.isFile() && out.length() > 0) {
+                extracted = true;
+            } else {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+                try {
+                    ArchiveBrowseUtil.extractEntry(archiveZipFile, entryPath, tmp,
+                            ArchiveBrowseUtil.getCachedPassword(archiveZipFile));
+                    if (tmp.isFile() && tmp.length() > 0) {
+                        if (out.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            out.delete();
+                        }
+                        extracted = tmp.renameTo(out);
+                    }
+                } catch (Exception ignored) {
+                    extracted = false;
+                } finally {
+                    if (!extracted) {
+                        //noinspection ResultOfMethodCallIgnored
+                        tmp.delete();
+                    }
+                }
+            }
+        }
+        if (!extracted) return false;
+        long len = out.length();
+        Set<String> protectedPaths = new HashSet<>();
+        int center = currentIndex >= 0 ? currentIndex : position;
+        for (int idx = Math.max(0, center - 1); idx <= Math.min(imagePaths.size() - 1, center + 1); idx++) {
+            try {
+                protectedPaths.add(imagePaths.get(idx));
+            } catch (IndexOutOfBoundsException ignored) {
+            }
+        }
+        protectedPaths.add(path);
+        synchronized (zipCacheLock) {
+            Long prev = zipDiskLru.put(path, len);
+            zipDiskBytes += len - (prev != null ? prev : 0L);
+            evictZipCacheLocked(protectedPaths);
+        }
+        return true;
+    }
+
+    private void evictZipCacheLocked(Set<String> protectedPaths) {
+        if (zipDiskLru.size() <= MAX_ZIP_CACHE_FILES && zipDiskBytes <= MAX_ZIP_CACHE_BYTES) return;
+        Iterator<Map.Entry<String, Long>> it = zipDiskLru.entrySet().iterator();
+        while (it.hasNext()
+                && (zipDiskLru.size() > MAX_ZIP_CACHE_FILES || zipDiskBytes > MAX_ZIP_CACHE_BYTES)) {
+            Map.Entry<String, Long> e = it.next();
+            String cachedPath = e.getKey();
+            if (protectedPaths.contains(cachedPath) || cachedPath.equals(archiveStartPath)) continue;
+            long size = e.getValue() != null ? e.getValue() : 0L;
+            it.remove();
+            zipDiskBytes = Math.max(0L, zipDiskBytes - size);
+            //noinspection ResultOfMethodCallIgnored
+            new File(cachedPath).delete();
+        }
+    }
+
+    private void confirmDeferredArchiveDelete() {
+        if (archiveZipFile == null || zipEntryPaths == null || zipEntryNames == null) return;
+        boolean multi = batchCheck.isChecked() && !checkedPositions.isEmpty();
+        List<Integer> selected = new ArrayList<>();
+        if (multi) {
+            for (int p : checkedPositions) {
+                if (p >= 0 && p < imagePaths.size() && p < zipEntryPaths.size()) selected.add(p);
+            }
+        } else if (currentIndex >= 0 && currentIndex < imagePaths.size() && currentIndex < zipEntryPaths.size()) {
+            selected.add(currentIndex);
+        }
+        if (selected.isEmpty()) return;
+        List<String> entryPaths = new ArrayList<>(selected.size());
+        List<File> filesToRemove = new ArrayList<>(selected.size());
+        StringBuilder sb = new StringBuilder();
+        for (int p : selected) {
+            entryPaths.add(zipEntryPaths.get(p));
+            filesToRemove.add(new File(imagePaths.get(p)));
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(p < zipEntryNames.size() ? zipEntryNames.get(p) : entryBaseName(zipEntryPaths.get(p)));
+        }
+        Runnable stageAction = () -> AppExecutors.io().execute(() -> {
+            try {
+                ArchiveStagingSession session = ArchiveStagingStore.getOrCreateSession(
+                        getCacheDir(), archiveZipFile, archiveOuterPath, archiveOuterEntry);
+                for (String ep : entryPaths) {
+                    session.stageDelete(ep, false);
+                }
+                int pending = session.pendingCount();
+                for (File f : filesToRemove) {
+                    String path = f.getAbsolutePath();
+                    zipPathToEntry.remove(path);
+                    synchronized (zipCacheLock) {
+                        Long removedBytes = zipDiskLru.remove(path);
+                        if (removedBytes != null) {
+                            zipDiskBytes = Math.max(0L, zipDiskBytes - removedBytes);
+                        }
+                    }
+                    if (!path.equals(archiveStartPath)) {
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                    }
+                }
+                AppExecutors.runOnUiIfAlive(ImageViewerActivity.this, () -> {
+                    for (File f : filesToRemove) {
+                        if (pagerAdapter != null) pagerAdapter.invalidate(f.getAbsolutePath());
+                    }
+                    onImagesDeleted(filesToRemove);
+                    if (!isFinishing() && pending > 0) {
+                        MpFeedback.show(ImageViewerActivity.this,
+                                getString(R.string.archive_staged_notice, pending),
+                                findViewById(R.id.bottomBar));
+                    }
+                });
+            } catch (Exception e) {
+                AppExecutors.runOnUiIfAlive(ImageViewerActivity.this,
+                        () -> new ErrorUtil(ImageViewerActivity.this).showError(e));
+            }
+        });
+        if (!UiPrefs.confirmDelete(this)) {
+            stageAction.run();
+            return;
+        }
+        AlertDialog dialog = DialogUtil.showHorizontal(BaseDialog.builder(this)
+                .setTitle(R.string.warning)
+                .setMessage(getString(R.string.confirm_delete_f, sb))
+                .setPositiveButton(R.string.yes, (d, w) -> stageAction.run())
+                .setNegativeButton(android.R.string.cancel, null));
+        applyChrome(dialog);
+    }
+
+    private void loadZipSiblingPathsAsync(File zipFile, String entryPath, String startPath) {
+        AppExecutors.io().execute(() -> {
+            List<ArchiveBrowseUtil.RawEntry> entries;
+            try {
+                entries = ArchiveBrowseUtil.listEntries(zipFile,
+                        ArchiveBrowseUtil.getCachedPassword(zipFile));
+                ArchiveStagingSession session = ArchiveStagingStore.getSession(zipFile);
+                if (session != null) {
+                    entries = ArchiveStagingStore.applyOverlay(session, entries);
+                }
+            } catch (Exception e) {
+                return;
+            }
+            int slash = entryPath.lastIndexOf('/');
+            String parent = slash >= 0 ? entryPath.substring(0, slash) : "";
+            File sessionDir = zipSessionDir;
+            if (sessionDir == null) return;
+            List<String> paths = new ArrayList<>();
+            List<String> entryList = new ArrayList<>();
+            List<String> names = new ArrayList<>();
+            int idx = -1;
+            int seq = 0;
+            for (ArchiveBrowseUtil.RawEntry re : entries) {
+                if (re.isDirectory()) continue;
+                String p = re.path();
+                int s = p.lastIndexOf('/');
+                String entryParent = s >= 0 ? p.substring(0, s) : "";
+                if (!entryParent.equals(parent)) continue;
+                String base = s >= 0 ? p.substring(s + 1) : p;
+                if (!FileUtils.isImageFile(base) && !p.equals(entryPath)) continue;
+                if (p.equals(entryPath)) {
+                    idx = paths.size();
+                    paths.add(startPath);
+                    entryList.add(p);
+                    names.add(base);
+                    zipPathToEntry.put(startPath, p);
+                } else {
+                    // Reserve deterministic cache paths without extracting upfront;
+                    // pages extract lazily on swipe and stay in the bounded LRU cache.
+                    String safe = String.format(Locale.ROOT, "%04d_%x_%s", seq++,
+                            p.hashCode(), base.replaceAll("[^a-zA-Z0-9._-]", "_"));
+                    File out = new File(sessionDir, safe);
+                    String outPath = out.getAbsolutePath();
+                    paths.add(outPath);
+                    entryList.add(p);
+                    names.add(base);
+                    zipPathToEntry.put(outPath, p);
+                }
+            }
+            if (idx < 0 || paths.size() <= 1) return;
+            final int index = idx;
+            AppExecutors.runOnUiIfAlive(ImageViewerActivity.this, () -> {
+                if (imagePaths == null || imagePaths.size() > 1) return;
+                imagePaths.clear();
+                imagePaths.addAll(paths);
+                zipEntryPaths = new ArrayList<>(entryList);
+                zipEntryNames = new ArrayList<>(names);
+                currentIndex = index;
+                pagerPage = index;
+                if (restoredIndex >= 0) {
+                    currentIndex = Math.min(restoredIndex, paths.size() - 1);
+                    restoredIndex = -1;
+                }
+                pagerAdapter.notifyDataSetChanged();
+                pager.scrollToPosition(currentIndex);
+                pagerPage = currentIndex;
+                updateForPosition(currentIndex);
+            });
+        });
+    }
+
     private void loadImagePathsAsync(File startFile) {
+        if (archiveZipFile != null && archiveStartEntry != null) {
+            loadZipSiblingPathsAsync(archiveZipFile, archiveStartEntry, startFile.getAbsolutePath());
+            return;
+        }
         if (PrivilegeManager.Staging.isStagingFile(this, startFile)) return;
         AppExecutors.io().execute(() -> {
             List<String> scanned = new ArrayList<>();
@@ -586,7 +906,22 @@ public class ImageViewerActivity extends BaseActivity {
     }
 
     @Override
+    protected void onPause() {
+        stopLivePhoto();
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
+        stopLivePhoto();
+        if (isFinishing() && extractedLiveVideo != null) {
+            try {
+                //noinspection ResultOfMethodCallIgnored
+                extractedLiveVideo.delete();
+            } catch (Exception ignored) {
+            }
+            extractedLiveVideo = null;
+        }
         if (isFinishing() && stagedImagePath != null) {
             final File stagedFile = new File(stagedImagePath);
             final Context appCtx = getApplicationContext();
@@ -597,6 +932,15 @@ public class ImageViewerActivity extends BaseActivity {
                         stagedFile.delete();
                     }
                 } catch (Exception ignored) {
+                }
+            });
+        }
+        if (isFinishing() && zipSessionDir != null) {
+            final File dir = zipSessionDir;
+            zipSessionDir = null;
+            AppExecutors.io().execute(() -> {
+                synchronized (zipExtractLock) {
+                    FileUtils.deleteTree(dir, null);
                 }
             });
         }
@@ -643,7 +987,11 @@ public class ImageViewerActivity extends BaseActivity {
         String displayPath = logicalPathFor(path);
         File file = new File(path);
         File displayFile = new File(displayPath);
-        titleText.setText(displayFile.getName());
+        if (zipEntryNames != null && pos >= 0 && pos < zipEntryNames.size()) {
+            titleText.setText(zipEntryNames.get(pos));
+        } else {
+            titleText.setText(displayFile.getName());
+        }
         counterText.setText((pos + 1) + "/" + imagePaths.size());
 
         String modDate = "";
@@ -662,17 +1010,19 @@ public class ImageViewerActivity extends BaseActivity {
             subtitleText.setText(modDate + (resolution.isEmpty() ? "" : "  " + resolution));
         } else {
             subtitleText.setText(modDate);
-            final String requestedPath = path;
-            AppExecutors.io().execute(() -> {
-                int[] loaded = readImageDims(requestedPath);
-                imageDims.put(requestedPath, loaded != null ? loaded : new int[]{0, 0});
-                AppExecutors.runOnUiIfAlive(ImageViewerActivity.this, () -> {
-                    if (currentIndex >= 0 && currentIndex < imagePaths.size()
-                            && imagePaths.get(currentIndex).equals(requestedPath)) {
-                        updateForPosition(currentIndex);
-                    }
+            if (file.isFile()) {
+                final String requestedPath = path;
+                AppExecutors.io().execute(() -> {
+                    int[] loaded = readImageDims(requestedPath);
+                    imageDims.put(requestedPath, loaded != null ? loaded : new int[]{0, 0});
+                    AppExecutors.runOnUiIfAlive(ImageViewerActivity.this, () -> {
+                        if (currentIndex >= 0 && currentIndex < imagePaths.size()
+                                && imagePaths.get(currentIndex).equals(requestedPath)) {
+                            updateForPosition(currentIndex);
+                        }
+                    });
                 });
-            });
+            }
         }
 
         boolean checked = checkedPositions.contains(pos);
@@ -682,6 +1032,107 @@ public class ImageViewerActivity extends BaseActivity {
             if (isChecked) checkedPositions.add(pos);
             else checkedPositions.remove(pos);
         });
+
+        updateLivePhotoButton(path);
+    }
+
+    private void updateLivePhotoButton(String path) {
+        if (btnLivePhoto == null) return;
+        stopLivePhoto();
+        LivePhotoDetector.Info cached = livePhotoCache.get(path);
+        if (cached != null) {
+            btnLivePhoto.setVisibility(cached != NOT_LIVE_PHOTO ? View.VISIBLE : View.GONE);
+            return;
+        }
+        if (!new File(path).isFile()) {
+            btnLivePhoto.setVisibility(View.GONE);
+            return;
+        }
+        btnLivePhoto.setVisibility(View.GONE);
+        final String requestedPath = path;
+        AppExecutors.io().execute(() -> {
+            LivePhotoDetector.Info detected = LivePhotoDetector.detect(new File(requestedPath));
+            livePhotoCache.put(requestedPath, detected != null ? detected : NOT_LIVE_PHOTO);
+            AppExecutors.runOnUiIfAlive(ImageViewerActivity.this, () -> {
+                if (currentIndex >= 0 && currentIndex < imagePaths.size()
+                        && imagePaths.get(currentIndex).equals(requestedPath)) {
+                    btnLivePhoto.setVisibility(detected != null ? View.VISIBLE : View.GONE);
+                }
+            });
+        });
+    }
+
+    private void toggleLivePhotoPlayback() {
+        if (livePhotoPlaying) {
+            stopLivePhoto();
+            return;
+        }
+        if (livePhotoPreparing) return;
+        if (currentIndex < 0 || currentIndex >= imagePaths.size() || liveVideoView == null) return;
+        final String path = imagePaths.get(currentIndex);
+        LivePhotoDetector.Info info = livePhotoCache.get(path);
+        if (info == null || info == NOT_LIVE_PHOTO) return;
+        if (info.isSidecar()) {
+            startLiveVideo(info.sidecarFile);
+            return;
+        }
+        final File srcFile = new File(path);
+        livePhotoPreparing = true;
+        AppExecutors.io().execute(() -> {
+            try {
+                File cacheDir = new File(getCacheDir(), "live_photo_cache");
+                String ext = "video/quicktime".equals(info.mime) ? ".mov" : ".mp4";
+                File out = new File(cacheDir, Math.abs(path.hashCode()) + ext);
+                LivePhotoDetector.extractEmbeddedVideo(srcFile, info, out);
+                AppExecutors.runOnUiIfAlive(ImageViewerActivity.this, () -> {
+                    livePhotoPreparing = false;
+                    if (currentIndex >= 0 && currentIndex < imagePaths.size()
+                            && imagePaths.get(currentIndex).equals(path)) {
+                        if (extractedLiveVideo != null && !extractedLiveVideo.equals(out)) {
+                            //noinspection ResultOfMethodCallIgnored
+                            extractedLiveVideo.delete();
+                        }
+                        extractedLiveVideo = out;
+                        startLiveVideo(out);
+                    }
+                });
+            } catch (Exception e) {
+                AppExecutors.runOnUiIfAlive(ImageViewerActivity.this, () -> {
+                    livePhotoPreparing = false;
+                    showError(getString(R.string.live_photo_failed));
+                });
+            }
+        });
+    }
+
+    private void startLiveVideo(File videoFile) {
+        if (liveVideoView == null || videoFile == null || !videoFile.isFile()) return;
+        livePhotoPlaying = true;
+        if (btnLivePhoto != null) {
+            btnLivePhoto.setContentDescription(getString(R.string.live_photo_stop));
+        }
+        pager.setVisibility(View.INVISIBLE);
+        liveVideoView.setVisibility(View.VISIBLE);
+        liveVideoView.setVideoPath(videoFile.getAbsolutePath());
+        liveVideoView.start();
+    }
+
+    private void stopLivePhoto() {
+        livePhotoPreparing = false;
+        if (liveVideoView != null) {
+            try {
+                liveVideoView.stopPlayback();
+            } catch (Exception ignored) {
+            }
+            liveVideoView.setVisibility(View.GONE);
+        }
+        if (pager != null && pager.getVisibility() != View.VISIBLE) {
+            pager.setVisibility(View.VISIBLE);
+        }
+        livePhotoPlaying = false;
+        if (btnLivePhoto != null) {
+            btnLivePhoto.setContentDescription(getString(R.string.live_photo_play));
+        }
     }
 
     private void showProperties(int pos) {
@@ -700,8 +1151,15 @@ public class ImageViewerActivity extends BaseActivity {
         }
 
         StringBuilder sb = new StringBuilder();
-        sb.append("File: ").append(displayFile.getName()).append("\n");
-        sb.append("Path: ").append(displayFile.getAbsolutePath()).append("\n");
+        if (archiveZipFile != null && zipEntryNames != null && zipEntryPaths != null
+                && pos < zipEntryNames.size() && pos < zipEntryPaths.size()) {
+            sb.append("File: ").append(zipEntryNames.get(pos)).append("\n");
+            sb.append("Path: ").append(archiveZipFile.getName()).append("!")
+                    .append(zipEntryPaths.get(pos)).append("\n");
+        } else {
+            sb.append("File: ").append(displayFile.getName()).append("\n");
+            sb.append("Path: ").append(displayFile.getAbsolutePath()).append("\n");
+        }
         sb.append("Size: ").append(formatFileSize(size)).append("\n");
 
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
@@ -761,6 +1219,44 @@ public class ImageViewerActivity extends BaseActivity {
         applyChrome(propertiesDialog);
     }
 
+    private void onImagesDeleted(List<File> deleted) {
+        Set<String> removed = new HashSet<>();
+        for (File f : deleted) removed.add(f.getAbsolutePath());
+        List<String> kept = new ArrayList<>();
+        List<String> keptEntryPaths = zipEntryPaths != null ? new ArrayList<>() : null;
+        List<String> keptNames = zipEntryNames != null ? new ArrayList<>() : null;
+        for (int i = 0; i < imagePaths.size(); i++) {
+            String p = imagePaths.get(i);
+            if (!removed.contains(p)) {
+                kept.add(p);
+                if (keptEntryPaths != null && i < zipEntryPaths.size()) keptEntryPaths.add(zipEntryPaths.get(i));
+                if (keptNames != null && i < zipEntryNames.size()) keptNames.add(zipEntryNames.get(i));
+            }
+        }
+        if (kept.isEmpty()) {
+            finish();
+            return;
+        }
+        Set<Integer> remapped = new HashSet<>();
+        for (int p : checkedPositions) {
+            if (p >= 0 && p < imagePaths.size()) {
+                int idx = kept.indexOf(imagePaths.get(p));
+                if (idx >= 0) remapped.add(idx);
+            }
+        }
+        checkedPositions.clear();
+        checkedPositions.addAll(remapped);
+        imagePaths.clear();
+        imagePaths.addAll(kept);
+        if (keptEntryPaths != null) zipEntryPaths = keptEntryPaths;
+        if (keptNames != null) zipEntryNames = keptNames;
+        currentIndex = Math.max(0, Math.min(currentIndex, imagePaths.size() - 1));
+        pagerPage = currentIndex;
+        if (pagerAdapter != null) pagerAdapter.notifyDataSetChanged();
+        if (pager != null) pager.scrollToPosition(currentIndex);
+        updateForPosition(currentIndex);
+    }
+
     private String formatFileSize(long bytes) {
         if (bytes < 1024) return bytes + " B";
         if (bytes < 1024 * 1024) return String.format(Locale.US, "%.1f KB", bytes / 1024f);
@@ -775,10 +1271,36 @@ public class ImageViewerActivity extends BaseActivity {
 
     private void shareOrOpenImages(String action, String title, List<Integer> positions) {
         if (positions.isEmpty()) return;
+        List<String> targetPaths = new ArrayList<>(positions.size());
+        List<Integer> targetPositions = new ArrayList<>(positions.size());
+        boolean needsExtract = false;
+        for (int p : positions) {
+            if (p >= 0 && p < imagePaths.size()) {
+                String path = imagePaths.get(p);
+                targetPaths.add(path);
+                targetPositions.add(p);
+                if (archiveZipFile != null && !new File(path).isFile()) needsExtract = true;
+            }
+        }
+        if (targetPaths.isEmpty()) return;
+        if (needsExtract) {
+            AppExecutors.io().execute(() -> {
+                for (int i = 0; i < targetPaths.size(); i++) {
+                    ensureZipPageReady(targetPaths.get(i), targetPositions.get(i));
+                }
+                AppExecutors.runOnUiIfAlive(ImageViewerActivity.this,
+                        () -> launchShareOrOpen(action, title, targetPaths));
+            });
+            return;
+        }
+        launchShareOrOpen(action, title, targetPaths);
+    }
+
+    private void launchShareOrOpen(String action, String title, List<String> targetPaths) {
         try {
-            ArrayList<Uri> uris = new ArrayList<>(positions.size());
-            for (int p : positions) {
-                if (p >= 0 && p < imagePaths.size()) uris.add(getFileUri(imagePaths.get(p)));
+            ArrayList<Uri> uris = new ArrayList<>(targetPaths.size());
+            for (String path : targetPaths) {
+                if (new File(path).isFile()) uris.add(getFileUri(path));
             }
             if (uris.isEmpty()) return;
             Intent intent;
@@ -1043,12 +1565,22 @@ public class ImageViewerActivity extends BaseActivity {
         }
     }
 
+    private interface PagePreparer {
+        boolean prepare(String path, int position);
+    }
+
+    private interface PageDecodedListener {
+        void onDecoded(int position);
+    }
+
     private static class ImagePagerAdapter extends RecyclerView.Adapter<ImagePagerAdapter.ViewHolder> {
         int restoredIndex = -1;
         float[] restoredZoom;
         private final List<String> paths;
         private final Map<String, int[]> dims;
         private final AtomicInteger epoch;
+        private final PagePreparer preparer;
+        private final PageDecodedListener decodedListener;
         private final Handler mainHandler = new Handler(Looper.getMainLooper());
         private final LruCache<String, Bitmap> bitmapCache;
         private final Set<String> inFlight = new HashSet<>();
@@ -1056,10 +1588,13 @@ public class ImageViewerActivity extends BaseActivity {
         private boolean comicMode;
         private boolean comicFitHeight;
 
-        ImagePagerAdapter(List<String> paths, Map<String, int[]> dims, AtomicInteger epoch) {
+        ImagePagerAdapter(List<String> paths, Map<String, int[]> dims, AtomicInteger epoch,
+                          PagePreparer preparer, PageDecodedListener decodedListener) {
             this.paths = paths;
             this.dims = dims;
             this.epoch = epoch;
+            this.preparer = preparer;
+            this.decodedListener = decodedListener;
             int maxBytes = (int) Math.min(64L * 1024L * 1024L,
                     Math.max(8L * 1024L * 1024L, Runtime.getRuntime().maxMemory() / 6L));
             this.bitmapCache = new LruCache<>(maxBytes) {
@@ -1164,7 +1699,9 @@ public class ImageViewerActivity extends BaseActivity {
             AppExecutors.io().execute(() -> {
                 Bitmap decoded = null;
                 try {
-                    decoded = decodeSampled(path, 2048);
+                    if (preparer == null || preparer.prepare(path, position)) {
+                        decoded = decodeSampled(path, 2048);
+                    }
                 } catch (Throwable ignored) {
                 }
                 final Bitmap result = decoded;
@@ -1189,6 +1726,9 @@ public class ImageViewerActivity extends BaseActivity {
                     if (target != null && path.equals(target.boundPath)) {
                         target.row.setImageSize(result.getWidth(), result.getHeight());
                         applyBitmap(target, position, result);
+                    }
+                    if (decodedListener != null) {
+                        decodedListener.onDecoded(position);
                     }
                 });
             });

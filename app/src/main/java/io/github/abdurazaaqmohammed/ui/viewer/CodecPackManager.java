@@ -38,11 +38,13 @@ public final class CodecPackManager {
 
     static String abi() { return CodecPackFiles.chooseAbi(Build.SUPPORTED_ABIS, Process.is64Bit()); }
 
-    static File directory(Context context) {
+    public static File directory(Context context) {
         return new File(context.getNoBackupFilesDir(), "codecs/libvlc-" + CodecPackFiles.VERSION + "/" + abi());
     }
 
     public static boolean isLoaded() { return loaded; }
+
+    public static long archiveBytes() { return CodecPackFiles.ARCHIVE_BYTES; }
 
     /** Cheap hint only; ensureLoaded always verifies every native library before execution. */
     public static boolean isInstalled(Context context) {
@@ -89,7 +91,8 @@ public final class CodecPackManager {
             download(context, archive, progress);
             checkCancelled();
             if (!CodecPackFiles.matches(archive, CodecPackFiles.ARCHIVE_SHA256)) throw new IOException("Codec download failed checksum verification");
-            CodecPackFiles.extract(archive, staging, abi);
+            checkCancelled();
+            CodecPackFiles.extract(archive, staging, abi, progress);
             checkCancelled();
             if (!CodecPackFiles.verified(staging, abi)) throw new IOException("Extracted codecs failed checksum verification");
             for (String name : CodecPackFiles.LIBRARIES) {

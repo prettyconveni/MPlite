@@ -29,7 +29,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="16dp"
+                app:cardCornerRadius="@dimen/mp_radius_md"
                 app:cardElevation="0dp">
 
                 <LinearLayout
@@ -79,7 +79,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="16dp"
+                app:cardCornerRadius="@dimen/mp_radius_md"
                 app:cardElevation="0dp">
 
                 <LinearLayout
@@ -137,7 +137,7 @@
                 android:layout_marginTop="16dp"
                 android:visibility="gone"
                 app:cardElevation="0dp"
-                app:cardCornerRadius="8dp"
+                app:cardCornerRadius="@dimen/mp_radius_md"
                 app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
                 app:strokeWidth="1dp"
                 app:strokeColor="?attr/colorOutlineVariant">
@@ -218,7 +218,7 @@
                 android:visibility="gone"
                 app:icon="@drawable/ic_package"
                 app:iconGravity="textStart"
-                android:text="@string/shared_entry_apk_silent_install" />
+                android:text="@string/installerx_opt_silent_bg" />
 
             <TextView
                 android:id="@+id/sharedEntryInstallHint"
@@ -374,6 +374,15 @@
                 android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp"
                 android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/sharedEntrySaveDownload"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:icon="@drawable/save_24px"
+                app:iconGravity="textStart"
+                android:text="@string/shared_entry_save_download" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/sharedEntrySave"

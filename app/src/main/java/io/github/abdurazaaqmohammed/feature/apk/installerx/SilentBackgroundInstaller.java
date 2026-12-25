@@ -380,6 +380,7 @@ public final class SilentBackgroundInstaller {
                     .setAutoCancel(true);
             if (contentIntent != null) {
                 b.setContentIntent(contentIntent);
+                b.addAction(0, context.getString(R.string.installerx_launch_app), contentIntent);
             }
             nm.notify(id + 10000, b.build());
         } catch (SecurityException ignored) {

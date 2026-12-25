@@ -24,6 +24,7 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -52,6 +53,7 @@ import io.github.abdurazaaqmohammed.feature.apk.InstallerConfig;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import io.github.abdurazaaqmohammed.ui.common.views.ResponsiveButtonBar;
 
@@ -135,6 +137,8 @@ public final class InstallerXDialog {
         });
         try {
             dialog.show();
+            DialogUtil.makeFullscreen(dialog);
+            DialogUtil.applyAppFont(dialog);
         } catch (Throwable t) {
             if (sActiveDialog != null && sActiveDialog.get() == dialog) {
                 sActiveDialog = null;
@@ -181,15 +185,19 @@ public final class InstallerXDialog {
         body.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(body);
 
-        // 1. Header: icon + app label + package name + container badge
+        // 1. App Info Card: icon + label + package + version + sdk/size + signature
+        LinearLayout infoCardBody = new LinearLayout(ctx);
+        infoCardBody.setOrientation(LinearLayout.VERTICAL);
+        infoCardBody.setPadding(dp(ctx, 16), dp(ctx, 16), dp(ctx, 16), dp(ctx, 14));
+
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
 
         ImageView iconView = new ImageView(ctx);
-        int iconSize = dp(ctx, 48);
+        int iconSize = dp(ctx, 52);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(iconSize, iconSize);
-        ilp.setMarginEnd(dp(ctx, 12));
+        ilp.setMarginEnd(dp(ctx, 14));
         if (analysis.getIcon() != null) {
             iconView.setImageDrawable(analysis.getIcon());
         } else {
@@ -202,19 +210,20 @@ public final class InstallerXDialog {
         titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView appNameView = new TextView(ctx);
         appNameView.setText(analysis.getAppLabel());
-        appNameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        appNameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         appNameView.setTypeface(Typeface.DEFAULT_BOLD);
+        appNameView.setTextColor(colorOnSurface(ctx));
         titleCol.addView(appNameView);
 
         TextView pkgView = new TextView(ctx);
         pkgView.setText(analysis.getPackageName() + " · " + analysis.getContainerType().name());
         pkgView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        pkgView.setAlpha(0.72f);
+        pkgView.setTextColor(colorOnSurfaceVariant(ctx));
         pkgView.setTextIsSelectable(true);
-        titleCol.addView(pkgView);
+        addSpaced(titleCol, pkgView, dp(ctx, 2));
 
         header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        body.addView(header);
+        infoCardBody.addView(header);
 
         // Batch indicator if multi-APK
         if (!analysis.getExtraPackages().isEmpty()) {
@@ -223,7 +232,7 @@ public final class InstallerXDialog {
             batchView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             batchView.setTypeface(Typeface.DEFAULT_BOLD);
             batchView.setTextColor(colorPrimary(ctx));
-            addSpaced(body, batchView, dp(ctx, 8));
+            addSpaced(infoCardBody, batchView, dp(ctx, 10));
         }
 
         // 2. Version & SDK status line
@@ -232,8 +241,14 @@ public final class InstallerXDialog {
         versionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         if (analysis.getVersionStatus() == VersionStatus.DOWNGRADE) {
             versionView.setTextColor(colorError(ctx));
+            versionView.setTypeface(Typeface.DEFAULT_BOLD);
+        } else if (analysis.getVersionStatus() == VersionStatus.UPGRADE) {
+            versionView.setTextColor(colorPrimary(ctx));
+            versionView.setTypeface(Typeface.DEFAULT_BOLD);
+        } else {
+            versionView.setTextColor(colorOnSurface(ctx));
         }
-        addSpaced(body, versionView, dp(ctx, 10));
+        addSpaced(infoCardBody, versionView, dp(ctx, 12));
 
         TextView sdkSizeView = new TextView(ctx);
         String sdkLine = String.format(Locale.getDefault(), "minSdk %d · targetSdk %d · %s",
@@ -241,17 +256,22 @@ public final class InstallerXDialog {
                 Formatter.formatShortFileSize(ctx, analysis.getSelectedSizeBytes()));
         sdkSizeView.setText(sdkLine);
         sdkSizeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        sdkSizeView.setAlpha(0.75f);
-        addSpaced(body, sdkSizeView, dp(ctx, 3));
+        sdkSizeView.setTextColor(colorOnSurfaceVariant(ctx));
+        addSpaced(infoCardBody, sdkSizeView, dp(ctx, 4));
 
         // 3. Signature status (clickable to inspect full SHA-256)
         TextView sigView = new TextView(ctx);
         sigView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        sigView.setMinHeight(dp(ctx, 36));
+        sigView.setMinHeight(dp(ctx, 48));
         sigView.setGravity(Gravity.CENTER_VERTICAL);
+        TypedValue ripple = new TypedValue();
+        if (ctx.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)) {
+            sigView.setBackgroundResource(ripple.resourceId);
+        }
         switch (analysis.getSignatureStatus()) {
             case NEW_INSTALL:
                 sigView.setText(R.string.installerx_sig_new);
+                sigView.setTextColor(colorOnSurfaceVariant(ctx));
                 break;
             case MATCH:
                 sigView.setText(R.string.installerx_sig_match);
@@ -264,17 +284,25 @@ public final class InstallerXDialog {
                 break;
             default:
                 sigView.setText(R.string.installerx_sig_unknown);
+                sigView.setTextColor(colorOnSurfaceVariant(ctx));
                 break;
         }
         sigView.setOnClickListener(v -> showSignatureDetails(activity, analysis));
-        addSpaced(body, sigView, dp(ctx, 6));
+        addSpaced(infoCardBody, sigView, dp(ctx, 4));
 
-        // 4. Backend selector
+        body.addView(wrapCard(ctx, infoCardBody, false));
+
+        // 4. Backend selector card
+        LinearLayout backendCardBody = new LinearLayout(ctx);
+        backendCardBody.setOrientation(LinearLayout.VERTICAL);
+        backendCardBody.setPadding(dp(ctx, 16), dp(ctx, 14), dp(ctx, 16), dp(ctx, 10));
+
         TextView backendLabel = new TextView(ctx);
         backendLabel.setText(R.string.installerx_backend_label);
-        backendLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        backendLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         backendLabel.setTypeface(Typeface.DEFAULT_BOLD);
-        addSpaced(body, backendLabel, dp(ctx, 10));
+        backendLabel.setTextColor(colorPrimary(ctx));
+        backendCardBody.addView(backendLabel);
 
         RadioGroup backendGroup = new RadioGroup(ctx);
         backendGroup.setOrientation(LinearLayout.VERTICAL);
@@ -299,16 +327,22 @@ public final class InstallerXDialog {
             else if (checkedId == rbSystem.getId()) chosen = AuthorizerMode.SYSTEM;
             InstallerXPrefs.setAuthorizerMode(activity, chosen);
         });
-        addSpaced(body, backendGroup, dp(ctx, 2));
+        addSpaced(backendCardBody, backendGroup, dp(ctx, 4));
+        addSpaced(body, wrapCard(ctx, backendCardBody, false), dp(ctx, 12));
 
-        // 5. Split APK selector (expandable)
+        // 5. Split APK selector (expandable card)
         List<SplitEntry> splits = analysis.getSplits();
         if (!splits.isEmpty()) {
-            MaterialButton splitsToggle = UiButtons.create(ctx, buildSplitsHeader(ctx, analysis), UiButtons.Variant.TEXT);
+            LinearLayout splitsCardBody = new LinearLayout(ctx);
+            splitsCardBody.setOrientation(LinearLayout.VERTICAL);
+            splitsCardBody.setPadding(dp(ctx, 12), dp(ctx, 6), dp(ctx, 12), dp(ctx, 8));
+
+            MaterialButton splitsToggle = UiButtons.create(ctx, "▸ " + buildSplitsHeader(ctx, analysis), UiButtons.Variant.TEXT);
+            splitsToggle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             LinearLayout splitsBox = new LinearLayout(ctx);
             splitsBox.setOrientation(LinearLayout.VERTICAL);
             splitsBox.setVisibility(View.GONE);
-            splitsBox.setPadding(dp(ctx, 6), 0, 0, 0);
+            splitsBox.setPadding(dp(ctx, 6), 0, 0, dp(ctx, 4));
 
             for (SplitEntry split : splits) {
                 MaterialCheckBox cb = new MaterialCheckBox(ctx);
@@ -318,28 +352,40 @@ public final class InstallerXDialog {
                 cb.setChecked(split.getSelected());
                 cb.setOnCheckedChangeListener((btn, checked) -> {
                     split.setSelected(checked);
-                    splitsToggle.setText(buildSplitsHeader(ctx, analysis));
+                    String prefix = splitsBox.getVisibility() == View.VISIBLE ? "▾ " : "▸ ";
+                    splitsToggle.setText(prefix + buildSplitsHeader(ctx, analysis));
                     sdkSizeView.setText(String.format(Locale.getDefault(), "minSdk %d · targetSdk %d · %s",
                             analysis.getMinSdk(), analysis.getTargetSdk(),
                             Formatter.formatShortFileSize(ctx, analysis.getSelectedSizeBytes())));
                 });
                 splitsBox.addView(cb);
             }
-            splitsToggle.setOnClickListener(v ->
-                    splitsBox.setVisibility(splitsBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-            addSpaced(body, splitsToggle, dp(ctx, 8));
-            body.addView(splitsBox);
+            splitsToggle.setOnClickListener(v -> {
+                boolean show = splitsBox.getVisibility() != View.VISIBLE;
+                splitsBox.setVisibility(show ? View.VISIBLE : View.GONE);
+                splitsToggle.setText((show ? "▾ " : "▸ ") + buildSplitsHeader(ctx, analysis));
+            });
+            splitsCardBody.addView(splitsToggle);
+            splitsCardBody.addView(splitsBox);
+            addSpaced(body, wrapCard(ctx, splitsCardBody, false), dp(ctx, 12));
         }
 
-        // 6. Install Options (expandable, auto-expanded on downgrade / signature mismatch / testOnly)
-        MaterialButton optsToggle = UiButtons.create(ctx, R.string.installerx_options_header, UiButtons.Variant.TEXT);
-        LinearLayout optsBox = new LinearLayout(ctx);
-        optsBox.setOrientation(LinearLayout.VERTICAL);
+        // 6. Install Options (expandable card, auto-expanded on downgrade / signature mismatch / testOnly)
+        LinearLayout optsCardBody = new LinearLayout(ctx);
+        optsCardBody.setOrientation(LinearLayout.VERTICAL);
+        optsCardBody.setPadding(dp(ctx, 12), dp(ctx, 6), dp(ctx, 12), dp(ctx, 8));
+
         boolean autoExpandOpts = analysis.getVersionStatus() == VersionStatus.DOWNGRADE
                 || analysis.getSignatureStatus() == SignatureStatus.MISMATCH
                 || analysis.isTestOnly();
+        String optsHeaderLabel = ctx.getString(R.string.installerx_options_header);
+        MaterialButton optsToggle = UiButtons.create(ctx,
+                (autoExpandOpts ? "▾ " : "▸ ") + optsHeaderLabel, UiButtons.Variant.TEXT);
+        optsToggle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        LinearLayout optsBox = new LinearLayout(ctx);
+        optsBox.setOrientation(LinearLayout.VERTICAL);
         optsBox.setVisibility(autoExpandOpts ? View.VISIBLE : View.GONE);
-        optsBox.setPadding(dp(ctx, 6), 0, 0, 0);
+        optsBox.setPadding(dp(ctx, 6), 0, 0, dp(ctx, 4));
 
         MaterialCheckBox cbSilentBg = makeCheck(ctx, R.string.installerx_opt_silent_bg,
                 InstallerXPrefs.isSilentBackgroundInstall(activity));
@@ -398,10 +444,14 @@ public final class InstallerXDialog {
             addSpaced(optsBox, attrView, dp(ctx, 4));
         }
 
-        optsToggle.setOnClickListener(v ->
-                optsBox.setVisibility(optsBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-        addSpaced(body, optsToggle, dp(ctx, 4));
-        body.addView(optsBox);
+        optsToggle.setOnClickListener(v -> {
+            boolean show = optsBox.getVisibility() != View.VISIBLE;
+            optsBox.setVisibility(show ? View.VISIBLE : View.GONE);
+            optsToggle.setText((show ? "▾ " : "▸ ") + optsHeaderLabel);
+        });
+        optsCardBody.addView(optsToggle);
+        optsCardBody.addView(optsBox);
+        addSpaced(body, wrapCard(ctx, optsCardBody, false), dp(ctx, 12));
 
         // Mixed module+APK option
         if (analysis.getContainerType() == ContainerType.MIXED_MODULE_APK && analysis.getModuleInfo() != null) {
@@ -410,7 +460,7 @@ public final class InstallerXDialog {
                 dialog.dismiss();
                 ModuleFlashDialog.show(activity, analysis.getModuleInfo());
             });
-            addSpaced(body, flashModBtn, dp(ctx, 8));
+            addSpaced(body, flashModBtn, dp(ctx, 12));
         }
 
         // Scroll container with capped height so progress bar and action buttons stay always visible
@@ -418,17 +468,19 @@ public final class InstallerXDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         rootContainer.addView(scroll, scrollLp);
 
-        // 7. Pinned progress & result area (outside ScrollView so it is always visible during install)
-        LinearLayout progressBox = new LinearLayout(ctx);
-        progressBox.setOrientation(LinearLayout.VERTICAL);
-        progressBox.setVisibility(View.GONE);
+        // 7. Pinned progress & result card (outside ScrollView so it is always visible during install)
+        LinearLayout progressInner = new LinearLayout(ctx);
+        progressInner.setOrientation(LinearLayout.VERTICAL);
+        progressInner.setPadding(dp(ctx, 14), dp(ctx, 12), dp(ctx, 14), dp(ctx, 12));
         LinearProgressIndicator progressBar = new LinearProgressIndicator(ctx);
         progressBar.setMax(100);
         TextView progressLabel = new TextView(ctx);
         progressLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        addSpaced(progressBox, progressBar, dp(ctx, 10));
-        addSpaced(progressBox, progressLabel, dp(ctx, 6));
-        rootContainer.addView(progressBox);
+        progressInner.addView(progressBar);
+        addSpaced(progressInner, progressLabel, dp(ctx, 8));
+        MaterialCardView progressBox = wrapCard(ctx, progressInner, true);
+        progressBox.setVisibility(View.GONE);
+        addSpaced(rootContainer, progressBox, dp(ctx, 10));
 
         // 8. Bottom action bar
         ResponsiveButtonBar actions = new ResponsiveButtonBar(ctx);
@@ -638,7 +690,7 @@ public final class InstallerXDialog {
                             ? analysis.getInstalled().getSignatureSha256() : "-");
         }
         BaseDialog.builder(activity)
-                .setTitle(R.string.installerx_sig_details_title)
+                .setTitle(R.string.app_ops_info_signature)
                 .setMessage(sb.toString())
                 .setPositiveButton(android.R.string.ok, null)
                 .show();
@@ -648,9 +700,23 @@ public final class InstallerXDialog {
         RadioButton rb = new RadioButton(ctx);
         rb.setId(View.generateViewId());
         rb.setText(label);
-        rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        rb.setMinHeight(dp(ctx, 42));
+        rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        rb.setMinHeight(dp(ctx, 48));
         return rb;
+    }
+
+    private static MaterialCardView wrapCard(@NonNull Context ctx, @NonNull View child, boolean highSurface) {
+        MaterialCardView card = new MaterialCardView(ctx);
+        card.setCardElevation(0f);
+        card.setRadius(ctx.getResources().getDimension(R.dimen.mp_radius_md));
+        int bgAttr = highSurface
+                ? com.google.android.material.R.attr.colorSurfaceContainerHigh
+                : com.google.android.material.R.attr.colorSurfaceContainer;
+        card.setCardBackgroundColor(MaterialColors.getColor(ctx, bgAttr, 0xFF1F1F1F));
+        card.setStrokeWidth(0);
+        card.addView(child, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return card;
     }
 
     private static MaterialCheckBox makeCheck(@NonNull Context ctx, int textRes, boolean checked) {
@@ -705,5 +771,9 @@ public final class InstallerXDialog {
 
     private static int colorOnSurface(@NonNull Context ctx) {
         return MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorOnSurface, 0xFF222222);
+    }
+
+    private static int colorOnSurfaceVariant(@NonNull Context ctx) {
+        return MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666666);
     }
 }
