@@ -1,7 +1,9 @@
 package io.github.abdurazaaqmohammed.feature.apk;
 
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInstaller;
 import android.database.Cursor;
 import android.net.Uri;
@@ -25,8 +27,10 @@ import java.util.Locale;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.apk.installerx.InstallerXDialog;
 import io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.viewer.SharedPathResolver;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
@@ -85,6 +89,18 @@ public class SystemPackageInstallerActivity extends BaseActivity {
             }
         }
         if (dataUri == null) {
+            ClipData clip = incoming.getClipData();
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    ClipData.Item item = clip.getItemAt(i);
+                    if (item != null && item.getUri() != null) {
+                        dataUri = item.getUri();
+                        break;
+                    }
+                }
+            }
+        }
+        if (dataUri == null) {
             int sessionId = incoming.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
             if (sessionId >= 0) {
                 handleConfirmInstall(incoming);
@@ -133,6 +149,22 @@ public class SystemPackageInstallerActivity extends BaseActivity {
     @Nullable
     private File stageUriToCache(@NonNull Uri uri) {
         String scheme = uri.getScheme();
+        if ("package".equalsIgnoreCase(scheme)) {
+            String pkg = uri.getSchemeSpecificPart();
+            if (!TextUtils.isEmpty(pkg)) {
+                try {
+                    ApplicationInfo ai = getPackageManager().getApplicationInfo(pkg, 0);
+                    if (ai != null && !TextUtils.isEmpty(ai.sourceDir)) {
+                        File apk = new File(ai.sourceDir);
+                        if (apk.isFile() && apk.canRead()) {
+                            return apk;
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            return null;
+        }
         if ("file".equalsIgnoreCase(scheme) && uri.getPath() != null) {
             File direct = new File(uri.getPath());
             if (direct.canRead()) {
@@ -167,8 +199,25 @@ public class SystemPackageInstallerActivity extends BaseActivity {
         } catch (Exception ignored) {
             //noinspection ResultOfMethodCallIgnored
             outFile.delete();
-            return null;
         }
+        // Fallback: resolve underlying on-disk path and stage via root/Shizuku when available.
+        try {
+            SharedPathResolver.Result resolved = SharedPathResolver.resolve(this, uri, null);
+            if (resolved != null && !TextUtils.isEmpty(resolved.path) && !resolved.inaccessible) {
+                File direct = new File(resolved.path);
+                if (direct.isFile() && direct.canRead()) {
+                    return direct;
+                }
+                if (PrivilegeManager.Files.fileOpsOn(this)) {
+                    File staged = PrivilegeManager.Files.stageForRead(this, resolved.path);
+                    if (staged != null && staged.isFile() && staged.canRead()) {
+                        return staged;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     @Nullable

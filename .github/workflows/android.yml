@@ -29,6 +29,33 @@ jobs:
           java-version: '21'
           cache: gradle
 
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+
+      - name: Build libgopeed.aar
+        env:
+          GOPEED_VERSION: '2.0.0'
+        run: |
+          if [ ! -f app/libs/libgopeed.aar ]; then
+            NDK_DIR=$(ls -d "${ANDROID_HOME}/ndk/"* 2>/dev/null | sort -V | tail -n 1)
+            export ANDROID_NDK_HOME="$NDK_DIR"
+            git clone --depth 1 --branch "v${GOPEED_VERSION}" https://github.com/GopeedLab/gopeed.git /tmp/gopeed
+            cd /tmp/gopeed
+            go install golang.org/x/mobile/cmd/gomobile@latest
+            go get golang.org/x/mobile/bind
+            gomobile init
+            gomobile bind -tags nosqlite \
+              -ldflags="-w -s -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384 -X github.com/GopeedLab/gopeed/pkg/base.Version=${GOPEED_VERSION}" \
+              -o "${GITHUB_WORKSPACE}/app/libs/libgopeed.aar" \
+              -target=android/arm64,android/arm,android/amd64 \
+              -androidapi 23 \
+              -javapkg=com.gopeed \
+              github.com/GopeedLab/gopeed/bind/mobile
+            cd "${GITHUB_WORKSPACE}"
+          fi
+
       - name: Grant execute permission
         run: chmod +x gradlew
 

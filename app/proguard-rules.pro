@@ -72,6 +72,11 @@
 -keep class com.google.gson.reflect.TypeToken { *; }
 -keep class io.github.abdurazaaqmohammed.feature.ftp.FtpProfile { *; }
 -keep class io.github.abdurazaaqmohammed.feature.files.network.NetworkProfile { *; }
+-keep class io.github.abdurazaaqmohammed.feature.downloader.GopeedModels** { *; }
+-keep class com.gopeed.** { *; }
+-keep class go.** { *; }
+-dontwarn com.gopeed.**
+-dontwarn go.**
 
 # JSch resolves SFTP algorithms and channel implementations by name.
 -keep class com.jcraft.jsch.** { *; }

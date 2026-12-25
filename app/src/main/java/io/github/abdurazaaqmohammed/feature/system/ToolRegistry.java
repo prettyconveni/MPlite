@@ -51,6 +51,8 @@ public final class ToolRegistry {
                     R.drawable.cloud_upload_24px, R.string.cat_network, "tools", false, false),
             new Definition("network_client", R.string.network_connections, R.string.tool_network_subtitle,
                     R.drawable.cloud_download_24px, R.string.cat_network, "tools", true, false),
+            new Definition("downloader", R.string.mplite_download_label, R.string.mplite_download_subtitle,
+                    R.drawable.cloud_download_24px, R.string.cat_network, "tools", true, false),
             new Definition("wifi", R.string.wifi_manager, R.string.wifi_subtitle,
                     R.drawable.wifi_24px, R.string.cat_network, "plugins", false, false),
             new Definition("mcp_server", R.string.mcp_server, R.string.mcp_subtitle,

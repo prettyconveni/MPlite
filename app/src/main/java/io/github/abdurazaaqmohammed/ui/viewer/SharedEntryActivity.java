@@ -25,6 +25,7 @@ import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.text.MimeUtil;
 import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 
+import android.content.ClipData;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.drawable.Drawable;
@@ -286,7 +287,8 @@ public class SharedEntryActivity extends BaseActivity {
 
         parseIntent(intent);
         if (uris.isEmpty() && (sharedText == null || sharedText.isEmpty())) {
-            finish();
+            MpFeedback.show(this, getString(R.string.shared_entry_stage_failed), null);
+            finishCleanly();
             return;
         }
         sourcePackage = detectSourcePackage(intent);
@@ -445,6 +447,25 @@ public class SharedEntryActivity extends BaseActivity {
                 try {
                     sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
                 } catch (Exception ignored) {
+                }
+            }
+            // Many apps (Android 10+ ShareCompat / FileProvider / browsers) deliver
+            // file URIs via ClipData even when getData() and EXTRA_STREAM are null.
+            ClipData clip = intent.getClipData();
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    ClipData.Item clipItem = clip.getItemAt(i);
+                    if (clipItem == null) continue;
+                    Uri clipUri = clipItem.getUri();
+                    if (clipUri != null && !uris.contains(clipUri)) {
+                        uris.add(clipUri);
+                    }
+                    if ((sharedText == null || sharedText.isEmpty()) && clipItem.getText() != null) {
+                        CharSequence txt = clipItem.getText();
+                        if (txt.length() > 0) {
+                            sharedText = txt.toString();
+                        }
+                    }
                 }
             }
         } catch (Exception ignored) {
@@ -1354,7 +1375,7 @@ public class SharedEntryActivity extends BaseActivity {
             int read;
             while ((read = in.read(buf)) != -1) os.write(buf, 0, read);
         }
-        return dst.isFile() && dst.length() > 0;
+        return dst.isFile();
     }
 
     private void stageTempCopy(ItemState item, String requiredExtIfMissing, StageConsumer consumer) {

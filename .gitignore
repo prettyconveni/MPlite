@@ -74,3 +74,7 @@ tools/strings_sync.py
 __pycache__/
 
 /vendor/elf-refs/
+
+# Built on-demand from GopeedLab/gopeed via gomobile bind (see .github/workflows/android.yml)
+app/libs/libgopeed.aar
+app/libs/libgopeed-sources.jar

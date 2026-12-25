@@ -1,0 +1,249 @@
+package io.github.abdurazaaqmohammed.feature.downloader;
+
+import android.text.TextUtils;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import java.io.File;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Gson models mirroring Gopeed v2 REST/native-bridge JSON schemas
+ * (pkg/base/model.go, pkg/download/model.go, pkg/api/events.go).
+ */
+public final class GopeedModels {
+
+    private GopeedModels() {}
+
+    public static final String STATUS_READY = "ready";
+    public static final String STATUS_RUNNING = "running";
+    public static final String STATUS_PAUSE = "pause";
+    public static final String STATUS_WAIT = "wait";
+    public static final String STATUS_ERROR = "error";
+    public static final String STATUS_DONE = "done";
+
+    public static final class ApiEnvelope<T> {
+        public int code;
+        public String msg;
+        public T data;
+
+        public boolean isOk() {
+            return code == 0;
+        }
+    }
+
+    public static final class TaskItem {
+        public String id;
+        public String protocol;
+        public String status;
+        public FetcherMeta meta;
+        public Progress progress;
+        public TaskError error;
+        public String createdAt;
+        public String updatedAt;
+        public String doneAt;
+
+        @NonNull
+        public String getDisplayName() {
+            if (meta != null) {
+                if (meta.opts != null && !TextUtils.isEmpty(meta.opts.name)) {
+                    return meta.opts.name;
+                }
+                if (meta.res != null) {
+                    if (!TextUtils.isEmpty(meta.res.name)) {
+                        return meta.res.name;
+                    }
+                    if (meta.res.files != null && !meta.res.files.isEmpty()) {
+                        FileInfo first = meta.res.files.get(0);
+                        if (first != null && !TextUtils.isEmpty(first.name)) {
+                            return first.name;
+                        }
+                    }
+                }
+                if (meta.req != null && !TextUtils.isEmpty(meta.req.url)) {
+                    return guessNameFromUrl(meta.req.url);
+                }
+            }
+            return id != null ? id : "download";
+        }
+
+        @NonNull
+        public String getUrl() {
+            if (meta != null && meta.req != null) {
+                if (!TextUtils.isEmpty(meta.req.url)) return meta.req.url;
+                if (!TextUtils.isEmpty(meta.req.rawUrl)) return meta.req.rawUrl;
+            }
+            return "";
+        }
+
+        public long getTotalSize() {
+            if (meta != null && meta.res != null && meta.res.size > 0) {
+                return meta.res.size;
+            }
+            if (meta != null && meta.res != null && meta.res.files != null) {
+                long sum = 0;
+                for (FileInfo f : meta.res.files) {
+                    if (f != null && f.size > 0) sum += f.size;
+                }
+                if (sum > 0) return sum;
+            }
+            return 0L;
+        }
+
+        public long getDownloadedSize() {
+            return progress != null ? Math.max(0L, progress.downloaded) : 0L;
+        }
+
+        public long getSpeed() {
+            return progress != null ? Math.max(0L, progress.speed) : 0L;
+        }
+
+        public int getProgressPercent() {
+            if (isDone()) return 100;
+            long total = getTotalSize();
+            if (total <= 0L) return -1;
+            long dl = getDownloadedSize();
+            return (int) Math.min(100L, Math.max(0L, (dl * 100L) / total));
+        }
+
+        @Nullable
+        public String getSaveDir() {
+            if (meta != null && meta.opts != null && !TextUtils.isEmpty(meta.opts.path)) {
+                return meta.opts.path;
+            }
+            return null;
+        }
+
+        @Nullable
+        public String getResolvedFilePath() {
+            String dir = getSaveDir();
+            if (TextUtils.isEmpty(dir)) return null;
+            if (meta != null && meta.res != null) {
+                if (!TextUtils.isEmpty(meta.res.name)) {
+                    String folder = (meta.opts != null && !TextUtils.isEmpty(meta.opts.name))
+                            ? meta.opts.name : meta.res.name;
+                    return new File(dir, folder).getAbsolutePath();
+                }
+                if (meta.res.files != null && !meta.res.files.isEmpty()) {
+                    FileInfo f = meta.res.files.get(0);
+                    String fileName = (meta.opts != null && !TextUtils.isEmpty(meta.opts.name))
+                            ? meta.opts.name : (f != null ? f.name : null);
+                    if (!TextUtils.isEmpty(fileName)) {
+                        if (f != null && !TextUtils.isEmpty(f.path)) {
+                            return new File(new File(dir, f.path), fileName).getAbsolutePath();
+                        }
+                        return new File(dir, fileName).getAbsolutePath();
+                    }
+                }
+            }
+            String name = getDisplayName();
+            return new File(dir, name).getAbsolutePath();
+        }
+
+        public boolean isActive() {
+            return STATUS_RUNNING.equals(status) || STATUS_WAIT.equals(status) || STATUS_READY.equals(status);
+        }
+
+        public boolean isRunning() {
+            return STATUS_RUNNING.equals(status);
+        }
+
+        public boolean isDone() {
+            return STATUS_DONE.equals(status);
+        }
+
+        public boolean isPaused() {
+            return STATUS_PAUSE.equals(status);
+        }
+
+        public boolean isError() {
+            return STATUS_ERROR.equals(status);
+        }
+
+        @NonNull
+        public String getErrorMessage() {
+            if (error == null) return "";
+            if (!TextUtils.isEmpty(error.detail)) return error.detail;
+            return error.code != null ? error.code : "";
+        }
+    }
+
+    public static final class FetcherMeta {
+        public Request req;
+        public Resource res;
+        public Options opts;
+    }
+
+    public static final class Request {
+        public String rawUrl;
+        public String url;
+        public Object extra;
+        public Map<String, String> labels;
+        public boolean skipVerifyCert;
+    }
+
+    public static final class Resource {
+        public String name;
+        public long size;
+        public boolean range;
+        public List<FileInfo> files;
+        public String hash;
+    }
+
+    public static final class FileInfo {
+        public String name;
+        public String path;
+        public long size;
+    }
+
+    public static final class Options {
+        public String name;
+        public String path;
+        public List<Integer> selectFiles;
+        public Object extra;
+    }
+
+    public static final class Progress {
+        public long used;
+        public long speed;
+        public long downloaded;
+        public long uploadSpeed;
+        public long uploaded;
+    }
+
+    public static final class TaskError {
+        public String code;
+        public String detail;
+    }
+
+    public static final class ResolveResult {
+        public String id;
+        public Resource res;
+        public String suggestedDownloadDir;
+    }
+
+    public static final class TaskEvent {
+        public String type;
+        public String taskId;
+        public String name;
+        public String error;
+    }
+
+    @NonNull
+    public static String guessNameFromUrl(@Nullable String url) {
+        if (TextUtils.isEmpty(url)) return "download";
+        String clean = url;
+        int q = clean.indexOf('?');
+        if (q >= 0) clean = clean.substring(0, q);
+        int hash = clean.indexOf('#');
+        if (hash >= 0) clean = clean.substring(0, hash);
+        int slash = clean.lastIndexOf('/');
+        if (slash >= 0 && slash + 1 < clean.length()) {
+            String candidate = clean.substring(slash + 1).trim();
+            if (!candidate.isEmpty()) return candidate;
+        }
+        return "download";
+    }
+}

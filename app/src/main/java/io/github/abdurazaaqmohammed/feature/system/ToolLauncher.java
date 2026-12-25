@@ -88,6 +88,8 @@ public final class ToolLauncher {
             case "wifi" -> WifiManagerActivity.class;
             case "mcp_server" -> McpServerActivity.class;
             case "http_server" -> HttpFileServerActivity.class;
+            case "downloader" ->
+                    io.github.abdurazaaqmohammed.feature.downloader.GopeedDownloaderActivity.class;
             case "lan_transfer" ->
                     io.github.abdurazaaqmohammed.feature.lan.LanTransferActivity.class;
             case "logcat" -> LogcatActivity.class;

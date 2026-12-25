@@ -24,8 +24,8 @@ android {
         minSdk 23
         targetSdk 37
         multiDexEnabled true
-        versionCode 69
-        versionName "1.2.34"
+        versionCode 70
+        versionName "1.2.35"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // The Chinese resources compile straight from the translation
         // source directory. translations/zh-rCN/ holds valid aapt2 XML,
@@ -416,6 +416,7 @@ dependencies {
 
     implementation files('libs/termux-terminal-view.aar')
     implementation files('libs/termux-terminal-emulator.aar')
+    implementation files('libs/libgopeed.aar')
     implementation 'commons-net:commons-net:3.11.1'
     // SMB2/3 client; no legacy SMB1 or native binaries.
     implementation 'com.hierynomus:smbj:0.14.0'

@@ -728,6 +728,79 @@
                 android:foregroundServiceType="dataSync"
                 android:exported="false" />
             <service
+                android:name="io.github.abdurazaaqmohammed.feature.downloader.GopeedDownloadService"
+                android:foregroundServiceType="dataSync"
+                android:exported="false" />
+            <activity
+                android:name="io.github.abdurazaaqmohammed.feature.downloader.GopeedDownloaderActivity"
+                android:exported="false"
+                android:label="@string/mplite_download_label"
+                android:launchMode="singleTop"
+                android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+                android:windowSoftInputMode="adjustResize"
+                android:theme="@style/Theme.Material3.DayNight.NoActionBar" />
+            <!-- Registered in Android's system download manager list and browser external downloader chooser
+                 under the dedicated label "MPlite 下载" (MPlite Download). -->
+            <activity
+                android:name="io.github.abdurazaaqmohammed.feature.downloader.MPliteDownloadReceiverActivity"
+                android:exported="true"
+                android:label="@string/mplite_download_label"
+                android:icon="@mipmap/ic_launcher"
+                android:excludeFromRecents="true"
+                android:noHistory="true"
+                android:theme="@style/Theme.MPlite.TranslucentInstaller">
+                <intent-filter android:label="@string/mplite_download_label">
+                    <action android:name="android.intent.action.VIEW_DOWNLOADS" />
+                    <category android:name="android.intent.category.DEFAULT" />
+                </intent-filter>
+                <intent-filter android:label="@string/mplite_download_label">
+                    <action android:name="android.intent.action.VIEW" />
+                    <category android:name="android.intent.category.DEFAULT" />
+                    <category android:name="android.intent.category.BROWSABLE" />
+                    <data android:scheme="http" />
+                    <data android:scheme="https" />
+                </intent-filter>
+                <intent-filter android:label="@string/mplite_download_label">
+                    <action android:name="android.intent.action.VIEW" />
+                    <category android:name="android.intent.category.DEFAULT" />
+                    <category android:name="android.intent.category.BROWSABLE" />
+                    <data android:scheme="http" />
+                    <data android:scheme="https" />
+                    <data android:mimeType="*/*" />
+                </intent-filter>
+                <intent-filter android:label="@string/mplite_download_label">
+                    <action android:name="android.intent.action.VIEW" />
+                    <category android:name="android.intent.category.DEFAULT" />
+                    <category android:name="android.intent.category.BROWSABLE" />
+                    <data android:scheme="magnet" />
+                    <data android:scheme="thunder" />
+                    <data android:scheme="ed2k" />
+                    <data android:scheme="ftp" />
+                    <data android:scheme="gopeed" />
+                </intent-filter>
+                <intent-filter android:label="@string/mplite_download_label">
+                    <action android:name="android.intent.action.VIEW" />
+                    <category android:name="android.intent.category.DEFAULT" />
+                    <category android:name="android.intent.category.BROWSABLE" />
+                    <data android:scheme="file" android:host="*" android:pathPattern=".*\\.torrent" />
+                    <data android:scheme="content" android:host="*" android:pathPattern=".*\\.torrent" />
+                </intent-filter>
+                <intent-filter android:label="@string/mplite_download_label">
+                    <action android:name="android.intent.action.VIEW" />
+                    <category android:name="android.intent.category.DEFAULT" />
+                    <category android:name="android.intent.category.BROWSABLE" />
+                    <data android:scheme="file" />
+                    <data android:scheme="content" />
+                    <data android:mimeType="application/x-bittorrent" />
+                </intent-filter>
+                <intent-filter android:label="@string/mplite_download_label">
+                    <action android:name="android.intent.action.SEND" />
+                    <category android:name="android.intent.category.DEFAULT" />
+                    <category android:name="android.intent.category.BROWSABLE" />
+                    <data android:mimeType="text/plain" />
+                </intent-filter>
+            </activity>
+            <service
                 android:name="io.github.abdurazaaqmohammed.feature.system.ScreenCaptureService"
                 android:enabled="true"
                 android:exported="false"
@@ -764,17 +837,31 @@
                   android:exported="true"
                   android:taskAffinity=""
                   android:excludeFromRecents="true"
-                  android:noHistory="true"
                   android:label="@string/shared_entry_title"
                   android:configChanges="orientation|screenSize|keyboardHidden"
                   android:theme="@style/Theme.Material3.DayNight.NoActionBar">
                   <intent-filter>
                       <action android:name="android.intent.action.SEND" />
                       <action android:name="android.intent.action.SEND_MULTIPLE" />
+                      <category android:name="android.intent.category.DEFAULT" />
+                      <data android:mimeType="*/*" />
+                  </intent-filter>
+                  <intent-filter>
                       <action android:name="android.intent.action.VIEW" />
                       <action android:name="android.intent.action.EDIT" />
                       <category android:name="android.intent.category.DEFAULT" />
+                      <category android:name="android.intent.category.BROWSABLE" />
+                      <data android:scheme="content" />
+                      <data android:scheme="file" />
                       <data android:mimeType="*/*" />
+                  </intent-filter>
+                  <intent-filter>
+                      <action android:name="android.intent.action.VIEW" />
+                      <action android:name="android.intent.action.EDIT" />
+                      <category android:name="android.intent.category.DEFAULT" />
+                      <category android:name="android.intent.category.BROWSABLE" />
+                      <data android:scheme="content" />
+                      <data android:scheme="file" />
                   </intent-filter>
               </activity>
             <activity
@@ -867,6 +954,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.intent.action.INSTALL_PACKAGE" />
                 <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="file" />
                 <data android:scheme="content" />
                 <data android:mimeType="application/vnd.android.package-archive" />
