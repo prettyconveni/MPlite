@@ -756,6 +756,23 @@ public final class ArchiveBrowseUtil {
             extractSevenZEntries(archive, normalizeTargets(targetsByEntryPath), password, listener);
             return;
         }
+        if (type == ArchiveType.TAR || type == ArchiveType.BACKUP) {
+            extractTarEntries(archive, type, normalizeTargets(targetsByEntryPath), listener);
+            return;
+        }
+        if ((type == ArchiveType.GZIP || type == ArchiveType.BZIP2 || type == ArchiveType.XZ
+                || type == ArchiveType.ZSTD || type == ArchiveType.LZ4) && isTarPayload(archive, type)) {
+            extractTarEntries(archive, type, normalizeTargets(targetsByEntryPath), listener);
+            return;
+        }
+        if (type == ArchiveType.CPIO) {
+            extractCpioEntries(archive, normalizeTargets(targetsByEntryPath), listener);
+            return;
+        }
+        if (type == ArchiveType.AR) {
+            extractArEntries(archive, normalizeTargets(targetsByEntryPath), listener);
+            return;
+        }
         for (Map.Entry<String, File> item : targetsByEntryPath.entrySet()) {
             if (listener != null) listener.checkpoint();
             File target = item.getValue();
@@ -792,8 +809,7 @@ public final class ArchiveBrowseUtil {
                 } else {
                     if (listener != null) listener.onFile(archive, outFile);
                     try (InputStream in = sz.getInputStream(e); OutputStream os = new FileOutputStream(outFile)) {
-                        copy(in, os);
-                        if (listener != null) listener.onBytes(Math.max(0L, e.getSize()));
+                        copy(in, os, listener);
                     } catch (IOException | RuntimeException ex) {
                         //noinspection ResultOfMethodCallIgnored
                         outFile.delete();
@@ -817,6 +833,74 @@ public final class ArchiveBrowseUtil {
             return new ArchiveUtil.ArchivePasswordException(true, "Failed to decrypt 7z entry", e);
         }
         return e instanceof IOException ? (IOException) e : new IOException(e);
+    }
+
+    private static void extractCpioEntries(File archive, Map<String, File> wantMap,
+                                           @Nullable FileUtils.TransferListener listener) throws IOException {
+        Map<String, File> pending = new HashMap<>(wantMap);
+        try (CpioArchiveInputStream cpio = new CpioArchiveInputStream(new BufferedInputStream(new FileInputStream(archive)))) {
+            CpioArchiveEntry e;
+            while (!pending.isEmpty() && (e = cpio.getNextEntry()) != null) {
+                if (listener != null) listener.checkpoint();
+                String key = stripSlash(normalize(e.getName()));
+                File outFile = pending.remove(key);
+                if (outFile == null) continue;
+                File parent = outFile.getParentFile();
+                if (parent != null) //noinspection ResultOfMethodCallIgnored
+                    parent.mkdirs();
+                if (e.isDirectory()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    outFile.mkdirs();
+                } else {
+                    if (listener != null) listener.onFile(archive, outFile);
+                    try (OutputStream os = new FileOutputStream(outFile)) {
+                        copy(cpio, os, listener);
+                    } catch (IOException | RuntimeException ex) {
+                        //noinspection ResultOfMethodCallIgnored
+                        outFile.delete();
+                        throw ex;
+                    }
+                    if (e.getTime() > 0) {
+                        //noinspection ResultOfMethodCallIgnored
+                        outFile.setLastModified(e.getTime() * 1000L);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void extractArEntries(File archive, Map<String, File> wantMap,
+                                         @Nullable FileUtils.TransferListener listener) throws IOException {
+        Map<String, File> pending = new HashMap<>(wantMap);
+        try (ArArchiveInputStream ar = new ArArchiveInputStream(new BufferedInputStream(new FileInputStream(archive)))) {
+            ArArchiveEntry e;
+            while (!pending.isEmpty() && (e = ar.getNextEntry()) != null) {
+                if (listener != null) listener.checkpoint();
+                String key = stripSlash(normalize(e.getName().trim()));
+                File outFile = pending.remove(key);
+                if (outFile == null) continue;
+                File parent = outFile.getParentFile();
+                if (parent != null) //noinspection ResultOfMethodCallIgnored
+                    parent.mkdirs();
+                if (e.isDirectory()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    outFile.mkdirs();
+                } else {
+                    if (listener != null) listener.onFile(archive, outFile);
+                    try (OutputStream os = new FileOutputStream(outFile)) {
+                        copy(ar, os, listener);
+                    } catch (IOException | RuntimeException ex) {
+                        //noinspection ResultOfMethodCallIgnored
+                        outFile.delete();
+                        throw ex;
+                    }
+                    if (e.getLastModified() > 0) {
+                        //noinspection ResultOfMethodCallIgnored
+                        outFile.setLastModified(e.getLastModified() * 1000L);
+                    }
+                }
+            }
+        }
     }
 
     private static boolean extractCpioEntry(File archive, String want, File outFile) throws IOException {
@@ -922,6 +1006,41 @@ public final class ArchiveBrowseUtil {
                         Math.max(0, e.getSize()), mtime));
             }
             return out;
+        }
+    }
+
+    /** Scans a (possibly compressed) tar once and extracts all requested entries. */
+    private static void extractTarEntries(File archive, ArchiveType wrapper, Map<String, File> wantMap,
+                                          @Nullable FileUtils.TransferListener listener) throws IOException {
+        Map<String, File> pending = new HashMap<>(wantMap);
+        try (MpTarArchiveInputStream tar = new MpTarArchiveInputStream(openTar(archive, wrapper))) {
+            TarArchiveEntry e;
+            while (!pending.isEmpty() && (e = tar.getNextTarEntry()) != null) {
+                if (listener != null) listener.checkpoint();
+                String key = stripSlash(normalize(e.getName()));
+                File outFile = pending.remove(key);
+                if (outFile == null) continue;
+                File parent = outFile.getParentFile();
+                if (parent != null) //noinspection ResultOfMethodCallIgnored
+                    parent.mkdirs();
+                if (e.isDirectory()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    outFile.mkdirs();
+                } else {
+                    if (listener != null) listener.onFile(archive, outFile);
+                    try (OutputStream os = new FileOutputStream(outFile)) {
+                        copy(tar, os, listener);
+                    } catch (IOException | RuntimeException ex) {
+                        //noinspection ResultOfMethodCallIgnored
+                        outFile.delete();
+                        throw ex;
+                    }
+                    if (e.getLastModifiedDate() != null) {
+                        //noinspection ResultOfMethodCallIgnored
+                        outFile.setLastModified(e.getLastModifiedDate().getTime());
+                    }
+                }
+            }
         }
     }
 
@@ -1157,7 +1276,8 @@ public final class ArchiveBrowseUtil {
                 try (RandomAccessFile raf = new RandomAccessFile(archive, "r")) {
                     byte[] head = new byte[8];
                     raf.readFully(head);
-                    mtime = u4le(head, 4);
+                    long mtimeSec = u4le(head, 4);
+                    mtime = mtimeSec > 0 ? mtimeSec * 1000L : 0L;
                     byte[] tail = new byte[4];
                     raf.seek(len - 4);
                     raf.readFully(tail);
@@ -1247,7 +1367,12 @@ public final class ArchiveBrowseUtil {
         if (firstPart != null && SplitArchiveUtil.hasSiblingParts(firstPart)) {
             List<File> parts = SplitArchiveUtil.getOrderedParts(firstPart);
             MultiFileSeekableByteChannel channel = new MultiFileSeekableByteChannel(parts);
-            return password == null ? new SevenZFile(channel) : new SevenZFile(channel, password);
+            try {
+                return password == null ? new SevenZFile(channel) : new SevenZFile(channel, password);
+            } catch (Throwable t) {
+                closeQuietly(channel);
+                throw t;
+            }
         }
         return password == null ? new SevenZFile(archive) : new SevenZFile(archive, password);
     }
@@ -1315,9 +1440,18 @@ public final class ArchiveBrowseUtil {
     }
 
     private static void copy(InputStream is, OutputStream os) throws IOException {
+        copy(is, os, null);
+    }
+
+    private static void copy(InputStream is, OutputStream os,
+                             @Nullable FileUtils.TransferListener listener) throws IOException {
         byte[] buf = new byte[BUFFER_SIZE];
         int n;
-        while ((n = is.read(buf)) != -1) os.write(buf, 0, n);
+        while ((n = is.read(buf)) != -1) {
+            if (listener != null) listener.checkpoint();
+            os.write(buf, 0, n);
+            if (listener != null) listener.onBytes(n);
+        }
     }
 
     private static InputStream closeWith(final Closeable owner, InputStream stream) {

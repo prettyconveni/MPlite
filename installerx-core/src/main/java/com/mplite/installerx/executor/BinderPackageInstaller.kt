@@ -146,6 +146,7 @@ object BinderPackageInstaller {
                     }
                     Log.w(TAG, "Root app_process install failed, falling back to pm shell", t)
                     executeBatchRootShell(
+                        context = appContext,
                         packages = allPackages,
                         options = options,
                         onProgress = onProgress,
@@ -176,8 +177,15 @@ object BinderPackageInstaller {
         }
 
         if (options.autoDeleteSource) {
-            allPackages.flatMap { it.sourceFiles }.distinct().forEach { f ->
-                runCatching { if (f.isFile) f.delete() }
+            val allVerified = allPackages.all { pkg ->
+                verifyPackageInstalled(appContext, pkg, options.allowDowngrade)
+            }
+            if (allVerified) {
+                allPackages.flatMap { it.sourceFiles }.distinct().forEach { f ->
+                    runCatching { if (f.isFile) f.delete() }
+                }
+            } else {
+                Log.w(TAG, "Skipping autoDeleteSource: installed package version check failed")
             }
         }
 
@@ -205,15 +213,24 @@ object BinderPackageInstaller {
 
         when (mode) {
             AuthorizerMode.ROOT -> {
-                AppProcessHost.openRoot(appContext).use { host ->
-                    uninstallViaBinder(appContext, packageName, flags, host::wrapBinder)
+                try {
+                    AppProcessHost.openRoot(appContext).use { host ->
+                        uninstallViaBinder(appContext, AuthorizerMode.ROOT, packageName, flags, host::wrapBinder)
+                    }
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    if (t is InstallerXException && t.errorCode.startsWith("UNINSTALL_FAILED_")) {
+                        throw t
+                    }
+                    Log.w(TAG, "Root app_process uninstall failed, falling back to pm shell", t)
+                    uninstallViaRootShell(packageName, keepData, ignoreNotInstalled = false)
                 }
             }
             AuthorizerMode.SHIZUKU -> {
                 if (!isShizukuReady()) {
                     throw InstallerXException(-1, "SHIZUKU_UNAVAILABLE", "Shizuku is not ready")
                 }
-                uninstallViaBinder(appContext, packageName, flags) { ShizukuBinderWrapper(it) }
+                uninstallViaBinder(appContext, AuthorizerMode.SHIZUKU, packageName, flags) { ShizukuBinderWrapper(it) }
             }
             AuthorizerMode.SYSTEM, AuthorizerMode.AUTO -> {
                 val receiver = LocalIntentReceiver()
@@ -252,7 +269,7 @@ object BinderPackageInstaller {
                     ),
                 )
                 val flags = if (options.keepDataOnUninstall) DELETE_KEEP_DATA else 0
-                uninstallViaBinder(context, pkg.packageName, flags, wrapBinder)
+                uninstallViaBinder(context, mode, pkg.packageName, flags, wrapBinder)
             }
 
             installSinglePackage(
@@ -355,7 +372,8 @@ object BinderPackageInstaller {
 
         if (isPrivileged) {
             var flags = params.installFlagsCompat or options.buildInstallFlags()
-            if (pkg.installed != null) {
+            val effectivelyInstalled = pkg.installed != null && !options.uninstallFirst
+            if (effectivelyInstalled) {
                 flags = flags and PackageManagerHidden.INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS.inv()
             }
             params.installFlagsCompat = flags
@@ -536,6 +554,7 @@ object BinderPackageInstaller {
 
     private suspend fun uninstallViaBinder(
         context: Context,
+        mode: AuthorizerMode,
         packageName: String,
         flags: Int,
         wrapBinder: (IBinder) -> IBinder,
@@ -547,7 +566,7 @@ object BinderPackageInstaller {
         iPackageInstaller.uninstall(versioned, "com.android.shell", flags, receiver.getIntentSender(), userId)
         awaitAndVerifyResult(
             context = context,
-            mode = AuthorizerMode.ROOT,
+            mode = mode,
             sessionId = -1,
             iPackageInstaller = iPackageInstaller,
             receiver = receiver,
@@ -682,6 +701,7 @@ object BinderPackageInstaller {
     }
 
     private suspend fun executeBatchRootShell(
+        context: Context,
         packages: List<PackageAnalysis>,
         options: InstallOptions,
         onProgress: (InstallProgress) -> Unit,
@@ -705,20 +725,21 @@ object BinderPackageInstaller {
                         packageCount = packages.size,
                     ),
                 )
-                val keepFlag = if (options.keepDataOnUninstall) "-k " else ""
-                runSuCommand("pm uninstall $keepFlag${shellQuote(pkg.packageName)}")
+                uninstallViaRootShell(pkg.packageName, options.keepDataOnUninstall, ignoreNotInstalled = true)
             }
 
+            val allSizesKnown = entries.all { it.sizeBytes >= 0L }
             val totalBytes = entries.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+            val effectivelyInstalled = pkg.installed != null && !options.uninstallFirst
             val cmd = StringBuilder("pm install-create -r")
             if (options.allowDowngrade) cmd.append(" -d")
             if (options.allowTestOnly) cmd.append(" -t")
-            if (options.grantAllRequestedPermissions && pkg.installed == null) cmd.append(" -g")
+            if (options.grantAllRequestedPermissions && !effectivelyInstalled) cmd.append(" -g")
             if (options.bypassLowTargetSdk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 cmd.append(" --bypass-low-target-sdk-block")
             }
             if (options.dontKillApp) cmd.append(" --dont-kill")
-            if (totalBytes > 0L) cmd.append(" -S ").append(totalBytes)
+            if (allSizesKnown && totalBytes > 0L) cmd.append(" -S ").append(totalBytes)
 
             val (createExit, createOut) = runSuCommand(cmd.toString())
             val sessionId = sessionRegex.find(createOut)?.groupValues?.get(1)?.toIntOrNull()
@@ -749,14 +770,33 @@ object BinderPackageInstaller {
 
                 for (entry in entries) {
                     coroutineContext.ensureActive()
+                    var tempFile: File? = null
                     val input: InputStream
                     val sizeBytes: Long
                     if (entry.zipEntryName != null) {
                         val zip = openZips.getOrPut(entry.sourceFile) { ZipFile(entry.sourceFile) }
                         val ze = zip.getEntry(entry.zipEntryName)
                             ?: throw InstallerXException(-1, "ZIP_ENTRY_MISSING", "Missing ZIP entry: ${entry.zipEntryName}")
-                        input = zip.getInputStream(ze)
-                        sizeBytes = ze.size
+                        val rawStream = zip.getInputStream(ze)
+                        if (ze.size >= 0L) {
+                            input = rawStream
+                            sizeBytes = ze.size
+                        } else {
+                            val tmp = File.createTempFile("ix_write_", ".apk", context.cacheDir)
+                            tempFile = tmp
+                            try {
+                                rawStream.use { src ->
+                                    tmp.outputStream().use { dst ->
+                                        src.copyTo(dst, 65536)
+                                    }
+                                }
+                            } catch (t: Throwable) {
+                                runCatching { tmp.delete() }
+                                throw t
+                            }
+                            input = FileInputStream(tmp)
+                            sizeBytes = tmp.length()
+                        }
                     } else {
                         input = FileInputStream(entry.sourceFile)
                         sizeBytes = entry.sourceFile.length()
@@ -810,6 +850,7 @@ object BinderPackageInstaller {
                         }
                     } finally {
                         proc.destroy()
+                        runCatching { tempFile?.delete() }
                     }
                 }
 
@@ -839,6 +880,55 @@ object BinderPackageInstaller {
                 openZips.values.forEach { runCatching { it.close() } }
             }
         }
+    }
+
+    private fun uninstallViaRootShell(
+        packageName: String,
+        keepData: Boolean,
+        ignoreNotInstalled: Boolean,
+    ) {
+        val keepFlag = if (keepData) "-k " else ""
+        val (exit, out) = runSuCommand("pm uninstall $keepFlag${shellQuote(packageName)}")
+        if (exit == 0 && out.contains("Success", ignoreCase = true)) {
+            return
+        }
+        val trimmed = out.trim()
+        if (ignoreNotInstalled && (
+                trimmed.contains("DELETE_FAILED_INTERNAL_ERROR", ignoreCase = true) ||
+                    trimmed.contains("Unknown package", ignoreCase = true) ||
+                    trimmed.contains("not installed", ignoreCase = true)
+                )
+        ) {
+            return
+        }
+        val failureRegex = Regex("""Failure \[([A-Z0-9_]+)(?::\s*(.*))?]""")
+        val match = failureRegex.find(trimmed)
+        val code = match?.groupValues?.get(1)?.takeIf { it.isNotBlank() } ?: "UNINSTALL_FAILED_SHELL"
+        val msg = match?.groupValues?.get(2)?.trim()?.takeIf { it.isNotBlank() } ?: trimmed
+        throw InstallerXException(exit, code, "pm uninstall failed (exit=$exit): $msg")
+    }
+
+    private fun verifyPackageInstalled(
+        context: Context,
+        pkg: PackageAnalysis,
+        allowDowngrade: Boolean,
+    ): Boolean {
+        val info = try {
+            context.packageManager.getPackageInfo(pkg.packageName, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            return false
+        } catch (_: Throwable) {
+            return false
+        }
+        val expected = pkg.versionCode
+        if (expected <= 0L) return true
+        val actual = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
+        return if (allowDowngrade) actual == expected else actual >= expected
     }
 
     private fun runSuCommand(command: String): Pair<Int, String> {

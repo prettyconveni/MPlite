@@ -1,5 +1,6 @@
 package io.github.abdurazaaqmohammed.feature.downloader;
 
+import android.net.Uri;
 import android.text.TextUtils;
 
 import androidx.annotation.NonNull;
@@ -120,26 +121,47 @@ public final class GopeedModels {
         public String getResolvedFilePath() {
             String dir = getSaveDir();
             if (TextUtils.isEmpty(dir)) return null;
+            File saveDirFile = new File(dir);
             if (meta != null && meta.res != null) {
+                boolean isMultiFile = meta.res.files != null && meta.res.files.size() > 1;
                 if (!TextUtils.isEmpty(meta.res.name)) {
                     String folder = (meta.opts != null && !TextUtils.isEmpty(meta.opts.name))
                             ? meta.opts.name : meta.res.name;
-                    return new File(dir, folder).getAbsolutePath();
+                    File candidate = new File(saveDirFile, folder);
+                    if (candidate.exists()) {
+                        return candidate.getAbsolutePath();
+                    }
+                    if (isMultiFile) {
+                        return saveDirFile.exists() ? saveDirFile.getAbsolutePath() : dir;
+                    }
                 }
                 if (meta.res.files != null && !meta.res.files.isEmpty()) {
+                    if (isMultiFile) {
+                        return saveDirFile.exists() ? saveDirFile.getAbsolutePath() : dir;
+                    }
                     FileInfo f = meta.res.files.get(0);
                     String fileName = (meta.opts != null && !TextUtils.isEmpty(meta.opts.name))
                             ? meta.opts.name : (f != null ? f.name : null);
                     if (!TextUtils.isEmpty(fileName)) {
-                        if (f != null && !TextUtils.isEmpty(f.path)) {
-                            return new File(new File(dir, f.path), fileName).getAbsolutePath();
+                        File candidate = (f != null && !TextUtils.isEmpty(f.path))
+                                ? new File(new File(saveDirFile, f.path), fileName)
+                                : new File(saveDirFile, fileName);
+                        if (candidate.exists()) {
+                            return candidate.getAbsolutePath();
                         }
-                        return new File(dir, fileName).getAbsolutePath();
+                        if (saveDirFile.exists()) {
+                            return saveDirFile.getAbsolutePath();
+                        }
+                        return candidate.getAbsolutePath();
                     }
                 }
             }
             String name = getDisplayName();
-            return new File(dir, name).getAbsolutePath();
+            File fallback = new File(saveDirFile, name);
+            if (fallback.exists()) {
+                return fallback.getAbsolutePath();
+            }
+            return saveDirFile.exists() ? saveDirFile.getAbsolutePath() : fallback.getAbsolutePath();
         }
 
         public boolean isActive() {
@@ -241,7 +263,7 @@ public final class GopeedModels {
         if (hash >= 0) clean = clean.substring(0, hash);
         int slash = clean.lastIndexOf('/');
         if (slash >= 0 && slash + 1 < clean.length()) {
-            String candidate = clean.substring(slash + 1).trim();
+            String candidate = Uri.decode(clean.substring(slash + 1)).trim();
             if (!candidate.isEmpty()) return candidate;
         }
         return "download";

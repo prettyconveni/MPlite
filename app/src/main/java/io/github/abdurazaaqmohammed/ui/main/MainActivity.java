@@ -2794,6 +2794,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
     }
 
     private void loadFolderInPaneUnchecked(File folder, boolean pane1, boolean addToHistory) {
+        if (folder == null) return;
         invalidatePaneLoad(pane1);
         if (folder instanceof RemoteFile remote) {
             loadRemoteFolderUnchecked(remote, pane1, addToHistory);
@@ -6135,18 +6136,8 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             pendingBackgroundDrawerClose = 0;
             closeDrawerByGravity(gravity, true);
         }
-        // Returning from a stopped state (viewer, editor, external app) may
-        // have changed files on disk or staged archive edits. Reload both
-        // panes (reloadPane covers both) while preserving scroll; transient
-        // pause/resume cycles (dialogs, notification shade) skip disk I/O.
-        try {
-            if (needsRefreshOnResume) {
-                needsRefreshOnResume = false;
-                refreshPaneAfterChange(lastPaneSelected == 1, null);
-                updateArchiveSaveButtons();
-            }
-        } catch (Exception ignored) {
-        }
+        // Deferred to the refreshAllPanes() block below so warm launches
+        // (openArchive / locatePath / safTree) always run after the refresh.
         checkPendingEditorResult(getIntent());
         // Bottom bar button layout may have been edited in Settings.
         try {
@@ -6203,11 +6194,16 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             refreshSidebarAsync(getSidebarSectionOrder());
         } catch (Exception ignored) {
         }
-        // Returning from editors/viewers (started with startActivity, not for result)
-        // leaves listings stale — re-list the visible panes off the main thread,
-        // preserving scroll position.
+        // Returning from a stopped state (viewer, editor, external app) may
+        // have changed files on disk or staged archive edits. Reload visible
+        // panes off the main thread while preserving scroll; transient
+        // pause/resume cycles (dialogs, notification shade) skip disk I/O.
         try {
-            refreshAllPanes();
+            if (needsRefreshOnResume) {
+                needsRefreshOnResume = false;
+                refreshAllPanes();
+                updateArchiveSaveButtons();
+            }
         } catch (Exception ignored) {
         }
         // Handled AFTER refreshAllPanes: that refresh re-lists any existing
@@ -6236,24 +6232,29 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     getIntent().removeExtra("locatePath");
                 } catch (Exception ignored) {
                 }
-                File target = new File(locate);
-                boolean isDir = PrivilegeManager.Files.isDirectory(this, target.getAbsolutePath());
-                boolean isFile = !isDir && (PrivilegeManager.Files.isFile(this, target.getAbsolutePath()) || target.getParentFile() != null);
-                File folder = isFile ? target.getParentFile() : target;
-                boolean reachable = folder != null && (folder.exists()
-                        || PrivilegeManager.Files.exists(this, folder.getAbsolutePath()));
-                if (reachable) {
-                    loadFolderInPane(folder, true);
-                    if (isFile) {
-                        final String itemName = target.getName();
-                        highlightAndFocusItem(true, itemName);
-                        handler.postDelayed(() -> highlightAndFocusItem(true, itemName), 350);
-                    }
-                    MpFeedback.show(this, rss.getString(R.string.loaded_X, SafFile.displayPathOf(SafFs.wrap(target))), findViewById(R.id.bottomBar));
-                } else {
-                    MpFeedback.show(this, rss.getString(R.string.cannot_open_item), findViewById(R.id.bottomBar));
-                    ensurePaneNotBlank(true);
-                }
+                final File target = new File(locate);
+                final Context appCtx = getApplicationContext();
+                AppExecutors.io().execute(() -> {
+                    boolean isDir = PrivilegeManager.Files.isDirectory(appCtx, target.getAbsolutePath());
+                    boolean isFile = !isDir && (PrivilegeManager.Files.isFile(appCtx, target.getAbsolutePath()) || target.getParentFile() != null);
+                    File folder = isFile ? target.getParentFile() : target;
+                    boolean reachable = folder != null && (folder.exists()
+                            || PrivilegeManager.Files.exists(appCtx, folder.getAbsolutePath()));
+                    AppExecutors.runOnUiIfAlive(this, () -> {
+                        if (reachable) {
+                            loadFolderInPane(folder, true);
+                            if (isFile) {
+                                final String itemName = target.getName();
+                                highlightAndFocusItem(true, itemName);
+                                handler.postDelayed(() -> highlightAndFocusItem(true, itemName), 350);
+                            }
+                            MpFeedback.show(this, rss.getString(R.string.loaded_X, SafFile.displayPathOf(SafFs.wrap(target))), findViewById(R.id.bottomBar));
+                        } else {
+                            MpFeedback.show(this, rss.getString(R.string.cannot_open_item), findViewById(R.id.bottomBar));
+                            ensurePaneNotBlank(true);
+                        }
+                    });
+                });
             }
         } catch (Exception ignored) {
         }
@@ -6433,21 +6434,28 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             statsExecutor.shutdownNow();
         } catch (Exception ignored) {
         }
-        try {
-            File cache = getCacheDir();
-            File[] kids = cache.listFiles();
-            if (kids != null) {
-                for (File k : kids) {
-                    if (k.getName().equals("root_staging")
-                            || (k.getName().equals(ArchiveStagingStore.STAGING_DIR_NAME)
-                                    && (UiPrefs.deferredArchiveSave(this) || ArchiveStagingStore.hasAnyDirtySession()))) {
-                        continue;
+        final File cache = getCacheDir();
+        final boolean keepArchiveStaging = UiPrefs.deferredArchiveSave(this)
+                || ArchiveStagingStore.hasAnyDirtySession();
+        AppExecutors.io().execute(() -> {
+            try {
+                File[] kids = cache.listFiles();
+                if (kids != null) {
+                    for (File k : kids) {
+                        String name = k.getName();
+                        if ("root_staging".equals(name)
+                                || (ArchiveStagingStore.STAGING_DIR_NAME.equals(name) && keepArchiveStaging)
+                                || name.startsWith("saf_extract")
+                                || name.startsWith("elevated_extract")
+                                || name.startsWith("shared_entry_")) {
+                            continue;
+                        }
+                        FileUtil.deleteDirectory(k);
                     }
-                    FileUtil.deleteDirectory(k);
                 }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
-        }
+        });
         sidebar.unregister();
         // Keep PackageMonitoringService running when Android destroys this
         // Activity, so a UI Analysis session survives task removal. The

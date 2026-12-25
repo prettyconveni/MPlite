@@ -32,6 +32,7 @@ import com.mplite.installerx.model.VersionStatus;
 
 import java.io.File;
 import java.util.Collections;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
@@ -72,13 +73,20 @@ public final class SilentBackgroundInstaller {
     }
 
     public static void start(@NonNull Activity activity, @NonNull File file) {
+        start(activity, file, null);
+    }
+
+    public static void start(@NonNull Activity activity,
+                             @NonNull File file,
+                             @Nullable Runnable onComplete) {
         final Context appContext = activity.getApplicationContext();
         final String fallbackName = file.getName();
         final int notifId = NEXT_NOTIFICATION_ID.getAndIncrement();
+        final Runnable completeOnce = wrapOnce(onComplete);
 
         ensureChannels(appContext);
         SilentInstallService.acquire(appContext, fallbackName);
-        postProgressNotification(appContext, notifId, fallbackName,
+        postProgressNotification(appContext, fallbackName,
                 appContext.getString(R.string.installerx_analyzing), 0, true);
         showToast(appContext,
                 appContext.getString(R.string.installerx_silent_started, fallbackName),
@@ -91,9 +99,11 @@ public final class SilentBackgroundInstaller {
             public void onSuccess(@NonNull PackageAnalysis analysis) {
                 if (analysis.getContainerType() == ContainerType.MODULE_ZIP) {
                     String err = appContext.getString(R.string.installerx_silent_failed,
-                            analysis.getAppLabel(), "Module ZIP requires interactive flash");
+                            analysis.getAppLabel(),
+                            appContext.getString(R.string.installerx_module_requires_interactive));
                     postResultNotification(appContext, notifId, analysis.getAppLabel(), err, null);
                     finishWithToast(appContext, err);
+                    completeOnce.run();
                     return;
                 }
 
@@ -113,7 +123,7 @@ public final class SilentBackgroundInstaller {
                         InstallerXPrefs.isKeepDataOnUninstall(appContext)
                 );
 
-                runInstall(appContext, notifId, analysis, options);
+                runInstall(appContext, notifId, analysis, options, completeOnce);
             }
 
             @Override
@@ -122,6 +132,7 @@ public final class SilentBackgroundInstaller {
                 String msg = appContext.getString(R.string.installerx_silent_failed, fallbackName, detail);
                 postResultNotification(appContext, notifId, fallbackName, msg, null);
                 finishWithToast(appContext, msg);
+                completeOnce.run();
             }
         });
     }
@@ -133,13 +144,21 @@ public final class SilentBackgroundInstaller {
     public static void startAnalyzed(@NonNull Context context,
                                      @NonNull PackageAnalysis analysis,
                                      @NonNull InstallOptions options) {
+        startAnalyzed(context, analysis, options, null);
+    }
+
+    public static void startAnalyzed(@NonNull Context context,
+                                     @NonNull PackageAnalysis analysis,
+                                     @NonNull InstallOptions options,
+                                     @Nullable Runnable onComplete) {
         final Context appContext = context.getApplicationContext();
         final int notifId = NEXT_NOTIFICATION_ID.getAndIncrement();
         final String label = analysis.getAppLabel();
+        final Runnable completeOnce = wrapOnce(onComplete);
 
         ensureChannels(appContext);
         SilentInstallService.acquire(appContext, label);
-        postProgressNotification(appContext, notifId, label,
+        postProgressNotification(appContext, label,
                 appContext.getString(R.string.installerx_phase_preparing), 0, true);
         showToast(appContext,
                 appContext.getString(R.string.installerx_silent_started, label),
@@ -149,13 +168,28 @@ public final class SilentBackgroundInstaller {
             dismissIfExternalEntry((Activity) context);
         }
 
-        runInstall(appContext, notifId, analysis, options);
+        runInstall(appContext, notifId, analysis, options, completeOnce);
+    }
+
+    @NonNull
+    private static Runnable wrapOnce(@Nullable Runnable r) {
+        if (r == null) return () -> {};
+        AtomicBoolean ran = new AtomicBoolean(false);
+        return () -> {
+            if (ran.compareAndSet(false, true)) {
+                try {
+                    r.run();
+                } catch (Throwable ignored) {
+                }
+            }
+        };
     }
 
     private static void runInstall(@NonNull Context appContext,
                                    int notifId,
                                    @NonNull PackageAnalysis analysis,
-                                   @NonNull InstallOptions options) {
+                                   @NonNull InstallOptions options,
+                                   @NonNull Runnable completeOnce) {
         final String label = analysis.getAppLabel();
         AuthorizerMode effective = InstallerXFacade.resolveEffectiveAuthorizer(options.getAuthorizerMode());
         if (effective == AuthorizerMode.SYSTEM) {
@@ -163,9 +197,10 @@ public final class SilentBackgroundInstaller {
                     label, appContext.getString(R.string.installerx_silent_need_privilege));
             postResultNotification(appContext, notifId, label, msg, null);
             finishWithToast(appContext, msg);
+            completeOnce.run();
             return;
         }
-        postProgressNotification(appContext, notifId, label,
+        postProgressNotification(appContext, label,
                 appContext.getString(R.string.installerx_phase_preparing), 0, true);
 
         InstallerXFacade.install(appContext, analysis, options, new InstallerXFacade.InstallCallback() {
@@ -183,10 +218,10 @@ public final class SilentBackgroundInstaller {
                                 Formatter.formatShortFileSize(appContext, p.getBytesWritten()),
                                 Formatter.formatShortFileSize(appContext, p.getTotalBytes()))
                                 + " (" + pct + "%)";
-                        postProgressNotification(appContext, notifId, label, text, pct, false);
+                        postProgressNotification(appContext, label, text, pct, false);
                     }
                 } else if (p.getPhase() == InstallPhase.INSTALLING) {
-                    postProgressNotification(appContext, notifId, label,
+                    postProgressNotification(appContext, label,
                             appContext.getString(R.string.installerx_phase_installing), 0, true);
                 }
             }
@@ -205,7 +240,7 @@ public final class SilentBackgroundInstaller {
                     if (expectedCode > 0 && (installed == null || actualCode != expectedCode)) {
                         String actualText = installed != null
                                 ? formatVersion(installed.versionName, actualCode)
-                                : "not installed";
+                                : appContext.getString(R.string.installerx_not_installed);
                         String expectedText = formatVersion(analysis.getVersionName(), expectedCode);
                         String err = appContext.getString(R.string.installerx_silent_verify_mismatch,
                                 label, actualText, expectedText);
@@ -236,6 +271,7 @@ public final class SilentBackgroundInstaller {
                     if (!released) {
                         SilentInstallService.release(appContext);
                     }
+                    completeOnce.run();
                 }
             }
 
@@ -259,6 +295,7 @@ public final class SilentBackgroundInstaller {
                     if (!released) {
                         SilentInstallService.release(appContext);
                     }
+                    completeOnce.run();
                 }
             }
         });
@@ -340,24 +377,11 @@ public final class SilentBackgroundInstaller {
     }
 
     private static void postProgressNotification(@NonNull Context context,
-                                                 int id,
                                                  @NonNull String title,
                                                  @NonNull String text,
                                                  int progress,
                                                  boolean indeterminate) {
-        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm == null) return;
-        try {
-            NotificationCompat.Builder b = new NotificationCompat.Builder(context, CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_package)
-                    .setContentTitle(title)
-                    .setContentText(text)
-                    .setOngoing(true)
-                    .setOnlyAlertOnce(true)
-                    .setProgress(100, progress, indeterminate);
-            nm.notify(id, b.build());
-        } catch (SecurityException ignored) {
-        }
+        SilentInstallService.updateProgressNotification(context, title, text, progress, indeterminate);
     }
 
     private static void postResultNotification(@NonNull Context context,
@@ -368,7 +392,6 @@ public final class SilentBackgroundInstaller {
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         try {
-            nm.cancel(id);
             NotificationCompat.Builder b = new NotificationCompat.Builder(context, RESULT_CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_package)
                     .setContentTitle(title)

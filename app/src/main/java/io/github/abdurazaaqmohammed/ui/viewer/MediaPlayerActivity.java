@@ -108,6 +108,7 @@ public class MediaPlayerActivity extends BaseActivity implements
     private volatile java.util.concurrent.Future<?> codecTask;
     private volatile int codecGeneration;
     private int prepareGeneration;
+    private int artworkGeneration;
     private MediaItem pendingSoftwareItem;
     private int videoW;
     private int videoH;
@@ -487,11 +488,11 @@ public class MediaPlayerActivity extends BaseActivity implements
 
             @Override
             public boolean onFling(MotionEvent e1, @NonNull MotionEvent e2, float vX, float vY) {
-                if (controlsLocked) return false;
+                if (controlsLocked || e1 == null) return false;
                 float dx = e2.getX() - e1.getX();
-                if (Math.abs(dx) > Math.abs(vY * 3) && Math.abs(dx) > 100) {
-                    if (dx > 0) playerManager.skipBackward();
-                    else playerManager.skipForward();
+                if (Math.abs(vX) > Math.abs(vY) && Math.abs(dx) > 100) {
+                    if (dx > 0) playerManager.skipForward();
+                    else playerManager.skipBackward();
                     showControlsTemporarily();
                     return true;
                 }
@@ -670,7 +671,8 @@ public class MediaPlayerActivity extends BaseActivity implements
         btnLock.setImageResource(locked
                 ? R.drawable.lock_24px
                 : R.drawable.lock_open_24px);
-        btnLock.setColorFilter(locked ? 0xFFFF4444 : 0xFFFFFFFF);
+        if (locked) btnLock.setColorFilter(0xFFFF4444);
+        else btnLock.clearColorFilter();
         if (locked) hideControls();
         else showControlsTemporarily();
     }
@@ -921,8 +923,17 @@ public class MediaPlayerActivity extends BaseActivity implements
         AppExecutors.runOnUiIfAlive(MediaPlayerActivity.this, () -> {
             updateUIForCurrentItem();
             updateQueueAdapter();
-            startService(new Intent(this, MusicService.class));
+            startMusicServiceSafe();
         });
+    }
+
+    private void startMusicServiceSafe() {
+        if (playerManager == null || playerManager.getCurrentItem() == null) return;
+        Intent serviceIntent = new Intent(this, MusicService.class);
+        try {
+            androidx.core.content.ContextCompat.startForegroundService(this, serviceIntent);
+        } catch (IllegalStateException | SecurityException ignored) {
+        }
     }
 
     private void updateUIForCurrentItem() {
@@ -945,19 +956,35 @@ public class MediaPlayerActivity extends BaseActivity implements
             trackArtist.setText(item.artist != null ? item.artist : getString(R.string.music_unknown_artist));
             trackAlbum.setText(item.album != null ? item.album : "");
 
-            if (item.path != null) {
-                MediaMetadataRetriever mmr = new MediaMetadataRetriever();
-                try {
-                    mmr.setDataSource(this, item.uri);
-                    Bitmap artBmp = BitmapUtils.decodeSampled(mmr.getEmbeddedPicture(), 1024);
-                    if (artBmp != null) artworkView.setImageBitmap(artBmp);
-                    else artworkView.setImageResource(android.R.drawable.ic_menu_gallery);
-                } catch (Exception e) {
-                    artworkView.setImageResource(android.R.drawable.ic_menu_gallery);
-                } finally {
-                    try { mmr.release(); } catch (Exception ignored) {}
-                }
+            final int gen = ++artworkGeneration;
+            artworkView.setImageResource(android.R.drawable.ic_menu_gallery);
+            if (item.path != null && item.uri != null) {
+                final String expectedPath = item.path;
+                final android.net.Uri expectedUri = item.uri;
+                AppExecutors.io().execute(() -> {
+                    Bitmap artBmp = null;
+                    MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                    try {
+                        mmr.setDataSource(getApplicationContext(), expectedUri);
+                        artBmp = BitmapUtils.decodeSampled(mmr.getEmbeddedPicture(), 1024);
+                    } catch (Exception ignored) {
+                    } finally {
+                        try { mmr.release(); } catch (Exception ignored) {}
+                    }
+                    final Bitmap result = artBmp;
+                    AppExecutors.runOnUiIfAlive(MediaPlayerActivity.this, () -> {
+                        MediaItem cur = playerManager.getCurrentItem();
+                        if (gen != artworkGeneration || cur == null || !expectedPath.equals(cur.path)) {
+                            if (result != null) result.recycle();
+                            return;
+                        }
+                        if (result != null) artworkView.setImageBitmap(result);
+                        else artworkView.setImageResource(android.R.drawable.ic_menu_gallery);
+                    });
+                });
             }
+        } else {
+            ++artworkGeneration;
         }
 
         updateKeepScreenOn();
@@ -1585,7 +1612,7 @@ public class MediaPlayerActivity extends BaseActivity implements
             playerManager.play();
             pausedForBackground = false;
         }
-        startService(new Intent(this, MusicService.class));
+        startMusicServiceSafe();
         videoContainer.post(this::fitVideo);
         hideSystemBars();
         if (playerManager.getState() == PlayerManager.PlayState.ERROR) offerSoftwareDecoder();
@@ -1614,7 +1641,7 @@ public class MediaPlayerActivity extends BaseActivity implements
     protected void onPause() {
         super.onPause();
         playerManager.decrementUIVisible();
-        autoHideHandler.removeCallbacks(autoHideRunnable);
+        autoHideHandler.removeCallbacksAndMessages(null);
         if (isFinishing() && !isMinimizing) {
             stopPlaybackAndService();
         } else if (isChangingConfigurations()) {
@@ -1641,7 +1668,7 @@ public class MediaPlayerActivity extends BaseActivity implements
             playerManager.setVideoSizeChangedListener(null);
             playerManager.setSurface(null);
         }
-        autoHideHandler.removeCallbacks(autoHideRunnable);
+        autoHideHandler.removeCallbacksAndMessages(null);
         if (isFinishing() && !isMinimizing) {
             try {
                 playerManager.clearQueue();

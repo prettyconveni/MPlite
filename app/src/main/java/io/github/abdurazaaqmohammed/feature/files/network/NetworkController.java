@@ -35,6 +35,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
@@ -150,14 +151,18 @@ public final class NetworkController {
 
     public void loadSaved(Consumer<List<NetworkProfile>> loaded) {
         if (closed) return;
-        workers.execute(() -> {
-            try {
-                List<NetworkProfile> profiles = new NetworkProfileStore(activity).load();
-                activity.handler.post(() -> {
-                    if (!closed && !activity.isDestroyed()) loaded.accept(profiles);
-                });
-            } catch (Exception e) { showError(e); }
-        });
+        try {
+            AppExecutors.io().execute(() -> {
+                if (closed) return;
+                try {
+                    List<NetworkProfile> profiles = new NetworkProfileStore(activity).load();
+                    activity.handler.post(() -> {
+                        if (!closed && !activity.isDestroyed()) loaded.accept(profiles);
+                    });
+                } catch (Exception e) { showError(e); }
+            });
+        } catch (RejectedExecutionException ignored) {
+        }
     }
 
     private void persist(NetworkProfile profile, boolean pin) throws Exception {
@@ -222,7 +227,7 @@ public final class NetworkController {
     /** Long-press actions for a remote pane: switch account, reconnect, queue transfers. */
     public void showRemoteActions(RemoteFile folder, RemoteFile[] listing, boolean pane1) {
         if (closed || folder == null) return;
-        new AlertDialog.Builder(activity).setTitle(folder.getName())
+        activity.dialogUtil.getDialogBuilder().setTitle(folder.getName())
                 .setItems(new String[]{activity.getString(R.string.remote_switch_connection),
                         activity.getString(R.string.remote_reconnect),
                         activity.getString(R.string.remote_queue_download, localTarget(pane1).getName()),
@@ -253,7 +258,7 @@ public final class NetworkController {
                 showConnectionDialog(protocol == null ? "webdav" : protocol);
                 return;
             }
-            new AlertDialog.Builder(activity).setTitle(R.string.remote_switch_connection)
+            activity.dialogUtil.getDialogBuilder().setTitle(R.string.remote_switch_connection)
                     .setItems(labels.toArray(new String[0]), (d, which) -> connect(items.get(which), false, false, pane1))
                     .setNeutralButton(R.string.remote_manage_connections,
                             (d, w) -> showConnectionDialog(protocol == null ? "webdav" : protocol))
@@ -278,7 +283,7 @@ public final class NetworkController {
         for (RemoteFile file : listing)
             names.add(file.getName() + (file.isDirectory() ? " (" + activity.getString(R.string.folder) + ")" : ""));
         boolean[] checked = new boolean[listing.length];
-        new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.remote_queue_download,
+        activity.dialogUtil.getDialogBuilder().setTitle(activity.getString(R.string.remote_queue_download,
                         localTarget(pane1).getAbsolutePath()))
                 .setMultiChoiceItems(names.toArray(new String[0]), checked, (d, which, isChecked) -> checked[which] = isChecked)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -312,7 +317,7 @@ public final class NetworkController {
         for (File file : sources) names.add(file.getName() + (file.isDirectory()
                 ? " (" + activity.getString(R.string.folder) + ")" : ""));
         boolean[] checked = new boolean[sources.size()];
-        new AlertDialog.Builder(activity).setTitle(R.string.remote_queue_upload)
+        activity.dialogUtil.getDialogBuilder().setTitle(R.string.remote_queue_upload)
                 .setMultiChoiceItems(names.toArray(new String[0]), checked, (d, which, isChecked) -> checked[which] = isChecked)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
@@ -598,44 +603,52 @@ public final class NetworkController {
         long now = SystemClock.elapsedRealtime();
         Long previous = spaceCheckTimes.putIfAbsent(connection.id, now);
         if (previous != null && (now - previous < 60_000 || !spaceCheckTimes.replace(connection.id, previous, now))) return;
-        workers.execute(() -> {
-            try {
-                RemoteSpace space = connection.client.space();
-                if (closed) return;
-                spaceReports.put(connection.storageId, new RemoteSpace.Report(connection.storageIdentity, space));
-                activity.handler.post(() -> {
-                    if (!closed && !activity.isDestroyed()) activity.refreshSidebarAsync(activity.getSidebarSectionOrder());
-                });
-            } catch (Exception ignored) { /* Optional information must never break browsing. */ }
-        });
+        if (closed || workers.isShutdown()) return;
+        try {
+            workers.execute(() -> {
+                try {
+                    RemoteSpace space = connection.client.space();
+                    if (closed) return;
+                    spaceReports.put(connection.storageId, new RemoteSpace.Report(connection.storageIdentity, space));
+                    activity.handler.post(() -> {
+                        if (!closed && !activity.isDestroyed()) activity.refreshSidebarAsync(activity.getSidebarSectionOrder());
+                    });
+                } catch (Exception ignored) { /* Optional information must never break browsing. */ }
+            });
+        } catch (RejectedExecutionException ignored) {
+        }
     }
 
     @FunctionalInterface public interface Operation { void run() throws Exception; }
 
     public void runOperation(String title, Operation operation, Runnable onSuccess) {
-        if (closed) return;
+        if (closed || workers.isShutdown()) return;
         final ProgressManager pm = new ProgressManager(activity, true)
                 .setOperation(title)
                 .setText(activity.getString(R.string.network_transfer_safety))
                 .setCancellable(true)
                 .setHideable(false)
                 .show();
-        Future<?> task = workers.submit(() -> {
-            Exception failure = null;
-            try { checkpoint(); operation.run(); checkpoint(); }
-            catch (Exception e) { failure = e; }
-            final Exception error = failure;
-            final boolean cancelled = pm.isCancelling() || Thread.currentThread().isInterrupted();
-            pm.onFinished();
-            pm.dismiss();
-            activity.handler.post(() -> {
-                if (closed || activity.isDestroyed()) return;
-                if (cancelled) return;
-                if (error != null) showError(error);
-                else if (onSuccess != null) onSuccess.run();
+        try {
+            Future<?> task = workers.submit(() -> {
+                Exception failure = null;
+                try { checkpoint(); operation.run(); checkpoint(); }
+                catch (Exception e) { failure = e; }
+                final Exception error = failure;
+                final boolean cancelled = pm.isCancelling() || Thread.currentThread().isInterrupted();
+                pm.onFinished();
+                pm.dismiss();
+                activity.handler.post(() -> {
+                    if (closed || activity.isDestroyed()) return;
+                    if (cancelled) return;
+                    if (error != null) showError(error);
+                    else if (onSuccess != null) onSuccess.run();
+                });
             });
-        });
-        pm.bindFuture(task);
+            pm.bindFuture(task);
+        } catch (RejectedExecutionException ignored) {
+            pm.dismiss();
+        }
     }
 
     private void showError(Exception error) {

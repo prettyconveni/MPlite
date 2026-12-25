@@ -98,16 +98,16 @@ final class NetworkConnectionsDialog implements AutoCloseable {
         heading.setText(R.string.network_discover);
         heading.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleSmall);
         heading.setPadding(0, dp(16), 0, dp(4));
-        smb.view.addView(heading, 1);
+        if (smb != null) smb.view.addView(heading, 1);
         MaterialButton scan = textButton(R.string.network_scan_smb);
         scan.setOnClickListener(v -> startDiscovery(true));
-        smb.view.addView(scan, 2);
+        if (smb != null) smb.view.addView(scan, 2);
         discoveryStatus = new TextView(activity);
         discoveryStatus.setText(R.string.network_discovery_help);
-        smb.view.addView(discoveryStatus, 3);
+        if (smb != null) smb.view.addView(discoveryStatus, 3);
         results = new LinearLayout(activity);
         results.setOrientation(LinearLayout.VERTICAL);
-        smb.view.addView(results, 4);
+        if (smb != null) smb.view.addView(results, 4);
         dialog = activity.dialogUtil.getDialogBuilder().setTitle(R.string.network_connections).setView(root)
                 .setNegativeButton(android.R.string.cancel, null).setNeutralButton(R.string.save, null)
                 .setPositiveButton(R.string.connect, null).create();
@@ -147,24 +147,33 @@ final class NetworkConnectionsDialog implements AutoCloseable {
     }
 
     void loadProfile(NetworkProfile profile) {
-        forms.get(profile.protocol).load(profile, true);
+        if (profile == null) return;
+        Form form = forms.get(profile.protocol);
+        if (form != null) form.load(profile, true);
     }
 
-    void loadFtpProfile(FtpProfile profile) { forms.get("ftp").load(profile); }
+    void loadFtpProfile(FtpProfile profile) {
+        if (profile == null) return;
+        Form ftp = forms.get("ftp");
+        if (ftp != null) ftp.load(profile);
+    }
 
     private void reloadSaved() {
         List<FtpProfile> ftpProfiles = activity.getFtp().clientProfiles();
         Form ftp = forms.get("ftp");
-        ftp.ftpProfiles = ftpProfiles;
-        ftp.refreshSaved();
-        if (!ftp.dirty && ftp.savedName == null && !ftpProfiles.isEmpty()) {
-            int last = PreferenceManager.getDefaultSharedPreferences(activity).getInt("lastSelectedClientProfile", 0);
-            ftp.load(ftpProfiles.get(Math.max(0, Math.min(ftpProfiles.size() - 1, last))));
+        if (ftp != null) {
+            ftp.ftpProfiles = ftpProfiles;
+            ftp.refreshSaved();
+            if (!ftp.dirty && ftp.savedName == null && !ftpProfiles.isEmpty()) {
+                int last = PreferenceManager.getDefaultSharedPreferences(activity).getInt("lastSelectedClientProfile", 0);
+                ftp.load(ftpProfiles.get(Math.max(0, Math.min(ftpProfiles.size() - 1, last))));
+            }
         }
         controller.loadSaved(profiles -> {
             if (!isShowing()) return;
             for (String p : NetworkProtocolRegistry.ids()) {
                 Form form = forms.get(p);
+                if (form == null) continue;
                 form.profiles = new ArrayList<>();
                 for (NetworkProfile profile : profiles) if (p.equals(profile.protocol)) form.profiles.add(profile);
                 form.refreshSaved();
@@ -174,6 +183,7 @@ final class NetworkConnectionsDialog implements AutoCloseable {
 
     private void submit(boolean connect) {
         Form form = forms.get(protocol);
+        if (form == null) return;
         boolean pin = form.pin.isChecked();
         boolean remember = form.remember.isChecked() || pin;
         if (protocol.equals("ftp")) {
@@ -314,6 +324,7 @@ final class NetworkConnectionsDialog implements AutoCloseable {
                         result.setText((found.protocol.equals("smb") ? "SMB • " : "WebDAV • ") + found.name + "\n" + found.address);
                         result.setOnClickListener(v -> {
                             Form target = forms.get(found.protocol);
+                            if (target == null) return;
                             target.load(found, false);
                             if (!found.protocol.equals(protocol)) show(found.protocol);
                             else scroll.scrollTo(0, 0);
@@ -498,9 +509,17 @@ final class NetworkConnectionsDialog implements AutoCloseable {
             view.addView(delete);
             delete.setOnClickListener(v -> deleteSaved());
             saved.setOnItemClickListener((parent, v, index, id) -> {
-                if (index == 0) { reset(); dirty = true; }
-                else if (p.equals("ftp")) load(ftpProfiles.get(index - 1));
-                else load(profiles.get(index - 1), true);
+                if (index == 0) {
+                    reset();
+                    dirty = true;
+                } else if (index > 0) {
+                    int pos = index - 1;
+                    if (p.equals("ftp")) {
+                        if (ftpProfiles != null && pos < ftpProfiles.size()) load(ftpProfiles.get(pos));
+                    } else if (profiles != null && pos < profiles.size()) {
+                        load(profiles.get(pos), true);
+                    }
+                }
             });
             reset();
             TextWatcher edits = new TextWatcher() {

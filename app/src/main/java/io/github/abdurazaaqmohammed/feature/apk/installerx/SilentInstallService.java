@@ -2,6 +2,7 @@
 package io.github.abdurazaaqmohammed.feature.apk.installerx;
 
 import android.app.Notification;
+import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
@@ -10,6 +11,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -18,6 +20,7 @@ import androidx.core.content.ContextCompat;
 
 import java.lang.ref.WeakReference;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.util.misc.ForegroundServices;
@@ -29,19 +32,27 @@ import io.github.abdurazaaqmohammed.util.misc.ForegroundServices;
  */
 public final class SilentInstallService extends Service {
 
-    private static final int FOREGROUND_ID = 41999;
+    static final int FOREGROUND_ID = 41999;
     private static final String EXTRA_LABEL = "extra_label";
     private static final AtomicInteger ACTIVE_JOBS = new AtomicInteger(0);
+    private static final AtomicLong PENDING_STOP_DEADLINE_MS = new AtomicLong(0L);
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private static volatile WeakReference<SilentInstallService> sInstance = new WeakReference<>(null);
     @Nullable
     private static Runnable sPendingStop;
+    @Nullable
+    private static volatile String sLastTitle;
+    @Nullable
+    private static volatile String sLastText;
+    private static volatile int sLastProgress = 0;
+    private static volatile boolean sLastIndeterminate = true;
 
     @Nullable
     private PowerManager.WakeLock wakeLock;
 
     public static void acquire(@NonNull Context context, @NonNull String label) {
         ACTIVE_JOBS.incrementAndGet();
+        PENDING_STOP_DEADLINE_MS.set(0L);
         MAIN_HANDLER.post(() -> {
             if (sPendingStop != null) {
                 MAIN_HANDLER.removeCallbacks(sPendingStop);
@@ -54,6 +65,7 @@ public final class SilentInstallService extends Service {
         try {
             ContextCompat.startForegroundService(appCtx, intent);
         } catch (Throwable ignored) {
+            ACTIVE_JOBS.updateAndGet(cur -> Math.max(0, cur - 1));
         }
     }
 
@@ -71,15 +83,18 @@ public final class SilentInstallService extends Service {
         if (remaining == 0) {
             final Context appCtx = context.getApplicationContext();
             if (delayMs <= 0L) {
+                PENDING_STOP_DEADLINE_MS.set(0L);
                 stopIfIdle(appCtx);
                 return;
             }
+            PENDING_STOP_DEADLINE_MS.set(SystemClock.elapsedRealtime() + delayMs);
             MAIN_HANDLER.post(() -> {
                 if (sPendingStop != null) {
                     MAIN_HANDLER.removeCallbacks(sPendingStop);
                 }
                 sPendingStop = () -> {
                     sPendingStop = null;
+                    PENDING_STOP_DEADLINE_MS.set(0L);
                     stopIfIdle(appCtx);
                 };
                 MAIN_HANDLER.postDelayed(sPendingStop, delayMs);
@@ -89,8 +104,12 @@ public final class SilentInstallService extends Service {
 
     public static void releaseNowIfIdle(@NonNull Context context) {
         final Context appCtx = context.getApplicationContext();
+        if (ACTIVE_JOBS.get() == 0) {
+            PENDING_STOP_DEADLINE_MS.set(0L);
+        }
         MAIN_HANDLER.post(() -> {
             if (ACTIVE_JOBS.get() == 0) {
+                PENDING_STOP_DEADLINE_MS.set(0L);
                 if (sPendingStop != null) {
                     MAIN_HANDLER.removeCallbacks(sPendingStop);
                     sPendingStop = null;
@@ -98,6 +117,39 @@ public final class SilentInstallService extends Service {
                 stopIfIdle(appCtx);
             }
         });
+    }
+
+    static void updateProgressNotification(@NonNull Context context,
+                                           @NonNull String title,
+                                           @NonNull String text,
+                                           int progress,
+                                           boolean indeterminate) {
+        sLastTitle = title;
+        sLastText = text;
+        sLastProgress = progress;
+        sLastIndeterminate = indeterminate;
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        try {
+            nm.notify(FOREGROUND_ID, buildProgressNotification(context, title, text, progress, indeterminate));
+        } catch (SecurityException ignored) {
+        }
+    }
+
+    @NonNull
+    private static Notification buildProgressNotification(@NonNull Context context,
+                                                          @NonNull String title,
+                                                          @NonNull String text,
+                                                          int progress,
+                                                          boolean indeterminate) {
+        return new NotificationCompat.Builder(context, SilentBackgroundInstaller.CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_package)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setOnlyAlertOnce(true)
+                .setOngoing(true)
+                .setProgress(100, progress, indeterminate)
+                .build();
     }
 
     @NonNull
@@ -129,13 +181,10 @@ public final class SilentInstallService extends Service {
         if (label == null || label.trim().isEmpty()) {
             label = getString(R.string.installerx_silent_channel_name);
         }
-        Notification notification = new NotificationCompat.Builder(this, SilentBackgroundInstaller.CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_package)
-                .setContentTitle(getString(R.string.installerx_silent_channel_name))
-                .setContentText(getString(R.string.installerx_silent_started, label))
-                .setOnlyAlertOnce(true)
-                .setOngoing(true)
-                .build();
+        String title = sLastTitle != null ? sLastTitle : getString(R.string.installerx_silent_channel_name);
+        String text = sLastText != null ? sLastText : getString(R.string.installerx_silent_started, label);
+        Notification notification = buildProgressNotification(
+                this, title, text, sLastProgress, sLastIndeterminate);
         ForegroundServices.start(this, FOREGROUND_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
 
         if (wakeLock == null) {
@@ -146,7 +195,9 @@ public final class SilentInstallService extends Service {
                 wakeLock.acquire(10L * 60 * 1000L);
             }
         }
-        if (ACTIVE_JOBS.get() <= 0 && sPendingStop == null) {
+        long deadline = PENDING_STOP_DEADLINE_MS.get();
+        boolean hasPendingStop = deadline > 0L && SystemClock.elapsedRealtime() < deadline;
+        if (ACTIVE_JOBS.get() <= 0 && !hasPendingStop) {
             stopSelf();
         }
         return START_NOT_STICKY;
@@ -168,6 +219,10 @@ public final class SilentInstallService extends Service {
         if (sInstance.get() == this) {
             sInstance.clear();
         }
+        sLastTitle = null;
+        sLastText = null;
+        sLastProgress = 0;
+        sLastIndeterminate = true;
         if (wakeLock != null && wakeLock.isHeld()) {
             wakeLock.release();
         }

@@ -5,7 +5,9 @@ package com.mplite.installerx.module
 import com.mplite.installerx.model.InstallerXException
 import com.mplite.installerx.model.ModuleInfo
 import com.mplite.installerx.model.RootMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -41,7 +43,7 @@ object ModuleFlasher {
     }
 
     fun buildShellCommand(rootMode: RootMode, modulePath: String): String {
-        val safePath = "\"${modulePath.replace("\"", "\\\"")}\""
+        val safePath = "'" + modulePath.replace("'", "'\"'\"'") + "'"
         return when (rootMode) {
             RootMode.MAGISK -> "magisk --install-module $safePath"
             RootMode.KERNELSU -> "ksud module install $safePath"
@@ -78,18 +80,26 @@ object ModuleFlasher {
         trySend("> $installCmd")
 
         var process: Process? = null
+        var completionHandle: kotlinx.coroutines.DisposableHandle? = null
         try {
-            process = ProcessBuilder("su", "-c", installCmd)
+            val startedProcess = ProcessBuilder("su", "-c", installCmd)
                 .redirectErrorStream(true)
                 .start()
+            process = startedProcess
+            completionHandle = coroutineContext[Job]?.invokeOnCompletion {
+                try {
+                    startedProcess.destroyForcibly()
+                } catch (_: Throwable) {
+                }
+            }
 
-            val reader = process.inputStream.bufferedReader()
+            val reader = startedProcess.inputStream.bufferedReader()
             var line: String?
             while (reader.readLine().also { line = it } != null) {
                 trySend(line!!)
             }
 
-            val exitCode = process.waitFor()
+            val exitCode = startedProcess.waitFor()
             if (exitCode == 0) {
                 close()
             } else {
@@ -102,6 +112,7 @@ object ModuleFlasher {
                 )
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             close(
                 InstallerXException(
                     -1,
@@ -111,11 +122,18 @@ object ModuleFlasher {
                 ),
             )
         } finally {
-            process?.destroy()
+            completionHandle?.dispose()
+            try {
+                process?.destroyForcibly()
+            } catch (_: Throwable) {
+            }
         }
 
         awaitClose {
-            process?.destroy()
+            try {
+                process?.destroyForcibly()
+            } catch (_: Throwable) {
+            }
         }
     }.flowOn(Dispatchers.IO)
 }

@@ -567,10 +567,12 @@ public class SharedEntryActivity extends BaseActivity {
                     getString(R.string.shared_entry_no_path_hint));
         } else {
             ItemState cur = (selected >= 0 && selected < items.size()) ? items.get(selected) : items.get(0);
-            int locateReason = (cur.resolved != null && cur.resolved.otherProfile)
-                    ? R.string.shared_entry_other_profile_hint
-                    : R.string.locate_resolving;
-            setAction(locateBtn, locateHint, false, getString(locateReason));
+            if (cur.resolving) {
+                int locateReason = (cur.resolved != null && cur.resolved.otherProfile)
+                        ? R.string.shared_entry_other_profile_hint
+                        : R.string.locate_resolving;
+                setAction(locateBtn, locateHint, false, getString(locateReason));
+            }
         }
 
         updateWebPreviewCapability();
@@ -862,7 +864,9 @@ public class SharedEntryActivity extends BaseActivity {
         if (item == null || item.resolved == null
                 || item.resolved.path == null || item.resolved.inaccessible) return;
         try {
-            String path = rootRemapForElevated(item.resolved.path);
+            String path = item.resolved.needsElevated
+                    ? rootRemapForElevated(item.resolved.path)
+                    : item.resolved.path;
             Intent open = new Intent(this, MainActivity.class);
             open.putExtra("locatePath", path);
             open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -888,7 +892,7 @@ public class SharedEntryActivity extends BaseActivity {
                     }
                     if (mime == null || mime.isEmpty()) mime = "text/plain";
                     open.setDataAndType(uri, mime);
-                    open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
                     ItemState match = findItem(uri);
                     File directMatch = usableResolvedPath(match);
                     if (directMatch != null) {
@@ -906,6 +910,7 @@ public class SharedEntryActivity extends BaseActivity {
                 open.setAction(Intent.ACTION_SEND);
                 open.setType("text/plain");
                 open.putExtra(Intent.EXTRA_TEXT, sharedText);
+                open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(open);
                 finish();
             }
@@ -917,26 +922,42 @@ public class SharedEntryActivity extends BaseActivity {
     private void openImageEditor() {
         ItemState item = current();
         if (item == null || items.size() != 1) return;
+        File direct = usableResolvedPath(item);
+        if (direct != null) {
+            launchImageEditor(item, direct.getAbsolutePath());
+            return;
+        }
+        if (item.resolved != null && item.resolved.path != null && !item.resolved.inaccessible) {
+            final String resolvedPath = item.resolved.path;
+            AppExecutors.io().execute(() -> {
+                String candidate = rootRemapForElevated(resolvedPath);
+                String verified = isRootFilePath(candidate) ? candidate : null;
+                AppExecutors.runOnUiIfAlive(this, () -> {
+                    if (cancelled || isFinishing() || isDestroyed()) return;
+                    launchImageEditor(item, verified);
+                });
+            });
+            return;
+        }
+        launchImageEditor(item, null);
+    }
+
+    private void launchImageEditor(ItemState item, String path) {
         try {
-            String path = null;
-            File direct = usableResolvedPath(item);
-            if (direct != null) {
-                path = direct.getAbsolutePath();
-            } else if (item.resolved != null && item.resolved.path != null && !item.resolved.inaccessible) {
-                String candidate = rootRemapForElevated(item.resolved.path);
-                if (isRootFilePath(candidate)) {
-                    path = candidate;
-                }
-            }
             if (path != null) {
                 ImageEditActivity.sessionPath = path;
-                startActivity(new Intent(this, ImageEditActivity.class));
+                Intent open = new Intent(this, ImageEditActivity.class);
+                open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(open);
             } else {
                 Intent open = new Intent(this, ImageEditActivity.class);
                 open.setAction(Intent.ACTION_SEND);
                 open.putExtra(Intent.EXTRA_STREAM, item.uri);
                 open.setType(item.mime != null ? item.mime : "image/*");
-                open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (item.uri != null) {
+                    open.setClipData(ClipData.newRawUri(null, item.uri));
+                }
+                open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(open);
             }
             finish();
@@ -996,7 +1017,7 @@ public class SharedEntryActivity extends BaseActivity {
     private boolean launchPlayer(String path) {
         try {
             Intent open = new Intent(this, MediaPlayerActivity.class);
-            open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
             open.putExtra("play_path", path);
             startActivity(open);
             return true;
@@ -1039,6 +1060,7 @@ public class SharedEntryActivity extends BaseActivity {
             if (rootOriginalPath != null && !rootOriginalPath.equals(path)) {
                 open.putExtra("rootOriginalPath", rootOriginalPath);
             }
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(open);
             return true;
         } catch (Exception e) {
@@ -1052,12 +1074,16 @@ public class SharedEntryActivity extends BaseActivity {
         if (item == null || items.size() != 1) return;
         File direct = usableResolvedPath(item);
         if (direct != null) {
-            startActivity(CompareDexActivity.intentForDiffFile(this, direct));
+            Intent open = CompareDexActivity.intentForDiffFile(this, direct);
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(open);
             finish();
         } else {
             stageTempCopy(item, staged -> {
                 if (cancelled || isFinishing() || isDestroyed()) return;
-                startActivity(CompareDexActivity.intentForDiffFile(this, staged));
+                Intent open = CompareDexActivity.intentForDiffFile(this, staged);
+                open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(open);
                 finish();
             });
         }
@@ -1412,6 +1438,11 @@ public class SharedEntryActivity extends BaseActivity {
                     if (elevatedStaged != null && elevatedStaged.isFile()) {
                         try (InputStream in = new FileInputStream(elevatedStaged)) {
                             copied = copyStreamToFile(in, staged);
+                        } finally {
+                            try {
+                                elevatedStaged.delete();
+                            } catch (Exception ignored) {
+                            }
                         }
                     }
                 }

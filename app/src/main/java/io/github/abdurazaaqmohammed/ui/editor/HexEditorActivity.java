@@ -1785,12 +1785,7 @@ public class HexEditorActivity extends BaseActivity {
             if (document.structural) {
                 rebuildFileFromChunks(target, document.chunks, atomicSaveError, owner::isCancelled);
             } else {
-                try (RandomAccessFile w = new RandomAccessFile(target, "rw")) {
-                    for (Map.Entry<Long, Integer> change : document.mods.entrySet()) {
-                        w.seek(change.getKey());
-                        w.writeByte(change.getValue());
-                    }
-                }
+                applyModsAtomically(target, document.mods, atomicSaveError, owner::isCancelled);
             }
             if (owner.isCancelled() || Thread.currentThread().isInterrupted()) {
                 throw new TransferCancelledException("Hex save cancelled");
@@ -1905,6 +1900,56 @@ public class HexEditorActivity extends BaseActivity {
                     src += n;
                     remaining -= n;
                 }
+            }
+            if ((cancelled != null && cancelled.getAsBoolean()) || Thread.currentThread().isInterrupted()) {
+                throw new TransferCancelledException("Hex save cancelled");
+            }
+        } catch (Throwable error) {
+            //noinspection ResultOfMethodCallIgnored
+            temp.delete();
+            throw error;
+        }
+        if ((cancelled != null && cancelled.getAsBoolean()) || Thread.currentThread().isInterrupted()) {
+            //noinspection ResultOfMethodCallIgnored
+            temp.delete();
+            throw new TransferCancelledException("Hex save cancelled");
+        }
+        if (!temp.renameTo(file)) {
+            //noinspection ResultOfMethodCallIgnored
+            temp.delete();
+            throw new IOException(atomicSaveError);
+        }
+    }
+
+    /**
+     * Copies the target file to a sibling temporary file, applies all in-place
+     * byte modifications to the copy with periodic cancellation checks, and
+     * atomically swaps it in so cancellation or I/O failure never leaves the
+     * file half-written or out of sync with in-memory {@code mods}.
+     */
+    private static void applyModsAtomically(File file, Map<Long, Integer> mods, String atomicSaveError,
+                                            java.util.function.BooleanSupplier cancelled)
+            throws IOException {
+        File temp = File.createTempFile("mp-hex-", ".tmp", file.getParentFile());
+        try (RandomAccessFile source = new RandomAccessFile(file, "r");
+             RandomAccessFile out = new RandomAccessFile(temp, "rw")) {
+            out.setLength(0);
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = source.read(buf)) > 0) {
+                if ((cancelled != null && cancelled.getAsBoolean()) || Thread.currentThread().isInterrupted()) {
+                    throw new TransferCancelledException("Hex save cancelled");
+                }
+                out.write(buf, 0, n);
+            }
+            int count = 0;
+            for (Map.Entry<Long, Integer> change : mods.entrySet()) {
+                if ((++count & 0xFF) == 0
+                        && ((cancelled != null && cancelled.getAsBoolean()) || Thread.currentThread().isInterrupted())) {
+                    throw new TransferCancelledException("Hex save cancelled");
+                }
+                out.seek(change.getKey());
+                out.writeByte(change.getValue());
             }
             if ((cancelled != null && cancelled.getAsBoolean()) || Thread.currentThread().isInterrupted()) {
                 throw new TransferCancelledException("Hex save cancelled");

@@ -2607,46 +2607,350 @@ public class FileOperationsHelper {
     }
 
     /**
+     * Resolves {@code relativePath} under {@code destRoot} and rejects any
+     * path traversal (Zip Slip) escaping {@code destRoot}.
+     */
+    private static File resolveSafeExtractTarget(File destRoot, String relativePath) throws IOException {
+        File target = new File(destRoot, relativePath);
+        String rootCanon = destRoot.getCanonicalPath();
+        String targetCanon = target.getCanonicalPath();
+        if (!targetCanon.equals(rootCanon) && !targetCanon.startsWith(rootCanon + File.separator)) {
+            throw new IOException("Blocked unsafe archive entry path: " + relativePath);
+        }
+        return target;
+    }
+
+    /**
+     * Copies a local file to {@code target}, routing through the privilege
+     * backend when {@code target} lives under a root/Shizuku-only tree.
+     */
+    private void copyFileToExtractTarget(File src, File target) throws IOException {
+        File targetParent = target.getParentFile();
+        if (targetParent != null) ensureDirExists(targetParent);
+        if (isElevatedPath(target)) {
+            if (targetParent != null) {
+                AccessManager.mkdir(context, targetParent.getAbsolutePath(), true);
+            }
+            AccessManager.copyFile(context, src.getAbsolutePath(), target.getAbsolutePath(), true);
+        } else {
+            if (target.exists()) RecycleBin.moveToBin(context, target, "overwrite");
+            FileUtils.copyFile(src, target);
+        }
+    }
+
+    /**
+     * Picks a non-colliding child directory under an elevated {@code parent}.
+     */
+    private File getUnusedElevatedDir(File parent, String baseName) {
+        File candidate = new File(parent, baseName);
+        if (!AccessManager.elevatedExists(context, candidate.getAbsolutePath())) {
+            return candidate;
+        }
+        for (int n = 1; n < 10000; n++) {
+            candidate = new File(parent, baseName + " (" + n + ")");
+            if (!AccessManager.elevatedExists(context, candidate.getAbsolutePath())) {
+                return candidate;
+            }
+        }
+        return new File(parent, baseName + "_" + System.currentTimeMillis());
+    }
+
+    /**
      * Unpacks one entry of the archive the pane is browsing into {@code
-     * destinationFolder}, with the usual progress dialog. This is what the
-     * long-press Extract item inside an archive calls.
-     *
-     * <p>The folder branch hands off to {@link #extractZipEntry}, which already
-     * reports its own progress: cancelling this dialog must not dismiss it, or
-     * the user would lose the stop button for a long recursive unpack.
+     * destinationFolder}, with the usual progress dialog.
      */
     public void extractZipEntryToFolder(ZipEntryInfo entry, File destinationFolder) {
-        String text = context.rss.getString(R.string.extracting_to_folder, entry.getName());
-        if (entry.isDirectory()) {
-            showActiveProgress(text, R.string.op_extracting);
-            AppExecutors.io().execute(() -> {
-                try {
-                    ensureDirExists(destinationFolder);
-                    extractZipEntry(entry, destinationFolder);
-                } catch (Exception e) {
-                    if (!TransferCancelledException.isCancellation(e)) {
-                        new ErrorUtil(context).showError(e);
-                    }
-                } finally {
-                    finishActiveProgress();
-                }
-            });
-            return;
-        }
-        runWithProgress(text, Collections.singletonList(entry), R.string.op_extracting, () -> {
-            ensureDirExists(destinationFolder);
-            File target = new File(destinationFolder, entry.getName());
-            if (target.exists()) {
-                RecycleBin.moveToBin(context, target, "overwrite");
+        if (entry == null) return;
+        extractZipEntriesToFolder(Collections.singletonList(entry), destinationFolder);
+    }
+
+    /**
+     * Unpacks one or more selected entries (files and/or folders) of the
+     * archive the pane is browsing into {@code destinationFolder}, using
+     * single-pass batch extraction for solid archives when possible.
+     */
+    public void extractZipEntriesToFolder(List<ZipEntryInfo> entries, File destinationFolder) {
+        extractZipEntriesToFolder(entries, destinationFolder, true);
+    }
+
+    public void extractZipEntriesToFolder(List<ZipEntryInfo> entries, File destinationFolder, boolean destIsOtherPane) {
+        if (entries == null || entries.isEmpty() || destinationFolder == null) return;
+        List<ZipEntryInfo> validEntries = new ArrayList<>(entries.size());
+        for (ZipEntryInfo info : entries) {
+            if (info != null && info.getFullPath() != null && info.getZipFile() != null) {
+                validEntries.add(info);
             }
-            ArchivePasswordPrompt.runWithPassword(context, entry.getZipFile(), true, null,
-                    pw -> extractEntrySafely(entry.getZipFile(), entry.getFullPath(), target, pw));
-            // The bytes landed in the other pane, so refresh that pane; the
-            // archive pane keeps its position in the entry list.
-            context.handler.post(() -> {
-                clearDirListingCache();
-                context.loadFolderInPane(destinationFolder, !adapter.pane1, false);
-            });
+        }
+        if (validEntries.isEmpty()) return;
+
+        String label = validEntries.size() == 1
+                ? validEntries.get(0).getName()
+                : destinationFolder.getName();
+        String text = context.rss.getString(R.string.extracting_to_folder, label);
+        File zipFile = validEntries.get(0).getZipFile();
+        final boolean destIsSaf = SafFs.isSaf(destinationFolder);
+        final SafFile safDest = destIsSaf ? (SafFile) destinationFolder : null;
+
+        runWithProgress(text, validEntries, R.string.op_extracting, () -> {
+            File workDest = destIsSaf
+                    ? new File(context.getCacheDir(), "saf_entry_extract_" + UUID.randomUUID())
+                    : destinationFolder;
+            ensureDirExists(workDest);
+            TransferControl control = transferControl();
+            File readableZip = zipFile;
+            File stagedZip = null;
+            File overwriteStageDir = null;
+            try {
+                if (RootStaging.needsStaging(context, zipFile)) {
+                    stagedZip = RootStaging.stageForRead(context, zipFile.getAbsolutePath());
+                    readableZip = stagedZip;
+                    char[] cachedPw = ArchiveBrowseUtil.getCachedPassword(zipFile);
+                    if (cachedPw != null && cachedPw.length > 0) {
+                        ArchiveBrowseUtil.putCachedPassword(readableZip, cachedPw);
+                    }
+                }
+                final File activeZip = readableZip;
+
+                ArchiveStagingSession srcSession = ArchiveStagingStore.getSession(zipFile);
+                boolean hasStaging = srcSession != null && !srcSession.isEmpty();
+                boolean hasDir = false;
+                for (ZipEntryInfo info : validEntries) {
+                    if (info.isDirectory()) {
+                        hasDir = true;
+                        break;
+                    }
+                }
+
+                List<ArchiveBrowseUtil.RawEntry> baseEntries = null;
+                List<ArchiveBrowseUtil.RawEntry> overlay = null;
+                if (hasDir || hasStaging) {
+                    @SuppressWarnings("unchecked")
+                    final List<ArchiveBrowseUtil.RawEntry>[] listedHolder = new List[1];
+                    ArchivePasswordPrompt.runWithPassword(context, activeZip, true, null, pw -> {
+                        if (pw != null && pw.length > 0 && activeZip != zipFile) {
+                            ArchiveBrowseUtil.putCachedPassword(zipFile, pw);
+                        }
+                        listedHolder[0] = ArchiveBrowseUtil.listEntries(activeZip, pw);
+                    });
+                    if (listedHolder[0] == null) return;
+                    baseEntries = listedHolder[0];
+                    overlay = hasStaging ? ArchiveStagingStore.applyOverlay(srcSession, baseEntries) : baseEntries;
+                }
+
+                Map<String, File> extractTargets = new LinkedHashMap<>();
+                Map<File, List<File>> duplicateExtractCopies = new LinkedHashMap<>();
+                List<Map.Entry<File, File>> stagedCopies = new ArrayList<>();
+                List<File> dirsToCreate = new ArrayList<>();
+
+                for (ZipEntryInfo info : validEntries) {
+                    if (control != null) control.checkpoint();
+                    String entryPath = info.getFullPath();
+                    String entryName = info.getName();
+                    if (info.isDirectory()) {
+                        String prefix = entryPath.endsWith("/") ? entryPath : entryPath + "/";
+                        boolean matchedAny = false;
+                        if (overlay != null) {
+                            for (ArchiveBrowseUtil.RawEntry re : overlay) {
+                                if (control != null) control.checkpoint();
+                                String name = re.path();
+                                if (!name.startsWith(prefix)) continue;
+                                String rel = name.substring(prefix.length());
+                                if (rel.isEmpty()) continue;
+                                matchedAny = true;
+                                File safeTarget = resolveSafeExtractTarget(workDest, entryName + "/" + rel);
+                                if (re.isDirectory()) {
+                                    if (!hasStaging || !hasRawDescendant(overlay, normalizeEntryPath(name))) {
+                                        dirsToCreate.add(safeTarget);
+                                    }
+                                    continue;
+                                }
+                                if (hasStaging) {
+                                    ArchiveStagingSession.ResolvedEntry resolved =
+                                            ArchiveStagingStore.resolveEntry(srcSession, baseEntries, name);
+                                    if (resolved != null && resolved.stagedPayloadFile() != null
+                                            && resolved.stagedPayloadFile().isFile()) {
+                                        stagedCopies.add(new java.util.AbstractMap.SimpleImmutableEntry<>(
+                                                resolved.stagedPayloadFile(), safeTarget));
+                                    } else {
+                                        String origin = resolved != null && resolved.originBasePath() != null
+                                                ? resolved.originBasePath() : name;
+                                        File existingTarget = extractTargets.get(origin);
+                                        if (existingTarget == null) {
+                                            extractTargets.put(origin, safeTarget);
+                                        } else if (!existingTarget.equals(safeTarget)) {
+                                            duplicateExtractCopies.computeIfAbsent(existingTarget, k -> new ArrayList<>()).add(safeTarget);
+                                        }
+                                    }
+                                } else {
+                                    File existingTarget = extractTargets.get(name);
+                                    if (existingTarget == null) {
+                                        extractTargets.put(name, safeTarget);
+                                    } else if (!existingTarget.equals(safeTarget)) {
+                                        duplicateExtractCopies.computeIfAbsent(existingTarget, k -> new ArrayList<>()).add(safeTarget);
+                                    }
+                                }
+                            }
+                        }
+                        if (!matchedAny) {
+                            dirsToCreate.add(resolveSafeExtractTarget(workDest, entryName));
+                        }
+                    } else {
+                        File safeTarget = resolveSafeExtractTarget(workDest, entryName);
+                        if (hasStaging) {
+                            ArchiveStagingSession.ResolvedEntry resolved =
+                                    ArchiveStagingStore.resolveEntry(srcSession, baseEntries, entryPath);
+                            if (resolved != null && resolved.stagedPayloadFile() != null
+                                    && resolved.stagedPayloadFile().isFile()) {
+                                stagedCopies.add(new java.util.AbstractMap.SimpleImmutableEntry<>(
+                                        resolved.stagedPayloadFile(), safeTarget));
+                            } else {
+                                String origin = resolved != null && resolved.originBasePath() != null
+                                        ? resolved.originBasePath() : entryPath;
+                                File existingTarget = extractTargets.get(origin);
+                                if (existingTarget == null) {
+                                    extractTargets.put(origin, safeTarget);
+                                } else if (!existingTarget.equals(safeTarget)) {
+                                    duplicateExtractCopies.computeIfAbsent(existingTarget, k -> new ArrayList<>()).add(safeTarget);
+                                }
+                            }
+                        } else {
+                            File existingTarget = extractTargets.get(entryPath);
+                            if (existingTarget == null) {
+                                extractTargets.put(entryPath, safeTarget);
+                            } else if (!existingTarget.equals(safeTarget)) {
+                                duplicateExtractCopies.computeIfAbsent(existingTarget, k -> new ArrayList<>()).add(safeTarget);
+                            }
+                        }
+                    }
+                }
+
+                if (!extractTargets.isEmpty()) {
+                    boolean hasExistingLocalTarget = false;
+                    if (!destIsSaf) {
+                        for (File target : extractTargets.values()) {
+                            if (!isElevatedPath(target) && target.exists()) {
+                                hasExistingLocalTarget = true;
+                                break;
+                            }
+                        }
+                    }
+                    Map<String, File> effectiveTargets;
+                    List<Map.Entry<File, File>> stagedToFinal = null;
+                    if (hasExistingLocalTarget) {
+                        // Extract into a temporary staging dir first so wrong passwords or
+                        // mid-extract failures never trash existing destination files.
+                        overwriteStageDir = new File(context.getCacheDir(),
+                                "saf_extract_stage_" + UUID.randomUUID());
+                        ensureDirExists(overwriteStageDir);
+                        effectiveTargets = new LinkedHashMap<>(extractTargets.size());
+                        stagedToFinal = new ArrayList<>(extractTargets.size());
+                        int idx = 0;
+                        for (Map.Entry<String, File> item : extractTargets.entrySet()) {
+                            File finalTarget = item.getValue();
+                            File tempTarget = new File(overwriteStageDir, (idx++) + "_" + finalTarget.getName());
+                            effectiveTargets.put(item.getKey(), tempTarget);
+                            stagedToFinal.add(new java.util.AbstractMap.SimpleImmutableEntry<>(tempTarget, finalTarget));
+                        }
+                    } else {
+                        effectiveTargets = extractTargets;
+                    }
+
+                    final boolean[] extractedOk = {false};
+                    ArchivePasswordPrompt.runWithPassword(context, activeZip, true, null, pw -> {
+                        if (pw != null && pw.length > 0 && activeZip != zipFile) {
+                            ArchiveBrowseUtil.putCachedPassword(zipFile, pw);
+                        }
+                        if (allTargetsWritable(effectiveTargets)) {
+                            ArchiveBrowseUtil.extractEntries(activeZip, effectiveTargets, pw, transferListener());
+                        } else {
+                            try {
+                                for (Map.Entry<String, File> item : effectiveTargets.entrySet()) {
+                                    if (control != null) control.checkpoint();
+                                    extractEntryInto(activeZip, item.getKey(), item.getValue(), pw);
+                                }
+                            } catch (IOException e) {
+                                throw new RuntimeException(e);
+                            }
+                        }
+                        extractedOk[0] = true;
+                    });
+                    if (!extractedOk[0]) return;
+
+                    if (stagedToFinal != null) {
+                        for (Map.Entry<File, File> pair : stagedToFinal) {
+                            if (control != null) control.checkpoint();
+                            File tempFile = pair.getKey();
+                            File finalTarget = pair.getValue();
+                            if (!tempFile.exists()) continue;
+                            if (!isElevatedPath(finalTarget) && finalTarget.exists()) {
+                                RecycleBin.moveToBin(context, finalTarget, "overwrite");
+                            }
+                            File parentDir = finalTarget.getParentFile();
+                            if (parentDir != null) ensureDirExists(parentDir);
+                            if (isElevatedPath(finalTarget) || !tempFile.renameTo(finalTarget)) {
+                                copyFileToExtractTarget(tempFile, finalTarget);
+                            }
+                        }
+                    }
+                }
+
+                for (Map.Entry<File, List<File>> dup : duplicateExtractCopies.entrySet()) {
+                    File primary = dup.getKey();
+                    for (File copyDest : dup.getValue()) {
+                        if (control != null) control.checkpoint();
+                        copyFileToExtractTarget(primary, copyDest);
+                    }
+                }
+
+                for (Map.Entry<File, File> sc : stagedCopies) {
+                    if (control != null) control.checkpoint();
+                    copyFileToExtractTarget(sc.getKey(), sc.getValue());
+                }
+
+                for (File dir : dirsToCreate) {
+                    if (control != null) control.checkpoint();
+                    ensureDirExists(dir);
+                }
+
+                if (destIsSaf && safDest != null) {
+                    File[] kids = workDest.listFiles();
+                    if (kids != null) {
+                        FileUtils.TransferListener listener = transferListener();
+                        for (File kid : kids) {
+                            if (control != null) control.checkpoint();
+                            SafFs.copyFromRecursive(kid, safDest, listener);
+                        }
+                    }
+                }
+
+                // Refresh the destination pane and clear multi-selection on the archive pane.
+                context.handler.post(() -> {
+                    adapter.clearSelection();
+                    clearDirListingCache();
+                    if (destIsOtherPane) {
+                        context.loadFolderInPane(destinationFolder, !adapter.pane1, false);
+                    } else {
+                        File otherFolder = context.paneFolder(!adapter.pane1);
+                        if (otherFolder != null && otherFolder.equals(destinationFolder)) {
+                            context.loadFolderInPane(destinationFolder, !adapter.pane1, false);
+                        } else {
+                            feedback(context.rss.getString(R.string.extract) + ": "
+                                    + SafFile.displayPathOf(destinationFolder));
+                        }
+                    }
+                });
+            } finally {
+                if (stagedZip != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    stagedZip.delete();
+                }
+                if (overwriteStageDir != null) {
+                    FileUtils.deleteTree(overwriteStageDir, null);
+                }
+                if (destIsSaf) {
+                    FileUtils.deleteTree(workDest, null);
+                }
+            }
         });
     }
 
@@ -2773,183 +3077,258 @@ public class FileOperationsHelper {
     }
 
     public void extractArchive(File archive) {
+        if (archive == null) return;
+        extractArchives(Collections.singletonList(archive));
+    }
+
+    public void extractArchives(List<File> archives) {
+        if (archives == null || archives.isEmpty()) return;
+        List<File> validArchives = new ArrayList<>(archives.size());
+        for (File f : archives) {
+            if (f != null && !f.isDirectory()) validArchives.add(f);
+        }
+        if (validArchives.isEmpty()) return;
+
         // Extract into the opposite pane, like copy/move. Fall back to the
         // archive's own folder when the opposite pane has no usable folder:
         // not loaded yet, browsing an archive (the pane folder is the archive
         // file itself), or a remote/FTP pane this writer cannot reach.
-        File sourceParent = archive.getParentFile();
         File otherFolder = context.paneFolder(!adapter.pane1);
         boolean useOther = otherFolder != null
                 && !(otherFolder instanceof RemoteFile)
                 && !(otherFolder instanceof FTPFileWrapper)
                 && !otherFolder.isFile();
-        File parent = useOther ? otherFolder : sourceParent;
         boolean destPane1 = useOther ? !adapter.pane1 : adapter.pane1;
-        String baseName = archive.getName();
-        String folderName = baseName;
-        // ".tar.zst" and friends are in ArchiveBrowseUtil's strip list, so
-        // zstd archives get a proper folder name too; lastIndexOf covers the rest.
-        String stripped = ArchiveBrowseUtil.stripCompressorExtension(baseName);
-        int dot = baseName.lastIndexOf('.');
-        if (!stripped.equals(baseName)) folderName = stripped;
-        else if (dot > 0) folderName = baseName.substring(0, dot);
-        else folderName = baseName;
-        // "Extract here" inside a provider location: the writers below need a
-        // real folder, so the archive is extracted into a temp dir and the
-        // results are streamed into the provider afterwards.
-        final boolean destIsSaf = SafFs.isSaf(parent);
-        final SafFile safDest = destIsSaf ? (SafFile) parent : null;
-        final boolean destIsElevated = !destIsSaf && isElevatedPath(parent);
-        File realDestParent = destIsSaf ? new File(context.getCacheDir(), "saf_extract")
-                : (destIsElevated ? new File(context.getCacheDir(), "elevated_extract") : parent);
-        if (destIsSaf || destIsElevated) {
-            //noinspection ResultOfMethodCallIgnored
-            realDestParent.mkdirs();
-        }
-        File destDir = FileUtils.getUnusedFile(new File(realDestParent, folderName));
-        File targetFinalDir = destIsElevated ? new File(parent, destDir.getName()) : destDir;
+
         AppExecutors.io().execute(() -> {
-            char[] password = null;
-            File staged = null;
-            ProgressManager pm = null;
-            try {
-                // Stage root/SAF archives once so both password probing and
-                // extraction share the same readable copy without leaking duplicates.
-                File readable = archive;
-                if (PrivilegeManager.Staging.needsStaging(context, archive)) {
-                    staged = PrivilegeManager.Staging.stageForRead(
-                            context, archive.getAbsolutePath());
-                    readable = staged;
-                }
-                // Ask for a password BEFORE showing any progress UI, so
-                // cancelling the prompt means nothing was ever started.
-                boolean encrypted = ArchiveUtil.needsPassword(readable);
-                if (encrypted) {
-                    char[] cached = ArchiveBrowseUtil.getCachedPassword(archive);
-                    if (cached != null && cached.length > 0) {
-                        password = cached;
-                    } else {
-                        password = ArchivePasswordPrompt.prompt(context, false);
-                        if (password == null) return;
-                    }
-                }
-                if (!destDir.isDirectory() && !destDir.mkdirs() && !destIsSaf
-                        && PrivilegeManager.Files.needsElevated(context, destDir.getAbsolutePath())) {
-                    PrivilegeManager.Files.mkdir(context, destDir.getAbsolutePath(), true);
-                }
-                pm = new ProgressManager(context, false);
-                pm.bindThread(Thread.currentThread());
-                pm.showCount(true);
-                pm.setControllable(true);
-                pm.setOperation(R.string.op_extracting);
-                pm.setDualProgress(true);
-                pm.setShowItemCounterInTitle(true);
-                pm.setIncrementItemsOnFile(true);
-                pm.setDisplayBasePath(destDir);
-                pm.setFile(archive);
-                pm.setPaths(archive, destDir);
-                int totalEntries = archiveEntryCount(readable);
-                long totalBytes = archiveUncompressedSize(readable);
-                pm.setProgress(0, totalEntries);
-                pm.setBytes(0L, totalBytes);
-                pm.setText(context.rss.getString(R.string.extracting_to_folder, destDir.getName()));
-                pm.show();
-                final ProgressManager activePm = pm;
-                final AtomicInteger doneCount = new AtomicInteger(0);
-                final FileUtils.TransferListener baseListener = activePm.listener();
-                FileUtils.TransferListener listener = new FileUtils.TransferListener() {
-                    @Override
-                    public void onFile(File source, File destination) {
-                        baseListener.onFile(source, destination);
-                        activePm.setProgress(Math.min(doneCount.incrementAndGet(), totalEntries), totalEntries);
-                    }
+            int total = validArchives.size();
+            File lastParent = null;
+            String lastHighlightName = null;
+            boolean lastDestIsSaf = false;
+            boolean lastDestIsElevated = false;
+            SafFile lastSafDest = null;
+            boolean anyExtracted = false;
 
-                    @Override
-                    public void onBytes(long count) {
-                        baseListener.onBytes(count);
-                    }
+            for (int i = 0; i < total; i++) {
+                File archive = validArchives.get(i);
+                File parent = useOther ? otherFolder : archive.getParentFile();
+                if (parent == null) continue;
+                String baseName = archive.getName();
+                String folderName = baseName;
+                // ".tar.zst" and friends are in ArchiveBrowseUtil's strip list, so
+                // zstd archives get a proper folder name too; lastIndexOf covers the rest.
+                String stripped = ArchiveBrowseUtil.stripCompressorExtension(baseName);
+                int dot = baseName.lastIndexOf('.');
+                if (!stripped.equals(baseName)) folderName = stripped;
+                else if (dot > 0) folderName = baseName.substring(0, dot);
 
-                    @Override
-                    public void checkpoint() {
-                        baseListener.checkpoint();
-                    }
-
-                    @Override
-                    public TransferControl control() {
-                        return baseListener.control();
-                    }
-                };
-                boolean keepTime = PreferenceManager.getDefaultSharedPreferences(context).getBoolean("preserve_mtime", true);
-                while (true) {
-                    try {
-                        ArchiveUtil.extract(readable, destDir, keepTime, password, listener);
-                        if (password != null && password.length > 0) {
-                            ArchiveBrowseUtil.putCachedPassword(archive, password);
-                        }
-                        break;
-                    } catch (Exception e) {
-                        // Missing or wrong password: prompt and retry until it
-                        // succeeds or the user cancels. On a retry the previous
-                        // password was wrong - say so.
-                        if (!ArchiveUtil.isPasswordError(e)) throw e;
-                        password = ArchivePasswordPrompt.prompt(context, password != null);
-                        if (password == null) {
-                            FileUtils.deleteTree(destDir, null);
-                            return;
-                        }
-                        // A retry restarts the byte and entry counters from zero.
-                        doneCount.set(0);
-                        pm.setProgress(0, totalEntries);
-                        pm.setBytes(0L, totalBytes);
-                    }
-                }
-                if (destIsSaf) {
-                    File[] kids = destDir.listFiles();
-                    if (kids != null) {
-                        for (File kid : kids) SafFs.copyFromRecursive(kid, safDest, listener);
-                    }
-                    FileUtils.deleteTree(destDir, null);
-                }
-                pm.setProgress(totalEntries, totalEntries);
-                pm.setBytes(totalBytes, totalBytes);
-                pm.onFinished();
-                pm.dismiss();
-                if (destIsSaf) {
-                    context.handler.post(() -> context.loadFolderInPane(safDest, destPane1, false));
-                } else if (destIsElevated) {
-                    context.handler.post(() -> context.loadFolderInPane(parent, destPane1, false));
-                } else {
-                    context.handler.post(() -> context.highlightAndFocusItem(destPane1, destDir.getName()));
-                }
-            } catch (Exception e) {
-                if (pm != null) {
-                    pm.onFinished();
-                    pm.dismiss();
-                }
-                // A cancelled extraction leaves a half-written tree behind, so
-                // it is removed: the user asked to stop, not to keep a mess.
-                FileUtils.deleteTree(destDir, null);
-                if (destIsElevated && targetFinalDir != null) {
-                    try {
-                        AccessManager.delete(context, targetFinalDir.getAbsolutePath(), true);
-                    } catch (Exception ignored) {
-                    }
-                }
-                if (TransferCancelledException.isCancellation(e)) {
-                    // The partial folder is gone; refresh so it leaves the list.
-                    context.handler.post(context::reloadCurrentFolder);
-                } else {
-                    context.handler.post(() -> new ErrorUtil(context).showError(e));
-                }
-            } finally {
-                if (pm != null) {
-                    pm.onFinished();
-                    pm.dismiss();
-                }
-                if (staged != null) {
+                // "Extract here" inside a provider location: the writers below need a
+                // real folder, so the archive is extracted into a temp dir and the
+                // results are streamed into the provider afterwards.
+                final boolean destIsSaf = SafFs.isSaf(parent);
+                final SafFile safDest = destIsSaf ? (SafFile) parent : null;
+                final boolean destIsElevated = !destIsSaf && isElevatedPath(parent);
+                File realDestParent = destIsSaf ? new File(context.getCacheDir(), "saf_extract")
+                        : (destIsElevated ? new File(context.getCacheDir(), "elevated_extract") : parent);
+                if (destIsSaf || destIsElevated) {
                     //noinspection ResultOfMethodCallIgnored
-                    staged.delete();
+                    realDestParent.mkdirs();
                 }
+                File destDir = FileUtils.getUnusedFile(new File(realDestParent, folderName));
+                File targetFinalDir = destIsElevated ? getUnusedElevatedDir(parent, folderName) : destDir;
+
+                char[] password = null;
+                File staged = null;
+                ProgressManager pm = null;
+                boolean cancelled = false;
+                try {
+                    // Stage root/SAF archives once so both password probing and
+                    // extraction share the same readable copy without leaking duplicates.
+                    File readable = archive;
+                    if (PrivilegeManager.Staging.needsStaging(context, archive)) {
+                        staged = PrivilegeManager.Staging.stageForRead(
+                                context, archive.getAbsolutePath());
+                        readable = staged;
+                    }
+                    // Ask for a password BEFORE showing any progress UI, so
+                    // cancelling the prompt means nothing was ever started.
+                    boolean encrypted = ArchiveUtil.needsPassword(readable);
+                    if (encrypted) {
+                        char[] cached = ArchiveBrowseUtil.getCachedPassword(archive);
+                        if (cached != null && cached.length > 0) {
+                            password = cached;
+                        } else {
+                            if (ArchivePasswordPrompt.promptAndCache(context, readable)) {
+                                password = ArchiveBrowseUtil.getCachedPassword(readable);
+                                if (password != null && password.length > 0 && readable != archive) {
+                                    ArchiveBrowseUtil.putCachedPassword(archive, password);
+                                }
+                            } else {
+                                cancelled = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!destDir.isDirectory() && !destDir.mkdirs() && !destIsSaf
+                            && PrivilegeManager.Files.needsElevated(context, destDir.getAbsolutePath())) {
+                        PrivilegeManager.Files.mkdir(context, destDir.getAbsolutePath(), true);
+                    }
+                    pm = new ProgressManager(context, false);
+                    pm.bindThread(Thread.currentThread());
+                    pm.showCount(true);
+                    pm.setControllable(true);
+                    pm.setOperation(R.string.op_extracting);
+                    pm.setDualProgress(true);
+                    pm.setShowItemCounterInTitle(true);
+                    pm.setIncrementItemsOnFile(true);
+                    pm.setDisplayBasePath(destDir);
+                    pm.setFile(archive);
+                    pm.setPaths(archive, destDir);
+                    int totalEntries = archiveEntryCount(readable);
+                    boolean entryCountKnown = archive.getName().toLowerCase(Locale.ROOT).endsWith(".zip")
+                            && totalEntries > 1;
+                    long totalBytes = archiveUncompressedSize(readable);
+                    pm.setProgress(0, entryCountKnown ? totalEntries : 0);
+                    pm.setBytes(0L, totalBytes);
+                    String progressLabel = total > 1
+                            ? "(" + (i + 1) + "/" + total + ") " + context.rss.getString(R.string.extracting_to_folder, destDir.getName())
+                            : context.rss.getString(R.string.extracting_to_folder, destDir.getName());
+                    pm.setText(progressLabel);
+                    pm.show();
+                    final ProgressManager activePm = pm;
+                    final AtomicInteger doneCount = new AtomicInteger(0);
+                    final FileUtils.TransferListener baseListener = activePm.listener();
+                    FileUtils.TransferListener listener = new FileUtils.TransferListener() {
+                        @Override
+                        public void onFile(File source, File destination) {
+                            baseListener.onFile(source, destination);
+                            int done = doneCount.incrementAndGet();
+                            if (entryCountKnown) {
+                                activePm.setProgress(Math.min(done, totalEntries), totalEntries);
+                            } else {
+                                activePm.setProgress(done, 0);
+                            }
+                        }
+
+                        @Override
+                        public void onBytes(long count) {
+                            baseListener.onBytes(count);
+                        }
+
+                        @Override
+                        public void checkpoint() {
+                            baseListener.checkpoint();
+                        }
+
+                        @Override
+                        public TransferControl control() {
+                            return baseListener.control();
+                        }
+                    };
+                    boolean keepTime = PreferenceManager.getDefaultSharedPreferences(context).getBoolean("preserve_mtime", true);
+                    while (true) {
+                        try {
+                            ArchiveUtil.extract(readable, destDir, keepTime, password, listener);
+                            if (password != null && password.length > 0) {
+                                ArchiveBrowseUtil.putCachedPassword(archive, password);
+                            }
+                            break;
+                        } catch (Exception e) {
+                            // Missing or wrong password: prompt and retry until it
+                            // succeeds or the user cancels. On a retry the previous
+                            // password was wrong - say so.
+                            if (!ArchiveUtil.isPasswordError(e)) throw e;
+                            password = ArchivePasswordPrompt.prompt(context, password != null);
+                            if (password == null) {
+                                FileUtils.deleteTree(destDir, null);
+                                cancelled = true;
+                                break;
+                            }
+                            // A retry restarts the byte and entry counters from zero.
+                            doneCount.set(0);
+                            pm.setProgress(0, entryCountKnown ? totalEntries : 0);
+                            pm.setBytes(0L, totalBytes);
+                        }
+                    }
+                    if (cancelled) break;
+                    if (destIsSaf) {
+                        SafFs.copyFromRecursive(destDir, safDest, listener);
+                        FileUtils.deleteTree(destDir, null);
+                    } else if (destIsElevated) {
+                        AccessManager.copyDir(context, destDir.getAbsolutePath(),
+                                targetFinalDir.getAbsolutePath(), true);
+                        FileUtils.deleteTree(destDir, null);
+                    }
+                    int finalEntryTotal = entryCountKnown ? totalEntries : Math.max(1, doneCount.get());
+                    pm.setProgress(finalEntryTotal, finalEntryTotal);
+                    pm.setBytes(totalBytes, totalBytes);
+                    anyExtracted = true;
+                    lastParent = parent;
+                    lastHighlightName = targetFinalDir.getName();
+                    lastDestIsSaf = destIsSaf;
+                    lastDestIsElevated = destIsElevated;
+                    lastSafDest = safDest;
+                } catch (Exception e) {
+                    // A cancelled extraction leaves a half-written tree behind, so
+                    // it is removed: the user asked to stop, not to keep a mess.
+                    FileUtils.deleteTree(destDir, null);
+                    if (destIsElevated && targetFinalDir != null) {
+                        try {
+                            AccessManager.delete(context, targetFinalDir.getAbsolutePath(), true);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    if (TransferCancelledException.isCancellation(e)) {
+                        // The partial folder is gone; stop the batch and refresh the target pane.
+                        final File cancelParent = parent;
+                        final boolean cancelDestIsSaf = destIsSaf;
+                        final SafFile cancelSafDest = safDest;
+                        context.handler.post(() -> {
+                            adapter.clearSelection();
+                            clearDirListingCache();
+                            if (cancelDestIsSaf && cancelSafDest != null) {
+                                context.loadFolderInPane(cancelSafDest, destPane1, false);
+                            } else if (cancelParent != null) {
+                                context.loadFolderInPane(cancelParent, destPane1, false);
+                            } else {
+                                context.reloadPane(destPane1, false);
+                            }
+                        });
+                        break;
+                    } else {
+                        context.handler.post(() -> new ErrorUtil(context).showError(e));
+                    }
+                } finally {
+                    if (pm != null) {
+                        pm.onFinished();
+                        pm.dismiss();
+                    }
+                    if (staged != null) {
+                        //noinspection ResultOfMethodCallIgnored
+                        staged.delete();
+                    }
+                }
+            }
+
+            if (anyExtracted) {
+                final File finalParent = lastParent;
+                final String finalHighlightName = lastHighlightName;
+                final boolean finalDestIsSaf = lastDestIsSaf;
+                final boolean finalDestIsElevated = lastDestIsElevated;
+                final SafFile finalSafDest = lastSafDest;
+                context.handler.post(() -> {
+                    adapter.clearSelection();
+                    clearDirListingCache();
+                    if (finalDestIsSaf && finalSafDest != null) {
+                        context.loadFolderInPane(finalSafDest, destPane1, false);
+                    } else if (finalDestIsElevated && finalParent != null) {
+                        context.loadFolderInPane(finalParent, destPane1, false);
+                    } else if (total == 1 && finalHighlightName != null) {
+                        context.highlightAndFocusItem(destPane1, finalHighlightName);
+                    } else if (finalParent != null) {
+                        context.loadFolderInPane(finalParent, destPane1, false);
+                    }
+                });
             }
         });
     }

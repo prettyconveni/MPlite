@@ -29,9 +29,16 @@ public final class BaseDialog {
             public AlertDialog show() {
                 AlertDialog dialog = super.show();
                 DialogUtil.applyFullscreenIfCustom(dialog);
+                DialogUtil.applyAppFont(dialog);
                 return dialog;
             }
         };
+    }
+
+    public static void show(@NonNull AlertDialog dialog) {
+        dialog.show();
+        DialogUtil.applyFullscreenIfCustom(dialog);
+        DialogUtil.applyAppFont(dialog);
     }
 
     @NonNull

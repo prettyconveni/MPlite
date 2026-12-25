@@ -808,18 +808,15 @@ public final class SharedPathResolver {
                 else if (b.equals("/data/data/" + pkg) && userZeroSeen) continue;
                 findTargets.add(b);
             }
-            Hit fastHit = searchViaElevatedFind(ctx, findTargets, name, size, cancel);
+            // Single elevated find round-trip: root uses stat-batched findWithRoot,
+            // non-root elevated backends (e.g. Shizuku) use searchViaElevatedFind.
+            Hit fastHit = (AccessManager.active(ctx) == AccessManager.Backend.ROOT)
+                    ? findWithRoot(ctx, findTargets, name, size, deadline)
+                    : searchViaElevatedFind(ctx, findTargets, name, size, cancel);
             if (fastHit != null) return fastHit;
         }
 
         int[] visited = {0};
-        // One root find round-trip beats a per-directory shell walk by orders
-        // of magnitude on large data trees, so try it first when root is the
-        // active backend. Shizuku has no equivalent single-shot command here.
-        if (elevated && AccessManager.active(ctx) == AccessManager.Backend.ROOT) {
-            Hit fast = findWithRoot(ctx, bases, name, size, deadline);
-            if (fast != null) return fast;
-        }
         boolean userZeroReachable = false;
         for (String base : bases) {
             if (isCancelled(cancel) || System.currentTimeMillis() > deadline) return null;
@@ -915,7 +912,7 @@ public final class SharedPathResolver {
         int timeoutSec = (int) Math.min(15, Math.max(1, (remainingMs + 999) / 1000));
         StringBuilder cmd = new StringBuilder("find");
         for (String base : bases) cmd.append(' ').append(shellQuote(base));
-        cmd.append(" -type f -name ").append(shellQuote(name));
+        cmd.append(" -type f -name ").append(shellQuote(escapeFindPattern(name)));
         cmd.append(" -exec stat -c %s::%n {} +");
         try {
             long started = System.currentTimeMillis();

@@ -101,6 +101,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
@@ -131,6 +132,7 @@ public class SidebarController {
      */
     private boolean sidebarDataReady;
     private boolean drawerVisible;
+    private final AtomicLong loadSeq = new AtomicLong(0);
     private final List<TextView> minimizedMarqueeViews = new ArrayList<>();
 
     public SidebarController(MainActivity activity) {
@@ -687,22 +689,16 @@ public class SidebarController {
     }
 
     public void refreshSidebar(List<String> sectionOrder) {
-        if (sidebarAdapter == null || !sidebarDataReady) return;
-        try {
-            SidebarData data = loadSidebarData(sectionOrder);
-            if (data == null) return;
-            bindSidebarData(data);
-        } catch (Exception ignored) {
-        }
+        refreshSidebarAsync(sectionOrder);
     }
 
     /**
-     * Surprise-arrival refresh (resume, media broadcast, root probe): same as
-     * {@link #refreshSidebar} but the I/O runs off the main thread. Explicit
-     * user actions (pull-to-refresh, organize) keep the synchronous variant.
+     * Loads sidebar data off the main thread (avoiding Keystore/SAF IPC on UI)
+     * and drops stale snapshots via {@link #loadSeq}.
      */
     public void refreshSidebarAsync(List<String> sectionOrder) {
         if (sidebarAdapter == null || !sidebarDataReady) return;
+        final long seq = loadSeq.incrementAndGet();
         AppExecutors.io().execute(() -> {
             final SidebarData data;
             try {
@@ -714,7 +710,8 @@ public class SidebarController {
             try {
                 activity.handler.post(() -> {
                     try {
-                        if (sidebarAdapter == null || activity.isFinishing() || activity.isDestroyed()) return;
+                        if (seq != loadSeq.get() || sidebarAdapter == null
+                                || activity.isFinishing() || activity.isDestroyed()) return;
                         bindSidebarData(data);
                     } catch (Exception ignored) {
                     }
@@ -732,6 +729,7 @@ public class SidebarController {
     public void ensureSidebarData() {
         if (sidebarAdapter == null || sidebarDataReady) return;
         sidebarDataReady = true;
+        final long seq = loadSeq.incrementAndGet();
         AppExecutors.io().execute(() -> {
             try {
                 // Warm the plugin caches off-main so the bind below rarely
@@ -756,7 +754,8 @@ public class SidebarController {
             try {
                 activity.handler.post(() -> {
                     try {
-                        if (sidebarAdapter == null || activity.isFinishing() || activity.isDestroyed()) return;
+                        if (seq != loadSeq.get() || sidebarAdapter == null
+                                || activity.isFinishing() || activity.isDestroyed()) return;
                         bindSidebarData(data);
                     } catch (Exception ignored) {
                     }
@@ -778,10 +777,9 @@ public class SidebarController {
         sidebarAdapter.setHiddenItems(data.hiddenItems);
         sidebarAdapter.setBuiltinBookmarks(data.builtinBookmarks);
         sidebarAdapter.setHideSectionHeaders(data.hideSectionHeaders);
-        sidebarAdapter.setData(data.order, data.showBookmarks, data.showGroups,
+        sidebarAdapter.setDataAndPinned(data.order, data.showBookmarks, data.showGroups,
                 data.storage, data.bookmarks, data.groups, data.labels,
-                data.showPlugins);
-        sidebarAdapter.setPinned(data.pinned);
+                data.showPlugins, data.pinned);
         updateMinimizedProcessesVisibility();
     }
 

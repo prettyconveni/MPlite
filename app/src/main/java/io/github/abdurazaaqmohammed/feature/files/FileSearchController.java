@@ -112,6 +112,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
@@ -1166,19 +1167,20 @@ public class FileSearchController {
         ProgressUi progressUi = buildSearchProgressView(builder.getContext(),
                 startDir.getAbsolutePath(), builder);
 
-        boolean[] cancelled = {false};
-        boolean[] stopped = {false};
-        boolean[] finished = {false};
-        boolean[] limitReached = {false};
+        AtomicBoolean cancelled = new AtomicBoolean(false);
+        AtomicBoolean stopped = new AtomicBoolean(false);
+        AtomicBoolean finished = new AtomicBoolean(false);
+        AtomicBoolean limitReached = new AtomicBoolean(false);
 
         builder.setPositiveButton(R.string.stop, (d, which) -> {
-            stopped[0] = true;
-            cancelled[0] = true;
+            stopped.set(true);
+            cancelled.set(true);
         });
 
-        builder.setNegativeButton(android.R.string.cancel, (d, which) -> cancelled[0] = true);
+        builder.setNegativeButton(android.R.string.cancel, (d, which) -> cancelled.set(true));
 
         AlertDialog progressDialog = builder.create();
+        progressDialog.setOnCancelListener(d -> cancelled.set(true));
         progressDialog.show();
         DialogUtil.keepButtonsHorizontal(progressDialog);
         applyChrome(progressDialog);
@@ -1187,16 +1189,16 @@ public class FileSearchController {
         long[] lastUiUpdate = {0};
         AtomicInteger scannedCount = new AtomicInteger(0);
         AtomicReference<String> lastNativeHit = new AtomicReference<>("");
-        boolean[] usingNative = {false};
+        AtomicBoolean usingNative = new AtomicBoolean(false);
         long searchStartMs = SystemClock.elapsedRealtime();
 
         Runnable heartbeat = new Runnable() {
             @Override
             public void run() {
-                if (finished[0] || cancelled[0]) return;
+                if (finished.get() || cancelled.get() || activity.isFinishing() || activity.isDestroyed()) return;
                 String elapsed = formatElapsedMs(SystemClock.elapsedRealtime() - searchStartMs);
                 int scanned = scannedCount.get();
-                if (usingNative[0]) {
+                if (usingNative.get()) {
                     progressUi.checkingView.setText(formatNativeStatus(searchStartMs, lastNativeHit.get()));
                 } else if (scanned == 0) {
                     progressUi.checkingView.setText(
@@ -1209,7 +1211,10 @@ public class FileSearchController {
             }
         };
         progressDialog.setOnDismissListener(d -> {
-            finished[0] = true;
+            if (!finished.get() && !stopped.get()) {
+                cancelled.set(true);
+            }
+            finished.set(true);
             activity.handler.removeCallbacks(heartbeat);
         });
         activity.handler.postDelayed(heartbeat, 500L);
@@ -1223,7 +1228,7 @@ public class FileSearchController {
                     && PrivilegeManager.Native.hasNativeBinary(activity)
                     && FileSearch.canUseNativeSearch(criteria);
             if (canUseNative) {
-                usingNative[0] = true;
+                usingNative.set(true);
                 String nativeQuery = FileSearch.buildNativeQuery(criteria);
                 int flags = FileSearch.buildNativeFlags(criteria);
                 long nativeMin = criteria.minSize;
@@ -1242,25 +1247,25 @@ public class FileSearchController {
                                 @Override public long lastModified() { return hit.mtimeMs(); }
                             };
                             results.add(hitFile);
-                            if (results.size() >= FileSearch.MAX_HITS) limitReached[0] = true;
+                            if (results.size() >= FileSearch.MAX_HITS) limitReached.set(true);
                             String hitName = hitFile.getName();
                             lastNativeHit.set(hitName);
                             publishSearchHit(matchedNames, hitFile, results.size(),
                                     progressUi.checkingView, progressUi.countView, progressUi.previewView,
                                     formatNativeStatus(searchStartMs, hitName));
                         },
-                        () -> cancelled[0]);
-                if (!nativeHandled && !cancelled[0]) {
+                        cancelled::get);
+                if (!nativeHandled && !cancelled.get()) {
                     results.clear();
-                    limitReached[0] = false;
+                    limitReached.set(false);
                     lastNativeHit.set("");
                     synchronized (matchedNames) {
                         matchedNames.clear();
                     }
                 }
             }
-            if (!nativeHandled && !cancelled[0]) {
-                usingNative[0] = false;
+            if (!nativeHandled && !cancelled.get()) {
+                usingNative.set(false);
                 boolean privOps = PrivilegeManager.Files.fileOpsOn(activity);
                 FileSearch.ContentOpener contentOpener = f -> {
                     try {
@@ -1315,27 +1320,23 @@ public class FileSearchController {
 
                             @Override
                             public boolean isCancelled() {
-                                return cancelled[0];
+                                return cancelled.get();
                             }
 
                             @Override
                             public void onLimitReached() {
-                                limitReached[0] = true;
+                                limitReached.set(true);
                             }
                         };
                 if (scope == SearchScope.SELECTED) {
                     for (File selectedItem : selected) {
-                        if (cancelled[0]) break;
+                        if (cancelled.get()) break;
                         if (selectedItem.isDirectory()) {
                             results.addAll(FileSearch.searchByName(selectedItem, criteria,
                                     lister, contentOpener, javaCallback));
-                        } else if (selectedItem.isFile() && selectedItem.getParentFile() != null) {
-                            // A selected file: search its folder but keep that file only.
-                            String wanted = selectedItem.getAbsolutePath();
-                            for (File found : FileSearch.searchByName(selectedItem.getParentFile(),
-                                    criteria, lister, contentOpener, javaCallback)) {
-                                if (found.getAbsolutePath().equals(wanted)) results.add(found);
-                            }
+                        } else if (selectedItem.isFile()) {
+                            results.addAll(FileSearch.searchSingleFile(selectedItem, criteria,
+                                    contentOpener, javaCallback));
                         }
                     }
                 } else {
@@ -1346,22 +1347,23 @@ public class FileSearchController {
                 }
                 if (results.size() > FileSearch.MAX_HITS) {
                     results.subList(FileSearch.MAX_HITS, results.size()).clear();
-                    limitReached[0] = true;
+                    limitReached.set(true);
                 }
             }
 
             activity.handler.post(() -> {
-                finished[0] = true;
+                finished.set(true);
                 activity.handler.removeCallbacks(heartbeat);
+                if (activity.isFinishing() || activity.isDestroyed()) return;
                 try {
                     progressDialog.dismiss();
                 } catch (Exception ignored) {
                 }
 
-                if (cancelled[0] && !stopped[0]) {
+                if (cancelled.get() && !stopped.get()) {
                     return;
                 }
-                if (limitReached[0]) {
+                if (limitReached.get()) {
                     feedback(R.string.search_exceed);
                 }
 
@@ -2020,19 +2022,20 @@ public class FileSearchController {
         ProgressUi progressUi = buildSearchProgressView(builder.getContext(),
                 ArchiveLocationDisplay.format(zipFile, currentSubPath), builder);
 
-        boolean[] cancelled = {false};
-        boolean[] stopped = {false};
-        boolean[] finished = {false};
-        boolean[] limitReached = {false};
+        AtomicBoolean cancelled = new AtomicBoolean(false);
+        AtomicBoolean stopped = new AtomicBoolean(false);
+        AtomicBoolean finished = new AtomicBoolean(false);
+        AtomicBoolean limitReached = new AtomicBoolean(false);
 
         builder.setPositiveButton(R.string.stop, (d, which) -> {
-            stopped[0] = true;
-            cancelled[0] = true;
+            stopped.set(true);
+            cancelled.set(true);
         });
 
-        builder.setNegativeButton(android.R.string.cancel, (d, which) -> cancelled[0] = true);
+        builder.setNegativeButton(android.R.string.cancel, (d, which) -> cancelled.set(true));
 
         AlertDialog progressDialog = builder.create();
+        progressDialog.setOnCancelListener(d -> cancelled.set(true));
         progressDialog.show();
         DialogUtil.keepButtonsHorizontal(progressDialog);
         applyChrome(progressDialog);
@@ -2045,7 +2048,7 @@ public class FileSearchController {
         Runnable heartbeat = new Runnable() {
             @Override
             public void run() {
-                if (finished[0] || cancelled[0]) return;
+                if (finished.get() || cancelled.get() || activity.isFinishing() || activity.isDestroyed()) return;
                 String elapsed = formatElapsedMs(SystemClock.elapsedRealtime() - searchStartMs);
                 int scanned = scannedCount.get();
                 progressUi.checkingView.setText(scanned == 0
@@ -2055,7 +2058,10 @@ public class FileSearchController {
             }
         };
         progressDialog.setOnDismissListener(d -> {
-            finished[0] = true;
+            if (!finished.get() && !stopped.get()) {
+                cancelled.set(true);
+            }
+            finished.set(true);
             activity.handler.removeCallbacks(heartbeat);
         });
         activity.handler.postDelayed(heartbeat, 500L);
@@ -2108,27 +2114,28 @@ public class FileSearchController {
 
                         @Override
                         public boolean isCancelled() {
-                            return cancelled[0];
+                            return cancelled.get();
                         }
 
                         @Override
                         public void onLimitReached() {
-                            limitReached[0] = true;
+                            limitReached.set(true);
                         }
                     });
 
             activity.handler.post(() -> {
-                finished[0] = true;
+                finished.set(true);
                 activity.handler.removeCallbacks(heartbeat);
+                if (activity.isFinishing() || activity.isDestroyed()) return;
                 try {
                     progressDialog.dismiss();
                 } catch (Exception ignored) {
                 }
 
-                if (cancelled[0] && !stopped[0]) {
+                if (cancelled.get() && !stopped.get()) {
                     return;
                 }
-                if (limitReached[0]) {
+                if (limitReached.get()) {
                     feedback(R.string.search_exceed);
                 }
 

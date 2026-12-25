@@ -410,6 +410,7 @@ public class StorageManagerActivity extends BaseActivity {
             }
             String extra = out.toString();
             handler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 body.setText(body.getText().toString() + "\n" + extra.trim());
                 feedback(getString(R.string.storage_roundtrip_done));
             });
@@ -435,6 +436,7 @@ public class StorageManagerActivity extends BaseActivity {
                             AppExecutors.io().execute(() -> {
                                 boolean ok = PrivilegeManager.Permissions.enableAccessibilityForViaElevated(StorageManagerActivity.this, CacheCleanerService.class.getName());
                                 handler.post(() -> {
+                                    if (isFinishing() || isDestroyed()) return;
                                     feedback(ok ? getString(R.string.storage_service_enabled_again) : getString(R.string.storage_autoenable_failed));
                                     if (!ok) CacheCleaner.openAccessibilitySettings(StorageManagerActivity.this);
                                 });
@@ -504,6 +506,7 @@ public class StorageManagerActivity extends BaseActivity {
                         remaining.add(it.packageName);
                     }
                     handler.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
                         loadCaches();
                         refreshVolumes();
                     });
@@ -559,6 +562,7 @@ public class StorageManagerActivity extends BaseActivity {
         AppExecutors.io().execute(() -> {
             List<StorageUtil.StorageInfo> infos = StorageUtil.getStorageInfos(StorageManagerActivity.this);
             handler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 volumeBox.removeAllViews();
                 for (StorageUtil.StorageInfo si : infos) {
                     MaterialCardView card = new MaterialCardView(this);
@@ -649,7 +653,10 @@ public class StorageManagerActivity extends BaseActivity {
                     visited++;
                     if (visited % 400 == 0) {
                         long done = totalFiles;
-                        handler.post(() -> scanStatus.setText(getString(R.string.storage_scanning_n, done)));
+                        handler.post(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            scanStatus.setText(getString(R.string.storage_scanning_n, done));
+                        });
                     }
                 }
             } catch (Exception ignored) {
@@ -659,6 +666,7 @@ public class StorageManagerActivity extends BaseActivity {
             long files = totalFiles;
             scanning = false;
             handler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 scanBar.setIndeterminate(false);
                 scanBar.setProgress(100);
                 scanStatus.setText(getString(R.string.storage_files_scanned, files));
@@ -987,6 +995,7 @@ public class StorageManagerActivity extends BaseActivity {
                             }
                             final Bitmap done = bmp;
                             handler.post(() -> {
+                                if (isFinishing() || isDestroyed()) return;
                                 if (absPath.equals(target.getTag()) && done != null) {
                                     target.setScaleType(ImageView.ScaleType.CENTER_CROP);
                                     target.setImageBitmap(done);
@@ -1071,6 +1080,7 @@ public class StorageManagerActivity extends BaseActivity {
                     }
                     int done = ok;
                     handler.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
                         for (FileRow row : targets) {
                             if (!row.file.exists()) removeFromLargeLists(row.file.getAbsolutePath());
                         }
@@ -1089,6 +1099,7 @@ public class StorageManagerActivity extends BaseActivity {
                 .setPositiveButton(getString(R.string.delete), (d, w) -> AppExecutors.io().execute(() -> {
                     final boolean done = deleteOneFile(file);
                     handler.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
                         feedback(done ? getString(R.string.storage_deleted) : getString(R.string.storage_delete_failed));
                         if (done) {
                             removeFromLargeLists(file.getAbsolutePath());
@@ -1255,6 +1266,7 @@ public class StorageManagerActivity extends BaseActivity {
             }
             rows.sort((a, b) -> Long.compare(b.cacheBytes, a.cacheBytes));
             handler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 loadingCaches = false;
                 if (cacheBar != null && !clearingCaches) {
                     cacheBar.setIndeterminate(false);
@@ -1404,9 +1416,14 @@ public class StorageManagerActivity extends BaseActivity {
                             try {
                                 ShellSession.ShellResult r = PrivilegeManager.Root.executeFs(StorageManagerActivity.this, script.toString(), 90);
                                 String out = r.output() == null ? "" : r.output();
-                                if (r.isSuccess() && out.contains("OK:")) {
+                                java.util.Set<String> lines = new HashSet<>();
+                                for (String line : out.split("\n")) {
+                                    String trimmed = line.trim();
+                                    if (!trimmed.isEmpty()) lines.add(trimmed);
+                                }
+                                if (r.isSuccess() && !lines.isEmpty()) {
                                     for (String pkg : batch) {
-                                        if (out.contains("OK:" + pkg)) {
+                                        if (lines.contains("OK:" + pkg)) {
                                             ok++;
                                         } else {
                                             failures.add(pkg);
@@ -1427,6 +1444,7 @@ public class StorageManagerActivity extends BaseActivity {
                             processed = end;
                             final int prog = processed;
                             handler.post(() -> {
+                                if (isFinishing() || isDestroyed()) return;
                                 if (cacheBar != null) cacheBar.setProgress(prog);
                                 cacheStatus.setText(prog + " / " + targets.size());
                             });
@@ -1440,6 +1458,7 @@ public class StorageManagerActivity extends BaseActivity {
                         List<String> failedPkgs = new ArrayList<>(failures);
                         String errText = firstError;
                         handler.post(() -> {
+                            if (isFinishing() || isDestroyed()) return;
                             clearingCaches = false;
                             if (cacheBar != null) cacheBar.setVisibility(View.GONE);
                             updateCacheActionButtons();
@@ -1477,6 +1496,7 @@ public class StorageManagerActivity extends BaseActivity {
 
     protected void onDestroy() {
         scanning = false;
+        handler.removeCallbacksAndMessages(null);
         if (autoClearProgress != null) {
             autoClearProgress.dismiss();
             autoClearProgress = null;

@@ -16,10 +16,12 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -45,6 +47,7 @@ public final class FileSearch {
     public static final int CASE_INSENSITIVE_UNICODE = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
     public static final int MAX_LINES_PER_FILE = 20000;
     public static final int SNIPPET_LEN = 140;
+    private static final int MAX_RECURSION_DEPTH = 64;
 
     private FileSearch() {
     }
@@ -553,20 +556,93 @@ public final class FileSearch {
                 ? criteria.textInside
                 : criteria.textInside.toLowerCase(Locale.ROOT);
         boolean[] limitHit = {false};
+        Set<String> visitedDirs = new HashSet<>();
         searchRecursive(dir, results, criteria, normQuery, namePattern, normText, contentPattern,
-                multilineContent, lister, contentOpener, callback, limitHit, excludedPaths);
+                multilineContent, lister, contentOpener, callback, limitHit, excludedPaths,
+                visitedDirs, 0);
         if (limitHit[0] && callback != null) {
             callback.onLimitReached();
         }
         return results;
     }
 
+    /**
+     * Checks a single file directly against {@code criteria} without scanning its parent directory.
+     */
+    public static List<File> searchSingleFile(File file, SearchCriteria criteria,
+            ContentOpener contentOpener, SearchCallback callback) {
+        List<File> results = new ArrayList<>();
+        if (file == null || criteria == null) return results;
+        if (callback != null && callback.isCancelled()) return results;
+        Pattern namePattern;
+        Pattern contentPattern = null;
+        try {
+            namePattern = compileNamePattern(criteria.nameQuery, criteria.matchMode, criteria.matchCase);
+            if (criteria.contentRegex && criteria.hasContentFilter()) {
+                contentPattern = Pattern.compile(criteria.textInside,
+                        criteria.matchCase ? 0 : CASE_INSENSITIVE_UNICODE);
+            }
+        } catch (PatternSyntaxException e) {
+            return results;
+        }
+        boolean multilineContent = contentPattern != null && isMultilineContentRegex(criteria.textInside);
+        String normQuery = criteria.matchCase
+                ? criteria.nameQuery
+                : criteria.nameQuery.toLowerCase(Locale.ROOT);
+        String normText = criteria.matchCase
+                ? criteria.textInside
+                : criteria.textInside.toLowerCase(Locale.ROOT);
+        if (callback != null) callback.onFileChecking(file);
+        boolean isDir = file.isDirectory();
+        boolean isFile = !isDir && file.isFile();
+        boolean needFileOnly = criteria.hasSizeFilter() || criteria.hasContentFilter();
+        if (matchesEntry(file, isFile, needFileOnly, criteria, normQuery, namePattern, normText,
+                contentPattern, multilineContent, contentOpener, callback)) {
+            results.add(file);
+            if (callback != null) callback.onFileFound(file, results.size());
+        }
+        return results;
+    }
+
+    private static boolean matchesEntry(File f, boolean isFile, boolean needFileOnly,
+            SearchCriteria criteria, String normQuery, Pattern namePattern, String normText,
+            Pattern contentPattern, boolean multilineContent, ContentOpener contentOpener,
+            SearchCallback callback) {
+        boolean matchCandidate = !needFileOnly || isFile;
+        if (matchCandidate) {
+            matchCandidate = matchesFileName(f.getName(), normQuery,
+                    criteria.matchMode, criteria.matchCase, namePattern);
+        }
+        if (matchCandidate && criteria.hasSizeFilter()) {
+            matchCandidate = isFile && criteria.matchesSize(f.length());
+        }
+        if (matchCandidate && criteria.hasTimeFilter()) {
+            matchCandidate = criteria.matchesTime(f.lastModified());
+        }
+        if (matchCandidate && criteria.hasContentFilter()) {
+            matchCandidate = isFile && fileMatchesContent(f, normText, criteria.matchCase,
+                    contentPattern, multilineContent, contentOpener, callback);
+        }
+        return matchCandidate;
+    }
+
+    private static String canonicalKey(File dir) {
+        try {
+            return dir.getCanonicalPath();
+        } catch (IOException e) {
+            return dir.getAbsolutePath();
+        }
+    }
+
     private static void searchRecursive(File dir, List<File> results, SearchCriteria criteria,
             String normQuery, Pattern namePattern, String normText, Pattern contentPattern,
             boolean multilineContent, Function<File, File[]> lister, ContentOpener contentOpener,
-            SearchCallback callback, boolean[] limitHit, java.util.Set<String> excludedPaths) {
+            SearchCallback callback, boolean[] limitHit, java.util.Set<String> excludedPaths,
+            Set<String> visitedDirs, int depth) {
+        if (depth > MAX_RECURSION_DEPTH) return;
         if (callback != null && callback.isCancelled()) return;
         if (isExcluded(dir, excludedPaths)) return;
+        if (!visitedDirs.add(canonicalKey(dir))) return;
         if (criteria.maxHits > 0 && results.size() >= criteria.maxHits) {
             limitHit[0] = true;
             return;
@@ -592,21 +668,8 @@ public final class FileSearch {
 
             boolean isDir = f.isDirectory();
             boolean isFile = !isDir && f.isFile();
-            boolean matchCandidate = !needFileOnly || isFile;
-            if (matchCandidate) {
-                matchCandidate = matchesFileName(f.getName(), normQuery,
-                        criteria.matchMode, criteria.matchCase, namePattern);
-            }
-            if (matchCandidate && criteria.hasSizeFilter()) {
-                matchCandidate = isFile && criteria.matchesSize(f.length());
-            }
-            if (matchCandidate && criteria.hasTimeFilter()) {
-                matchCandidate = criteria.matchesTime(f.lastModified());
-            }
-            if (matchCandidate && criteria.hasContentFilter()) {
-                matchCandidate = isFile && fileMatchesContent(f, normText, criteria.matchCase,
-                        contentPattern, multilineContent, contentOpener, callback);
-            }
+            boolean matchCandidate = matchesEntry(f, isFile, needFileOnly, criteria, normQuery,
+                    namePattern, normText, contentPattern, multilineContent, contentOpener, callback);
 
             if (matchCandidate) {
                 results.add(f);
@@ -619,7 +682,8 @@ public final class FileSearch {
 
             if (criteria.subfolders && isDir) {
                 searchRecursive(f, results, criteria, normQuery, namePattern, normText, contentPattern,
-                        multilineContent, lister, contentOpener, callback, limitHit, excludedPaths);
+                        multilineContent, lister, contentOpener, callback, limitHit, excludedPaths,
+                        visitedDirs, depth + 1);
             }
         }
     }
@@ -729,12 +793,15 @@ public final class FileSearch {
         } catch (Exception e) {
             return hits;
         }
-        String normNeedle = matchCase ? needle : needle.toLowerCase();
+        String normNeedle = matchCase ? needle : needle.toLowerCase(Locale.ROOT);
         int[] scanned = {0};
-        if (dir.isFile() && (dir.getName().toLowerCase().endsWith(".zip") || dir.getName().toLowerCase().endsWith(".apk") || dir.getName().toLowerCase().endsWith(".jar"))) {
+        String lowerDirName = dir.getName().toLowerCase(Locale.ROOT);
+        if (dir.isFile() && (lowerDirName.endsWith(".zip") || lowerDirName.endsWith(".apk") || lowerDirName.endsWith(".jar"))) {
             findInArchiveFiles(dir, normNeedle, subfolders, matchCase, regex, pattern, hits, scanned, progress);
         } else {
-            findRecursive(dir, normNeedle, subfolders, matchCase, regex, pattern, hits, scanned, progress);
+            Set<String> visitedDirs = new HashSet<>();
+            findRecursive(dir, normNeedle, subfolders, matchCase, regex, pattern, hits, scanned,
+                    progress, visitedDirs, 0);
         }
         return hits;
     }
@@ -746,8 +813,10 @@ public final class FileSearch {
 
     private static void findRecursive(File dir, String needle, boolean subfolders, boolean matchCase,
             boolean regex, Pattern pattern, List<ContentHit> hits, int[] scanned,
-            Progress progress) {
+            Progress progress, Set<String> visitedDirs, int depth) {
+        if (depth > MAX_RECURSION_DEPTH) return;
         if (Thread.currentThread().isInterrupted() || (progress != null && progress.isCancelled())) return;
+        if (!visitedDirs.add(canonicalKey(dir))) return;
         File[] files = dir.listFiles();
         if (files == null) return;
         for (File f : files) {
@@ -755,35 +824,39 @@ public final class FileSearch {
                     || (progress != null && progress.isCancelled())) return;
             if (f.isDirectory()) {
                 if (subfolders) {
-                    findRecursive(f, needle, subfolders, matchCase, regex, pattern, hits, scanned, progress);
+                    findRecursive(f, needle, subfolders, matchCase, regex, pattern, hits, scanned,
+                            progress, visitedDirs, depth + 1);
                 }
-            } else if (f.isFile() && f.length() < MAX_CONTENT_BYTES) {
-                scanned[0]++;
-                if (scanned[0] % 50 == 0 && progress != null) progress.onProgress(scanned[0]);
-                try (BufferedReader br = new BufferedReader(new FileReader(f))) {
-                    String line;
-                    int lineNo = 0;
-                    while ((line = br.readLine()) != null) {
-                        if (Thread.currentThread().isInterrupted() || (progress != null && progress.isCancelled())) return;
-                        lineNo++;
-                        if (lineNo == 1 && line.indexOf('\0') >= 0) break;
-                        boolean hit;
-                        if (pattern != null) hit = pattern.matcher(line).find();
-                        else hit = matchCase ? line.contains(needle) : line.toLowerCase().contains(needle);
-                        if (hit) {
-                            String snippet = line.trim();
-                            if (snippet.length() > SNIPPET_LEN)
-                                snippet = snippet.substring(0, SNIPPET_LEN) + "\u2026";
-                            hits.add(new ContentHit(f, lineNo, snippet));
-                            if (hits.size() >= MAX_HITS) return;
-                        }
-                        if (lineNo > MAX_LINES_PER_FILE) break;
+            } else if (f.isFile()) {
+                String lowerName = f.getName().toLowerCase(Locale.ROOT);
+                if (lowerName.endsWith(".zip") || lowerName.endsWith(".apk") || lowerName.endsWith(".jar")) {
+                    if (subfolders) {
+                        findInArchiveFiles(f, needle, subfolders, matchCase, regex, pattern, hits, scanned, progress);
                     }
-                } catch (Exception ignored) {
-                }
-            } else if (f.isFile() && (f.getName().toLowerCase().endsWith(".zip") || f.getName().toLowerCase().endsWith(".apk") || f.getName().toLowerCase().endsWith(".jar"))) {
-                if (subfolders) {
-                    findInArchiveFiles(f, needle, subfolders, matchCase, regex, pattern, hits, scanned, progress);
+                } else if (f.length() < MAX_CONTENT_BYTES) {
+                    scanned[0]++;
+                    if (scanned[0] % 50 == 0 && progress != null) progress.onProgress(scanned[0]);
+                    try (BufferedReader br = new BufferedReader(new FileReader(f))) {
+                        String line;
+                        int lineNo = 0;
+                        while ((line = br.readLine()) != null) {
+                            if (Thread.currentThread().isInterrupted() || (progress != null && progress.isCancelled())) return;
+                            lineNo++;
+                            if (lineNo == 1 && line.indexOf('\0') >= 0) break;
+                            boolean hit;
+                            if (pattern != null) hit = pattern.matcher(line).find();
+                            else hit = matchCase ? line.contains(needle) : line.toLowerCase(Locale.ROOT).contains(needle);
+                            if (hit) {
+                                String snippet = line.trim();
+                                if (snippet.length() > SNIPPET_LEN)
+                                    snippet = snippet.substring(0, SNIPPET_LEN) + "\u2026";
+                                hits.add(new ContentHit(f, lineNo, snippet));
+                                if (hits.size() >= MAX_HITS) return;
+                            }
+                            if (lineNo > MAX_LINES_PER_FILE) break;
+                        }
+                    } catch (Exception ignored) {
+                    }
                 }
             }
         }

@@ -159,6 +159,8 @@ public class CommandShellActivity extends BaseActivity {
     private int historyBrowseIdx = -1;
     private volatile Process activeProcess = null;
     private volatile OutputStream activeStdin = null;
+    private volatile Thread activeOutThread = null;
+    private volatile Thread activeErrThread = null;
     private volatile boolean isProcessRunning = false;
     private volatile boolean pendingAudit = false;
     private volatile boolean userStopped = false;
@@ -170,6 +172,9 @@ public class CommandShellActivity extends BaseActivity {
     private boolean lastCharWasCr = false;
 
     private static final long OUTPUT_FLUSH_INTERVAL_MS = 32L;
+    private static final int MAX_OUTPUT_LINES = 5000;
+    private static final int MAX_PENDING_OUTPUT_ITEMS = 1024;
+    private static final int MAX_PENDING_OUTPUT_CHARS = 512 * 1024;
 
     private enum OutputKind { LINE, STDOUT_CHUNK, STDERR_CHUNK }
 
@@ -185,6 +190,7 @@ public class CommandShellActivity extends BaseActivity {
 
     private final Object outputBufferLock = new Object();
     private final ArrayDeque<PendingOutput> pendingOutputQueue = new ArrayDeque<>();
+    private int pendingOutputChars = 0;
     private boolean outputFlushScheduled = false;
     private long lastOutputFlushUptimeMs = 0L;
     private boolean autoFollowOutput = true;
@@ -206,6 +212,7 @@ public class CommandShellActivity extends BaseActivity {
         activeRunId = 0L;
         synchronized (outputBufferLock) {
             pendingOutputQueue.clear();
+            pendingOutputChars = 0;
             outputFlushScheduled = false;
         }
         mainHandler.removeCallbacksAndMessages(null);
@@ -217,6 +224,12 @@ public class CommandShellActivity extends BaseActivity {
         activeStdin = null;
         final Process p = activeProcess;
         activeProcess = null;
+        final Thread outT = activeOutThread;
+        activeOutThread = null;
+        final Thread errT = activeErrThread;
+        activeErrThread = null;
+        if (outT != null) outT.interrupt();
+        if (errT != null) errT.interrupt();
         if (p != null || os != null) {
             stdinExecutor.execute(() -> closeProcessQuietly(p, os));
         }
@@ -678,6 +691,7 @@ public class CommandShellActivity extends BaseActivity {
     private void clearOutput() {
         synchronized (outputBufferLock) {
             pendingOutputQueue.clear();
+            pendingOutputChars = 0;
             outputFlushScheduled = false;
         }
         mainHandler.removeCallbacks(flushOutputRunnable);
@@ -1020,23 +1034,37 @@ public class CommandShellActivity extends BaseActivity {
         activeProcess = process;
         activeStdin = process.getOutputStream();
         if (!runState.shouldRun(runId)) {
-            process.destroy();
+            closeProcessQuietly(process, activeStdin);
             return TerminalRunState.CANCELLED;
         }
 
         Thread outThread = startStreamPump(process.getInputStream(), false, runId);
         Thread errThread = startStreamPump(process.getErrorStream(), true, runId);
+        activeOutThread = outThread;
+        activeErrThread = errThread;
         outThread.start();
         errThread.start();
 
-        int code = process.waitFor();
-        try { outThread.join(1500); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
-        try { errThread.join(1500); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+        try {
+            int code = process.waitFor();
+            try { outThread.join(1500); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+            try { errThread.join(1500); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
 
-        if (!userStopped) {
-            appendOutputLine("[" + label + " completed with exit code " + code + "]");
+            if (!userStopped && activeRunId == runId) {
+                appendOutputLine("[" + label + " completed with exit code " + code + "]");
+            }
+            return code;
+        } finally {
+            closeProcessQuietly(process, activeProcess == process ? activeStdin : null);
+            outThread.interrupt();
+            errThread.interrupt();
+            if (activeOutThread == outThread) activeOutThread = null;
+            if (activeErrThread == errThread) activeErrThread = null;
+            if (activeProcess == process) {
+                activeProcess = null;
+                activeStdin = null;
+            }
         }
-        return code;
     }
 
     private Thread startStreamPump(InputStream stream, boolean isStderr, long runId) {
@@ -1044,7 +1072,9 @@ public class CommandShellActivity extends BaseActivity {
             try (InputStreamReader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
                 char[] buf = new char[1024];
                 int n;
-                while ((n = reader.read(buf)) != -1) {
+                while (activeRunId == runId && !Thread.currentThread().isInterrupted()
+                        && (n = reader.read(buf)) != -1) {
+                    if (activeRunId != runId) break;
                     String chunk = new String(buf, 0, n);
                     if (isStderr) {
                         appendStderrChunk(chunk);
@@ -1207,7 +1237,17 @@ public class CommandShellActivity extends BaseActivity {
         activeStdin = null;
         final Process p = activeProcess;
         activeProcess = null;
-        stdinExecutor.execute(() -> closeProcessQuietly(p, os));
+        final Thread outT = activeOutThread;
+        activeOutThread = null;
+        final Thread errT = activeErrThread;
+        activeErrThread = null;
+        stdinExecutor.execute(() -> {
+            closeProcessQuietly(p, os);
+            if (outT != null) outT.interrupt();
+            if (errT != null) errT.interrupt();
+        });
+        if (outT != null) outT.interrupt();
+        if (errT != null) errT.interrupt();
         Integer code = runState.finish(runId, TerminalRunState.CANCELLED);
         isProcessRunning = false;
         ctrlSticky = false;
@@ -1291,8 +1331,17 @@ public class CommandShellActivity extends BaseActivity {
 
     private void enqueueOutput(OutputKind kind, String text) {
         if (isFinishing() || isDestroyed()) return;
+        String safeText = text == null ? "" : text;
         synchronized (outputBufferLock) {
-            pendingOutputQueue.addLast(new PendingOutput(kind, text));
+            pendingOutputQueue.addLast(new PendingOutput(kind, safeText));
+            pendingOutputChars += safeText.length();
+            while (pendingOutputQueue.size() > MAX_PENDING_OUTPUT_ITEMS
+                    || (pendingOutputQueue.size() > 1 && pendingOutputChars > MAX_PENDING_OUTPUT_CHARS)) {
+                PendingOutput dropped = pendingOutputQueue.pollFirst();
+                if (dropped != null) {
+                    pendingOutputChars = Math.max(0, pendingOutputChars - dropped.text.length());
+                }
+            }
             if (!outputFlushScheduled) {
                 outputFlushScheduled = true;
                 long elapsed = SystemClock.uptimeMillis() - lastOutputFlushUptimeMs;
@@ -1315,6 +1364,7 @@ public class CommandShellActivity extends BaseActivity {
             if (pendingOutputQueue.isEmpty()) return;
             batch = new ArrayList<>(pendingOutputQueue);
             pendingOutputQueue.clear();
+            pendingOutputChars = 0;
         }
         if (isFinishing() || isDestroyed() || terminalOutputTv == null) return;
 
@@ -1380,8 +1430,12 @@ public class CommandShellActivity extends BaseActivity {
             }
         }
 
+        boolean trimmedFiltered = trimOutputBuffersIfNeeded();
+
         if (needFullRender[0]) {
             filterOutput(query);
+        } else if (trimmedFiltered) {
+            renderTerminalText();
         } else if (batchAppend.length() > 0) {
             if (!hadRenderedLines) {
                 terminalOutputTv.setText(batchAppend);
@@ -1395,6 +1449,22 @@ public class CommandShellActivity extends BaseActivity {
             outputVerticalScroll.removeCallbacks(scrollToBottomRunnable);
             outputVerticalScroll.post(scrollToBottomRunnable);
         }
+    }
+
+    private boolean trimOutputBuffersIfNeeded() {
+        boolean trimmedFiltered = false;
+        if (outputLines.size() > MAX_OUTPUT_LINES) {
+            int excess = outputLines.size() - MAX_OUTPUT_LINES;
+            List<String> kept = new ArrayList<>(outputLines.subList(excess, outputLines.size()));
+            outputLines.clear();
+            outputLines.addAll(kept);
+        }
+        if (filteredLines.size() > MAX_OUTPUT_LINES) {
+            int excess = filteredLines.size() - MAX_OUTPUT_LINES;
+            filteredLines.subList(0, excess).clear();
+            trimmedFiltered = true;
+        }
+        return trimmedFiltered;
     }
 
     private String currentSearchQuery() {
@@ -1424,7 +1494,8 @@ public class CommandShellActivity extends BaseActivity {
             return;
         }
         int lastIdx = outputLines.size() - 1;
-        String updated = (lastIdx >= 0 ? outputLines.get(lastIdx) : "") + seg;
+        String prevLine = lastIdx >= 0 ? outputLines.get(lastIdx) : "";
+        String updated = prevLine + seg;
         if (lastIdx >= 0) {
             outputLines.set(lastIdx, updated);
         } else {
@@ -1438,7 +1509,24 @@ public class CommandShellActivity extends BaseActivity {
             }
             batchAppend.append(seg);
         } else {
-            needFullRender[0] = true;
+            boolean wasMatched = matchesCurrentFilter(prevLine, query);
+            boolean nowMatched = matchesCurrentFilter(updated, query);
+            if (!wasMatched && !nowMatched) {
+                return;
+            }
+            if (!wasMatched && nowMatched) {
+                boolean isFirst = filteredLines.isEmpty();
+                filteredLines.add(updated);
+                if (!isFirst) batchAppend.append('\n');
+                batchAppend.append(updated);
+            } else if (wasMatched && nowMatched
+                    && !filteredLines.isEmpty()
+                    && filteredLines.get(filteredLines.size() - 1).equals(prevLine)) {
+                filteredLines.set(filteredLines.size() - 1, updated);
+                batchAppend.append(seg);
+            } else {
+                needFullRender[0] = true;
+            }
         }
     }
 

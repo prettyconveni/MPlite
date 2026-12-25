@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.os.Build;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.View;
@@ -16,6 +17,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.button.MaterialButton;
@@ -30,6 +32,7 @@ import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
@@ -43,7 +46,16 @@ public final class ModuleFlashDialog {
     }
 
     public static void show(@NonNull Activity activity, @NonNull ModuleInfo module) {
-        if (activity.isFinishing() || activity.isDestroyed()) return;
+        show(activity, module, null);
+    }
+
+    public static void show(@NonNull Activity activity,
+                            @NonNull ModuleInfo module,
+                            @Nullable Runnable onDismiss) {
+        if (activity.isFinishing() || activity.isDestroyed()) {
+            if (onDismiss != null) onDismiss.run();
+            return;
+        }
 
         MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
         Context ctx = builder.getContext();
@@ -177,20 +189,33 @@ public final class ModuleFlashDialog {
             else if (checkedId == rbMagisk.getId()) selectedMode = RootMode.MAGISK;
 
             flashBtn.setEnabled(false);
-            modeGroup.setEnabled(false);
+            setEnabledRecursive(modeGroup, false);
             progress.setVisibility(View.VISIBLE);
             logScroll.setVisibility(View.VISIBLE);
             logText.setText(ctx.getString(R.string.installerx_module_flashing) + "\n");
             dialog.setCancelable(false);
 
-            final StringBuilder logBuf = new StringBuilder();
+            final boolean[] scrollPending = {false};
+            final long[] lastScrollMs = {0L};
+            final Runnable scrollTask = () -> {
+                scrollPending[0] = false;
+                lastScrollMs[0] = SystemClock.uptimeMillis();
+                logScroll.fullScroll(View.FOCUS_DOWN);
+            };
+            final Runnable scheduleScroll = () -> {
+                if (scrollPending[0]) return;
+                scrollPending[0] = true;
+                long elapsed = SystemClock.uptimeMillis() - lastScrollMs[0];
+                long delay = elapsed >= 100L ? 0L : (100L - elapsed);
+                logScroll.postDelayed(scrollTask, delay);
+            };
+
             handleRef[0] = InstallerXFacade.flashModule(module, selectedMode, new InstallerXFacade.ModuleFlashCallback() {
                 @Override
                 public void onOutputLine(@NonNull String line) {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
-                    logBuf.append(line).append('\n');
-                    logText.setText(logBuf.toString());
-                    logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+                    logText.append(line + "\n");
+                    scheduleScroll.run();
                 }
 
                 @Override
@@ -198,8 +223,11 @@ public final class ModuleFlashDialog {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
                     progress.setVisibility(View.GONE);
                     dialog.setCancelable(true);
-                    logBuf.append("\n").append(ctx.getString(R.string.installerx_module_success)).append('\n');
-                    logText.setText(logBuf.toString());
+                    setEnabledRecursive(modeGroup, true);
+                    logText.append("\n" + ctx.getString(R.string.installerx_module_success) + "\n");
+                    logScroll.removeCallbacks(scrollTask);
+                    scrollPending[0] = false;
+                    logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
                     cancelBtn.setText(android.R.string.ok);
                     flashBtn.setVisibility(View.GONE);
                     rebootBtn.setVisibility(View.VISIBLE);
@@ -211,9 +239,12 @@ public final class ModuleFlashDialog {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
                     progress.setVisibility(View.GONE);
                     dialog.setCancelable(true);
+                    setEnabledRecursive(modeGroup, true);
                     String msg = error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
-                    logBuf.append("\n").append(ctx.getString(R.string.installerx_module_failed, msg)).append('\n');
-                    logText.setText(logBuf.toString());
+                    logText.append("\n" + ctx.getString(R.string.installerx_module_failed, msg) + "\n");
+                    logScroll.removeCallbacks(scrollTask);
+                    scrollPending[0] = false;
+                    logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
                     flashBtn.setEnabled(true);
                     flashBtn.setText(R.string.installerx_retry);
                     MpFeedback.show(activity, ctx.getString(R.string.installerx_module_failed, msg), null);
@@ -223,8 +254,10 @@ public final class ModuleFlashDialog {
 
         dialog.setOnDismissListener(d -> {
             if (handleRef[0] != null) handleRef[0].cancel();
+            if (onDismiss != null) onDismiss.run();
         });
         dialog.show();
+        DialogUtil.applyAppFont(dialog);
     }
 
     private static void confirmReboot(@NonNull Activity activity) {
@@ -239,6 +272,16 @@ public final class ModuleFlashDialog {
                     }
                 }))
                 .show();
+    }
+
+    private static void setEnabledRecursive(@NonNull View view, boolean enabled) {
+        view.setEnabled(enabled);
+        if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                setEnabledRecursive(vg.getChildAt(i), enabled);
+            }
+        }
     }
 
     private static RadioButton makeRadio(@NonNull Context ctx, @NonNull String label) {

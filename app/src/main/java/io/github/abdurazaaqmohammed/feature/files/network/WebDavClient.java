@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -36,6 +37,12 @@ import okio.BufferedSink;
 
 public final class WebDavClient implements RemoteClient {
     private static final String DAV = "DAV:";
+    private static final OkHttpClient PROBE_HTTP = new OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build();
     private static final RequestBody PROPERTIES = RequestBody.create(
             "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop>"
                     + "<d:resourcetype/><d:getcontentlength/><d:getlastmodified/>"
@@ -93,12 +100,8 @@ public final class WebDavClient implements RemoteClient {
     static boolean answersWebdav(String address) {
         HttpUrl url;
         try { url = HttpUrl.get(address); } catch (Exception invalid) { return false; }
-        OkHttpClient probe = new OkHttpClient.Builder()
-                .connectTimeout(8, TimeUnit.SECONDS)
-                .readTimeout(8, TimeUnit.SECONDS)
-                .followRedirects(true).followSslRedirects(true).build();
         Request request = new Request.Builder().url(url).method("OPTIONS", null).build();
-        try (Response response = probe.newCall(request).execute()) {
+        try (Response response = PROBE_HTTP.newCall(request).execute()) {
             int code = response.code();
             if (response.header("DAV") != null) return true;
             return code == 200 || code == 207 || code == 405;
@@ -161,41 +164,63 @@ public final class WebDavClient implements RemoteClient {
             request = builder.build();
         }
         Response response = follow(request);
-        if (response.code() != 401) return response;
-        // A Digest-only server rejects Basic; negotiate once and cache the challenge.
-        DigestAuth negotiated = DigestAuth.parse(String.join("\n", response.headers("WWW-Authenticate")),
-                username, password);
-        if (negotiated == null) return response;
-        Request finalRequest = response.request();
-        if (finalRequest.body() != null && finalRequest.body().isOneShot()) return response;
-        response.close();
-        digest = negotiated;
-        // Use the URL the challenge actually came from: a same-origin redirect
-        // would otherwise be replayed with a digest computed for the old path.
-        Request retried = finalRequest.newBuilder()
-                .header("Authorization", negotiated.authorization(finalRequest.method(), finalRequest.url()))
-                .build();
-        return follow(retried);
+        boolean transferred = false;
+        try {
+            if (response.code() != 401) {
+                transferred = true;
+                return response;
+            }
+            // A Digest-only server rejects Basic; negotiate once and cache the challenge.
+            DigestAuth negotiated = DigestAuth.parse(String.join("\n", response.headers("WWW-Authenticate")),
+                    username, password);
+            if (negotiated == null) {
+                transferred = true;
+                return response;
+            }
+            Request finalRequest = response.request();
+            if (finalRequest.body() != null && finalRequest.body().isOneShot()) {
+                transferred = true;
+                return response;
+            }
+            digest = negotiated;
+            // Use the URL the challenge actually came from: a same-origin redirect
+            // would otherwise be replayed with a digest computed for the old path.
+            Request retried = finalRequest.newBuilder()
+                    .header("Authorization", negotiated.authorization(finalRequest.method(), finalRequest.url()))
+                    .build();
+            response.close();
+            transferred = true;
+            return follow(retried);
+        } finally {
+            if (!transferred) response.close();
+        }
     }
 
     private Response follow(Request request) throws IOException {
         for (int redirects = 0; ; redirects++) {
             Response response = http.newCall(request).execute();
-            int code = response.code();
-            if (code != 301 && code != 302 && code != 307 && code != 308) return response;
-            String location = response.header("Location");
-            HttpUrl next = location == null ? null : request.url().resolve(location);
-            response.close();
-            if (request.body() != null && request.body().isOneShot())
-                throw new IOException("Upload redirected; use the canonical collection URL before retrying");
-            if (redirects >= 5 || next == null || !next.scheme().equals(root.scheme())
-                    || !next.host().equals(root.host()) || next.port() != root.port()
-                    || !next.username().isEmpty() || !next.password().isEmpty()
-                    || next.query() != null || next.fragment() != null
-                    || !next.encodedPath().startsWith(root.encodedPath()))
-                throw new IOException("Unsafe or excessive WebDAV redirect; use the canonical collection URL");
-            // Preserve PROPFIND/MOVE/PUT instead of rewriting them to GET.
-            request = request.newBuilder().url(next).build();
+            boolean transferred = false;
+            try {
+                int code = response.code();
+                if (code != 301 && code != 302 && code != 307 && code != 308) {
+                    transferred = true;
+                    return response;
+                }
+                String location = response.header("Location");
+                HttpUrl next = location == null ? null : request.url().resolve(location);
+                if (request.body() != null && request.body().isOneShot())
+                    throw new IOException("Upload redirected; use the canonical collection URL before retrying");
+                if (redirects >= 5 || next == null || !next.scheme().equals(root.scheme())
+                        || !next.host().equals(root.host()) || next.port() != root.port()
+                        || !next.username().isEmpty() || !next.password().isEmpty()
+                        || next.query() != null || next.fragment() != null
+                        || !next.encodedPath().startsWith(root.encodedPath()))
+                    throw new IOException("Unsafe or excessive WebDAV redirect; use the canonical collection URL");
+                // Preserve PROPFIND/MOVE/PUT instead of rewriting them to GET.
+                request = request.newBuilder().url(next).build();
+            } finally {
+                if (!transferred) response.close();
+            }
         }
     }
 
@@ -239,6 +264,8 @@ public final class WebDavClient implements RemoteClient {
             NodeList responses = document.getElementsByTagNameNS(DAV, "response");
             List<RemoteEntry> entries = new ArrayList<>();
             Set<String> seen = new HashSet<>();
+            SimpleDateFormat dateFormat = new SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US);
+            dateFormat.setTimeZone(TimeZone.getTimeZone("GMT"));
             for (int i = 0; i < responses.getLength(); i++) {
                 Element response = (Element) responses.item(i);
                 HttpUrl href = requested.resolve(text(response, "href"));
@@ -272,9 +299,8 @@ public final class WebDavClient implements RemoteClient {
                     String date = text(propstat, "getlastmodified");
                     if (!date.isEmpty()) {
                         try {
-                            SimpleDateFormat format = new SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US);
-                            format.setTimeZone(TimeZone.getTimeZone("GMT"));
-                            modified = format.parse(date).getTime();
+                            Date parsed = dateFormat.parse(date);
+                            if (parsed != null) modified = parsed.getTime();
                         } catch (ParseException ignored) {}
                     }
                 }

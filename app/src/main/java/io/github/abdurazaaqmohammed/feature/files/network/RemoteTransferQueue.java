@@ -8,6 +8,8 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
 
+import com.google.android.material.color.MaterialColors;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,7 +30,7 @@ public final class RemoteTransferQueue {
     private final List<TextView> rows = new ArrayList<>();
     private final List<Integer> originalColors = new ArrayList<>();
     private volatile boolean cancelled;
-    private Thread worker;
+    private volatile Thread worker;
     private AlertDialog dialog;
     private int failures;
 
@@ -98,7 +100,11 @@ public final class RemoteTransferQueue {
                 dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
             });
         });
-        dialog.setOnDismissListener(d -> cancelled = true);
+        dialog.setOnDismissListener(d -> {
+            cancelled = true;
+            Thread w = worker;
+            if (w != null) w.interrupt();
+        });
         dialog.show();
         worker = new Thread(this::run, "mp-remote-queue");
         worker.start();
@@ -156,8 +162,11 @@ public final class RemoteTransferQueue {
         row.setText("[" + (index + 1) + "/" + tasks.size() + "] " + state + " · " + task.label());
         row.setTypeface(null, task.state == RUNNING ? Typeface.BOLD : Typeface.NORMAL);
         row.setSingleLine(task.state != FAILED);
-        if (index < originalColors.size())
-            row.setTextColor(task.state == FAILED ? 0xffe53935 : originalColors.get(index));
+        if (index < originalColors.size()) {
+            int errorColor = MaterialColors.getColor(
+                    activity, com.google.android.material.R.attr.colorError, 0xffe53935);
+            row.setTextColor(task.state == FAILED ? errorColor : originalColors.get(index));
+        }
     }
 
     private void post(Runnable action) {

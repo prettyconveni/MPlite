@@ -871,6 +871,7 @@ public class PlayerManager {
     public void playPause() {
         if (state == PlayState.PLAYING) pause();
         else if (state == PlayState.PAUSED || state == PlayState.IDLE || state == PlayState.ENDED) play();
+        else if ((state == PlayState.STOPPED || state == PlayState.ERROR) && currentIndex >= 0) playCurrent();
     }
 
     public void play() {
@@ -878,6 +879,11 @@ public class PlayerManager {
         if (mediaPlayer != null && (state == PlayState.PAUSED || state == PlayState.IDLE || state == PlayState.ENDED)) {
             requestAudioFocus();
             mediaPlayer.start();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                try {
+                    mediaPlayer.setPlaybackParams(mediaPlayer.getPlaybackParams().setSpeed(playbackSpeed));
+                } catch (Exception ignored) {}
+            }
             notifyState(PlayState.PLAYING);
             startProgressUpdater();
             saveResumePosition();
@@ -966,7 +972,7 @@ public class PlayerManager {
 
     public void setPlaybackSpeed(float speed) {
         this.playbackSpeed = speed;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && mediaPlayer != null) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && mediaPlayer != null && state == PlayState.PLAYING) {
             try {
                 mediaPlayer.setPlaybackParams(mediaPlayer.getPlaybackParams().setSpeed(speed));
             } catch (Exception ignored) {}
@@ -1079,6 +1085,13 @@ public class PlayerManager {
             stopProgressUpdater();
             if (abRepeatA >= 0 && abRepeatB >= 0) {
                 seekTo(abRepeatA);
+                if (mp.platformPlayer() != null) {
+                    requestAudioFocus();
+                    mp.start();
+                }
+                playbackStartedMs = SystemClock.elapsedRealtime();
+                notifyState(PlayState.PLAYING);
+                startProgressUpdater();
                 return;
             }
             if (repeatMode == RepeatMode.ONE) { replayCurrent(); return; }

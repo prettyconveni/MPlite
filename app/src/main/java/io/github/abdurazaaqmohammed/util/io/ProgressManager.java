@@ -280,9 +280,7 @@ public class ProgressManager {
                     }
                     if (!control.isPaused()) return;
                     cancelling = true;
-                    try {
-                        notificationWorker.execute(control::cancel);
-                    } catch (java.util.concurrent.RejectedExecutionException ignored) {
+                    if (!submitToNotificationWorker(control::cancel)) {
                         control.cancel();
                     }
                     dismiss();
@@ -465,7 +463,7 @@ public class ProgressManager {
      */
     private void cancelForExit() {
         cancelling = true;
-        if (!notificationWorker.isShutdown()) notificationWorker.execute(control::cancel);
+        submitToNotificationWorker(control::cancel);
         dismiss();
     }
 
@@ -650,14 +648,14 @@ public class ProgressManager {
      */
     public void pause() {
         if (!isPausable() || dismissed || control.isCancelled()) return;
-        notificationWorker.execute(() -> { control.pause(); handler.post(this::render); });
+        submitToNotificationWorker(() -> { control.pause(); handler.post(this::render); });
         handler.post(this::render);
     }
 
     /** Resumes a paused operation; the worker continues where it stopped. */
     public void resume() {
         if (!isPausable() || dismissed) return;
-        notificationWorker.execute(() -> { control.resume(); handler.post(this::render); });
+        submitToNotificationWorker(() -> { control.resume(); handler.post(this::render); });
         handler.post(this::render);
     }
 
@@ -674,7 +672,7 @@ public class ProgressManager {
         cancelRequested = true;
         // A shell-control listener can spawn su and wait. Never do that on the
         // main thread: hiding/restoring or tapping Stop must remain responsive.
-        notificationWorker.execute(() -> { control.cancel(); handler.post(this::render); });
+        submitToNotificationWorker(() -> { control.cancel(); handler.post(this::render); });
         handler.post(this::render);
     }
 
@@ -1020,7 +1018,9 @@ public class ProgressManager {
             }
             // A dismissed dialog must not leave a worker parked in a
             // checkpoint: release it so the operation can finish and unwind.
-            if (control.isPaused()) notificationWorker.execute(control::resume);
+            if (control.isPaused() && !submitToNotificationWorker(control::resume)) {
+                control.resume();
+            }
             stopTicker();
             if (activated.get() && host != null) {
                 try {
@@ -1549,15 +1549,32 @@ public class ProgressManager {
         updateNotification();
     }
 
+    private boolean submitToNotificationWorker(Runnable task) {
+        if (notificationWorker.isShutdown()) return false;
+        try {
+            notificationWorker.execute(task);
+            return true;
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            return false;
+        }
+    }
+
     private void updateNotification() {
         if (nm == null) return;
         var notification = buildNotif().build();
-        if (!notificationWorker.isShutdown() && notificationQueued.compareAndSet(false, true)) notificationWorker.execute(() -> {
-            try {
-                if (hidden && !dismissed) nm.notify(notificationId, notification);
-            } catch (SecurityException ignored) {
-            } finally { notificationQueued.set(false); }
-        });
+        if (notificationQueued.compareAndSet(false, true)) {
+            boolean submitted = submitToNotificationWorker(() -> {
+                try {
+                    if (hidden && !dismissed) nm.notify(notificationId, notification);
+                } catch (SecurityException ignored) {
+                } finally {
+                    notificationQueued.set(false);
+                }
+            });
+            if (!submitted) {
+                notificationQueued.set(false);
+            }
+        }
     }
 
     private NotificationCompat.Builder buildNotif() {
@@ -1633,7 +1650,7 @@ public class ProgressManager {
 
     private void cancelNotification() {
         if (nm != null) {
-            if (!notificationWorker.isShutdown()) notificationWorker.execute(() -> {
+            submitToNotificationWorker(() -> {
                 try { nm.cancel(notificationId); } catch (Exception ignored) {}
             });
         }

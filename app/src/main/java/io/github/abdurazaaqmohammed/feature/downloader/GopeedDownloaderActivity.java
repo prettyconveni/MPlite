@@ -4,11 +4,15 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.text.format.Formatter;
 import android.view.LayoutInflater;
 import android.view.Menu;
@@ -26,6 +30,8 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.graphics.drawable.DrawableCompat;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
@@ -50,8 +56,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
@@ -88,20 +97,32 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
     private ExtendedFloatingActionButton fabAdd;
     private TaskAdapter adapter;
 
-    private final ExecutorService ioExecutor = Executors.newCachedThreadPool();
+    private final ExecutorService ioExecutor = Executors.newFixedThreadPool(2);
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final List<GopeedModels.TaskItem> allTasks = new ArrayList<>();
+    private final AtomicBoolean refreshing = new AtomicBoolean(false);
+    private long lastRefreshMs = 0L;
     private int selectedTab = TAB_ACTIVE;
     private boolean pollingActive = false;
 
     private final Runnable pollRunnable = new Runnable() {
         @Override
         public void run() {
-            if (!pollingActive) return;
+            if (!pollingActive || isFinishing() || isDestroyed()) return;
             refreshTasks(false);
             mainHandler.postDelayed(this, 800L);
         }
     };
+
+    private boolean submitIo(@NonNull Runnable task) {
+        if (ioExecutor.isShutdown() || isDestroyed()) return false;
+        try {
+            ioExecutor.execute(task);
+            return true;
+        } catch (RejectedExecutionException ignored) {
+            return false;
+        }
+    }
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -143,6 +164,16 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
         recyclerView.setItemAnimator(null);
         recyclerView.setAdapter(adapter);
+        recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                if (dy > 0 && fabAdd.isExtended()) {
+                    fabAdd.shrink();
+                } else if (dy < 0 && !fabAdd.isExtended()) {
+                    fabAdd.extend();
+                }
+            }
+        });
 
         swipeRefresh.setOnRefreshListener(() -> refreshTasks(true));
         fabAdd.setOnClickListener(v -> {
@@ -151,12 +182,15 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
         });
 
         GopeedEngine.get().addObserver(this);
-        ioExecutor.execute(() -> {
+        submitIo(() -> {
             try {
                 GopeedEngine.get().ensureStarted(this);
                 refreshTasks(false);
             } catch (Throwable t) {
-                mainHandler.post(() -> showToast(getString(R.string.gopeed_engine_error, safeMsg(t))));
+                mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    showToast(getString(R.string.gopeed_engine_error, safeMsg(t)));
+                });
             }
         });
 
@@ -187,6 +221,8 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
 
     @Override
     protected void onDestroy() {
+        pollingActive = false;
+        mainHandler.removeCallbacksAndMessages(null);
         GopeedEngine.get().removeObserver(this);
         ioExecutor.shutdownNow();
         super.onDestroy();
@@ -194,21 +230,36 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
 
     @Override
     public void onTaskEvent(@NonNull GopeedModels.TaskEvent event) {
-        mainHandler.post(() -> refreshTasks(false));
+        mainHandler.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            refreshTasks(false);
+        });
     }
 
     private void setupToolbarMenu() {
         Menu menu = toolbar.getMenu();
         menu.clear();
-        menu.add(0, MENU_START_ALL, 0, R.string.gopeed_action_start_all)
-                .setIcon(R.drawable.play_24px)
-                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
-        menu.add(0, MENU_PAUSE_ALL, 1, R.string.gopeed_action_pause_all)
-                .setIcon(R.drawable.pause_24px)
-                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
-        menu.add(0, MENU_SETTINGS, 2, R.string.gopeed_settings_title)
-                .setIcon(R.drawable.baseline_settings_24)
-                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        int colorOnSurface = MaterialColors.getColor(
+                this, com.google.android.material.R.attr.colorOnSurface, 0);
+        MenuItem startAllItem = menu.add(0, MENU_START_ALL, 0, R.string.gopeed_action_start_all)
+                .setIcon(R.drawable.play_24px);
+        startAllItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        MenuItem pauseAllItem = menu.add(0, MENU_PAUSE_ALL, 1, R.string.gopeed_action_pause_all)
+                .setIcon(R.drawable.pause_24px);
+        pauseAllItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        MenuItem settingsItem = menu.add(0, MENU_SETTINGS, 2, R.string.gopeed_settings_title)
+                .setIcon(R.drawable.baseline_settings_24);
+        settingsItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+
+        for (int i = 0; i < menu.size(); i++) {
+            MenuItem mi = menu.getItem(i);
+            Drawable icon = mi.getIcon();
+            if (icon != null) {
+                Drawable wrapped = DrawableCompat.wrap(icon.mutate());
+                DrawableCompat.setTint(wrapped, colorOnSurface);
+                mi.setIcon(wrapped);
+            }
+        }
 
         toolbar.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
@@ -249,16 +300,28 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
 
         if (openCreate && !TextUtils.isEmpty(url)) {
             final Map<String, String> finalHeaders = headers;
-            recyclerView.post(() -> showCreateDownloadDialog(url, fileName, finalHeaders, true));
+            recyclerView.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                showCreateDownloadDialog(url, fileName, finalHeaders, true);
+            });
         }
     }
 
     private void refreshTasks(boolean userTriggered) {
-        ioExecutor.execute(() -> {
+        long now = SystemClock.elapsedRealtime();
+        if (!userTriggered && (now - lastRefreshMs) < 250L) {
+            return;
+        }
+        if (!refreshing.compareAndSet(false, true)) {
+            return;
+        }
+        lastRefreshMs = now;
+        boolean submitted = submitIo(() -> {
             try {
                 List<GopeedModels.TaskItem> fetched = GopeedEngine.get().getTasks(this);
                 Collections.reverse(fetched);
                 mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     allTasks.clear();
                     allTasks.addAll(fetched);
                     renderFilteredTasks();
@@ -269,6 +332,7 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
                 });
             } catch (Throwable t) {
                 mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     if (swipeRefresh.isRefreshing()) {
                         swipeRefresh.setRefreshing(false);
                     }
@@ -276,8 +340,13 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
                         showToast(safeMsg(t));
                     }
                 });
+            } finally {
+                refreshing.set(false);
             }
         });
+        if (!submitted) {
+            refreshing.set(false);
+        }
     }
 
     private void updateToolbarSpeed() {
@@ -389,13 +458,40 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
         connGroup.check(selectedChipId);
         root.addView(connGroup);
 
+        boolean hasInitialAdvanced = initialHeaders != null && !initialHeaders.isEmpty();
+        MaterialButton advancedToggle = new MaterialButton(
+                this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        toggleLp.topMargin = dp(8);
+        advancedToggle.setLayoutParams(toggleLp);
+        root.addView(advancedToggle);
+
+        LinearLayout advancedContainer = new LinearLayout(this);
+        advancedContainer.setOrientation(LinearLayout.VERTICAL);
+        advancedContainer.setVisibility(hasInitialAdvanced ? View.VISIBLE : View.GONE);
+        root.addView(advancedContainer);
+
+        Runnable updateAdvancedLabel = () -> {
+            boolean expanded = advancedContainer.getVisibility() == View.VISIBLE;
+            advancedToggle.setText(expanded
+                    ? "▲ " + getString(R.string.gopeed_hint_referer) + " / Cookie / UA"
+                    : "▼ " + getString(R.string.gopeed_hint_referer) + " / Cookie / UA");
+        };
+        updateAdvancedLabel.run();
+        advancedToggle.setOnClickListener(v -> {
+            advancedContainer.setVisibility(
+                    advancedContainer.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+            updateAdvancedLabel.run();
+        });
+
         TextInputLayout refLayout = createInputLayout(getString(R.string.gopeed_hint_referer));
         TextInputEditText refInput = new TextInputEditText(refLayout.getContext());
         if (initialHeaders != null && initialHeaders.containsKey("Referer")) {
             refInput.setText(initialHeaders.get("Referer"));
         }
         refLayout.addView(refInput);
-        root.addView(refLayout);
+        advancedContainer.addView(refLayout);
 
         TextInputLayout cookieLayout = createInputLayout(getString(R.string.gopeed_hint_cookie));
         TextInputEditText cookieInput = new TextInputEditText(cookieLayout.getContext());
@@ -403,7 +499,7 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
             cookieInput.setText(initialHeaders.get("Cookie"));
         }
         cookieLayout.addView(cookieInput);
-        root.addView(cookieLayout);
+        advancedContainer.addView(cookieLayout);
 
         TextInputLayout uaLayout = createInputLayout(getString(R.string.gopeed_hint_ua));
         TextInputEditText uaInput = new TextInputEditText(uaLayout.getContext());
@@ -411,11 +507,11 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
             uaInput.setText(initialHeaders.get("User-Agent"));
         }
         uaLayout.addView(uaInput);
-        root.addView(uaLayout);
+        advancedContainer.addView(uaLayout);
 
         MaterialCheckBox skipCertCheck = new MaterialCheckBox(this);
         skipCertCheck.setText(R.string.gopeed_skip_verify_cert);
-        root.addView(skipCertCheck);
+        advancedContainer.addView(skipCertCheck);
 
         LinearLayout filesContainer = new LinearLayout(this);
         filesContainer.setOrientation(LinearLayout.VERTICAL);
@@ -424,6 +520,24 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
 
         AtomicReference<String> resolvedIdRef = new AtomicReference<>(null);
         List<CheckBox> fileCheckBoxes = new ArrayList<>();
+
+        TextWatcher invalidateResolveWatcher = new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                resolvedIdRef.set(null);
+            }
+        };
+        urlInput.addTextChangedListener(invalidateResolveWatcher);
+        refInput.addTextChangedListener(invalidateResolveWatcher);
+        cookieInput.addTextChangedListener(invalidateResolveWatcher);
+        uaInput.addTextChangedListener(invalidateResolveWatcher);
+        skipCertCheck.setOnCheckedChangeListener((buttonView, isChecked) -> resolvedIdRef.set(null));
 
         Runnable doResolve = () -> {
             String rawUrl = textOf(urlInput);
@@ -436,11 +550,12 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
             Map<String, String> headers = GopeedEngine.buildHeaders(
                     textOf(refInput), textOf(cookieInput), textOf(uaInput));
             boolean skipCert = skipCertCheck.isChecked();
-            ioExecutor.execute(() -> {
+            boolean submitted = submitIo(() -> {
                 try {
                     GopeedModels.ResolveResult res = GopeedEngine.get().resolve(
                             this, rawUrl, headers, skipCert);
                     mainHandler.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
                         resolveBtn.setEnabled(true);
                         resolvedIdRef.set(res.id);
                         filesContainer.removeAllViews();
@@ -466,6 +581,8 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
                                 TextView header = new TextView(this);
                                 header.setText(getString(R.string.gopeed_select_files_count, res.res.files.size()));
                                 header.setPadding(0, dp(6), 0, dp(4));
+                                header.setTextColor(MaterialColors.getColor(
+                                        this, com.google.android.material.R.attr.colorOnSurface, 0));
                                 filesContainer.addView(header);
                                 for (int i = 0; i < res.res.files.size(); i++) {
                                     GopeedModels.FileInfo f = res.res.files.get(i);
@@ -485,12 +602,16 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
                     });
                 } catch (Throwable t) {
                     mainHandler.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
                         resolveBtn.setEnabled(true);
                         resolvedIdRef.set(null);
                         resolveStatus.setText(getString(R.string.gopeed_resolve_failed, safeMsg(t)));
                     });
                 }
             });
+            if (!submitted) {
+                resolveBtn.setEnabled(true);
+            }
         };
 
         resolveBtn.setOnClickListener(v -> doResolve.run());
@@ -544,26 +665,35 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
                 final List<Integer> finalSelected = selectedFiles;
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
 
-                ioExecutor.execute(() -> {
+                boolean submitted = submitIo(() -> {
                     try {
                         GopeedEngine.get().createTask(
                                 this, rid, url, headers, fileName,
                                 finalSaveDir, finalConnections, finalSelected, skipCert);
                         mainHandler.post(() -> {
-                            dialog.dismiss();
+                            if (isFinishing() || isDestroyed()) return;
+                            if (dialog.isShowing()) {
+                                dialog.dismiss();
+                            }
                             selectedTab = TAB_ACTIVE;
                             TabLayout.Tab tab = tabs.getTabAt(TAB_ACTIVE);
                             if (tab != null) tab.select();
                             showToast(getString(R.string.gopeed_task_started));
-                            refreshTasks(false);
+                            refreshTasks(true);
                         });
                     } catch (Throwable t) {
                         mainHandler.post(() -> {
-                            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                            if (isFinishing() || isDestroyed()) return;
+                            if (dialog.isShowing()) {
+                                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                            }
                             showToast(getString(R.string.gopeed_create_failed, safeMsg(t)));
                         });
                     }
                 });
+                if (!submitted && dialog.isShowing()) {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                }
             });
             if (autoResolve && !TextUtils.isEmpty(initialUrl)) {
                 doResolve.run();
@@ -702,17 +832,21 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
     }
 
     private void runAction(@NonNull ThrowingRunnable action, @Nullable String successMsg) {
-        ioExecutor.execute(() -> {
+        submitIo(() -> {
             try {
                 action.run();
                 mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     if (!TextUtils.isEmpty(successMsg)) {
                         showToast(successMsg);
                     }
-                    refreshTasks(false);
+                    refreshTasks(true);
                 });
             } catch (Throwable t) {
-                mainHandler.post(() -> showToast(safeMsg(t)));
+                mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    showToast(safeMsg(t));
+                });
             }
         });
     }
@@ -784,9 +918,46 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
         private final List<GopeedModels.TaskItem> items = new ArrayList<>();
 
         void submit(@NonNull List<GopeedModels.TaskItem> data) {
+            final List<GopeedModels.TaskItem> oldList = new ArrayList<>(items);
+            final List<GopeedModels.TaskItem> newList = new ArrayList<>(data);
+            DiffUtil.DiffResult diff = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+                @Override
+                public int getOldListSize() {
+                    return oldList.size();
+                }
+
+                @Override
+                public int getNewListSize() {
+                    return newList.size();
+                }
+
+                @Override
+                public boolean areItemsTheSame(int oldItemPosition, int newItemPosition) {
+                    GopeedModels.TaskItem o = oldList.get(oldItemPosition);
+                    GopeedModels.TaskItem n = newList.get(newItemPosition);
+                    return o != null && n != null && Objects.equals(o.id, n.id);
+                }
+
+                @Override
+                public boolean areContentsTheSame(int oldItemPosition, int newItemPosition) {
+                    GopeedModels.TaskItem o = oldList.get(oldItemPosition);
+                    GopeedModels.TaskItem n = newList.get(newItemPosition);
+                    if (o == null || n == null) return o == n;
+                    return Objects.equals(o.status, n.status)
+                            && Objects.equals(o.protocol, n.protocol)
+                            && Objects.equals(o.getDisplayName(), n.getDisplayName())
+                            && o.getTotalSize() == n.getTotalSize()
+                            && o.getDownloadedSize() == n.getDownloadedSize()
+                            && o.getSpeed() == n.getSpeed()
+                            && o.getProgressPercent() == n.getProgressPercent()
+                            && Objects.equals(o.getErrorMessage(), n.getErrorMessage())
+                            && Objects.equals(o.getResolvedFilePath(), n.getResolvedFilePath())
+                            && Objects.equals(o.getSaveDir(), n.getSaveDir());
+                }
+            }, false);
             items.clear();
-            items.addAll(data);
-            notifyDataSetChanged();
+            items.addAll(newList);
+            diff.dispatchUpdatesTo(this);
         }
 
         @NonNull
@@ -874,10 +1045,15 @@ public final class GopeedDownloaderActivity extends BaseActivity implements Gope
             } else {
                 progress.setVisibility(View.VISIBLE);
                 if (percent >= 0) {
-                    progress.setIndeterminate(false);
-                    progress.setProgress(percent);
+                    progress.setProgressCompat(percent, false);
+                } else if (item.isRunning()) {
+                    if (!progress.isIndeterminate()) {
+                        progress.setVisibility(View.INVISIBLE);
+                        progress.setIndeterminate(true);
+                        progress.setVisibility(View.VISIBLE);
+                    }
                 } else {
-                    progress.setIndeterminate(item.isRunning());
+                    progress.setProgressCompat(0, false);
                 }
 
                 if (item.isRunning()) {

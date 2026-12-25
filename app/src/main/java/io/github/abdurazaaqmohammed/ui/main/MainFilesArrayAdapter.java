@@ -57,6 +57,8 @@ import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.abdurazaaqmohammed.util.io.SafFile;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
+import io.github.abdurazaaqmohammed.feature.files.network.RemoteFile;
+import io.github.abdurazaaqmohammed.feature.ftp.FTPFileWrapper;
 import io.github.abdurazaaqmohammed.util.text.MimeUtil;
 
 
@@ -157,6 +159,9 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
     private final FileRowStyle rowStyle;
     /** Memoized isDir per listing (one adapter instance == one listing). */
     private final Map<String, Boolean> dirMemo = new HashMap<>();
+    /** Memoized isSymlink per listing (one adapter instance == one listing). */
+    private final Map<String, Boolean> symlinkMemo = new HashMap<>();
+    private int selectedBgColor;
     private final Set<String> pinnedFolders;
 
     public void setMultiSelectMode(boolean multiSelectMode) {
@@ -402,7 +407,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
      * links for isDirectory/isFile, so this is display-only there).
      */
     static boolean isSymlink(File f) {
-        if (f == null) return false;
+        if (f == null || f instanceof SafFile) return false;
         if (f instanceof ShizukuFile sf) return sf.isLink();
         if (f instanceof RootFile rf) return rf.isLink();
         try {
@@ -416,6 +421,27 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /** Local symlink test, memoized per listing to avoid repeated lstat on scroll. */
+    private boolean isSymlinkCached(File f) {
+        if (f == null || f instanceof SafFile) return false;
+        if (f instanceof ShizukuFile sf) return sf.isLink();
+        if (f instanceof RootFile rf) return rf.isLink();
+        String key;
+        try {
+            key = f.getAbsolutePath();
+        } catch (Exception ignored) {
+            return isSymlink(f);
+        }
+        Boolean cached = symlinkMemo.get(key);
+        if (cached != null) return cached;
+        boolean result = isSymlink(f);
+        try {
+            symlinkMemo.put(key, result);
+        } catch (Exception ignored) {
+        }
+        return result;
     }
 
     /**
@@ -536,6 +562,8 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
             this.archiveMutable = false;
         }
         this.rowStyle = new FileRowStyle(context);
+        this.selectedBgColor = MaterialColors.getColor(context,
+                com.google.android.material.R.attr.colorSecondaryContainer, Color.TRANSPARENT);
         dialogUtil = context.dialogUtil;
         uiHelper = context.uiHelper;
         iconLoader = new FileIconLoader(context, isInZip);
@@ -621,6 +649,9 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
     /** Reloads cached row metrics, date format, and permission display after Settings changes. */
     public void reloadDisplayPrefs() {
         rowStyle.reload();
+        selectedBgColor = MaterialColors.getColor(context,
+                com.google.android.material.R.attr.colorSecondaryContainer, Color.TRANSPARENT);
+        symlinkMemo.clear();
         iconLoader.reloadDisplayPrefs();
         notifyDataSetChanged();
     }
@@ -867,7 +898,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
                         holder.appBadgeView.setVisibility(View.VISIBLE);
                     }
                 } else if (holder.appBadgeView != null) {
-                    if (isSymlink(file)) {
+                    if (isSymlinkCached(file)) {
                         holder.appBadgeView.setImageResource(R.drawable.ic_link_24);
                         holder.appBadgeView.setVisibility(View.VISIBLE);
                     } else if (file.getParent() != null) {
@@ -884,9 +915,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
         // tint that keeps the row's normal text readable in every theme,
         // unlike the previous Color.DKGRAY which swallowed dark text in the
         // light theme.
-        int background = selected ? MaterialColors.getColor(convertView,
-                com.google.android.material.R.attr.colorSecondaryContainer, Color.TRANSPARENT)
-                : Color.TRANSPARENT;
+        int background = selected ? selectedBgColor : Color.TRANSPARENT;
         if (holder.appliedBackgroundColor != background) {
             convertView.setBackgroundColor(background);
             holder.appliedBackgroundColor = background;
@@ -1093,11 +1122,22 @@ final View.OnClickListener originalClickListener;
                         FileMenuOrder.labelFor(context, FileMenuOrder.TOOLS, direction)));
             }
         }
-        if (isInZip && entry != null) {
-            // Already shown here rather than at the archive-only block below,
-            // which requires a plain File target.
-            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.EXTRACT,
-                    FileMenuOrder.labelFor(context, FileMenuOrder.EXTRACT, direction)));
+        if (isInZip) {
+            boolean hasExtractableEntry = entry != null;
+            if (!hasExtractableEntry && multi) {
+                for (int pos : selectedPositions) {
+                    if (pos >= 0 && pos < values.length && values[pos] instanceof ZipEntryInfo) {
+                        hasExtractableEntry = true;
+                        break;
+                    }
+                }
+            }
+            if (hasExtractableEntry) {
+                // Already shown here rather than at the archive-only block below,
+                // which requires a plain File target.
+                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.EXTRACT,
+                        FileMenuOrder.labelFor(context, FileMenuOrder.EXTRACT, direction)));
+            }
         }
 
         final List<String> targetPaths = new ArrayList<>();
@@ -1263,8 +1303,27 @@ final View.OnClickListener originalClickListener;
             }
         }
 
-        if (!multi && !isInZip && file != null && !file.isDirectory() && (ArchiveUtil.isSupportedArchive(fileName) || ArchiveBrowseUtil.isBrowsable(file) || ArchiveUtil.isMiuiOrAndroidBackup(file))) {
-            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.EXTRACT, FileMenuOrder.labelFor(context, FileMenuOrder.EXTRACT, direction)));
+        if (!isInZip) {
+            boolean canExtractArchive = false;
+            if (multi) {
+                int archiveCount = 0;
+                boolean allExtractable = true;
+                for (int pos : selectedPositions) {
+                    if (pos < 0 || pos >= values.length) continue;
+                    if (values[pos] instanceof File f && isExtractableArchiveFile(f)) {
+                        archiveCount++;
+                    } else {
+                        allExtractable = false;
+                        break;
+                    }
+                }
+                canExtractArchive = allExtractable && archiveCount > 0;
+            } else {
+                canExtractArchive = isExtractableArchiveFile(file);
+            }
+            if (canExtractArchive) {
+                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.EXTRACT, FileMenuOrder.labelFor(context, FileMenuOrder.EXTRACT, direction)));
+            }
         }
         if (!multi && !isInZip && file != null && !file.isDirectory() && isSignableFile(fileName)) {
             visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.SIGN_FILE, FileMenuOrder.labelFor(context, FileMenuOrder.SIGN_FILE, direction)));
@@ -1755,15 +1814,20 @@ final View.OnClickListener originalClickListener;
                     return;
                 case FileMenuOrder.EXTRACT:
                     if (isInZip) {
-                        // Unpack the entry into the other pane's folder, the same
+                        // Unpack selected entry/entries into the other pane's folder, the same
                         // place copy/move would have put it.
+                        List<ZipEntryInfo> entriesToExtract = new ArrayList<>();
                         if (multi) {
-                            Extensions.showMessage(context, R.string.archive_extract_multi_not_supported);
-                            return;
+                            for (int pos : selectedPositions) {
+                                if (pos >= 0 && pos < values.length && values[pos] instanceof ZipEntryInfo z) {
+                                    entriesToExtract.add(z);
+                                }
+                            }
+                        } else if (entry != null) {
+                            entriesToExtract.add(entry);
                         }
-                        if (entry == null) return;
+                        if (entriesToExtract.isEmpty()) return;
                         File destFolder = pane1 ? context.pane2Folder : context.pane1Folder;
-                        if (destFolder == null) return;
                         // Writing an entry into another archive is not what this
                         // item promises, and the plain File target would point at
                         // the archive itself. Say so instead of corrupting it.
@@ -1773,10 +1837,31 @@ final View.OnClickListener originalClickListener;
                             Extensions.showMessage(context, R.string.archive_extract_into_archive_unsupported);
                             return;
                         }
-                        fileOps.extractZipEntryToFolder(entry, destFolder);
+                        boolean destIsOtherPane = true;
+                        if (destFolder == null
+                                || destFolder instanceof RemoteFile
+                                || destFolder instanceof FTPFileWrapper
+                                || destFolder.isFile()) {
+                            File srcZip = entriesToExtract.get(0).getZipFile();
+                            destFolder = srcZip != null ? srcZip.getParentFile() : null;
+                            destIsOtherPane = false;
+                        }
+                        if (destFolder == null) return;
+                        fileOps.extractZipEntriesToFolder(entriesToExtract, destFolder, destIsOtherPane);
                         return;
                     }
-                    if (multi) return;
+                    if (multi) {
+                        List<File> archivesToExtract = new ArrayList<>();
+                        for (int pos : selectedPositions) {
+                            if (pos >= 0 && pos < values.length && values[pos] instanceof File f && isExtractableArchiveFile(f)) {
+                                archivesToExtract.add(f);
+                            }
+                        }
+                        if (!archivesToExtract.isEmpty()) {
+                            fileOps.extractArchives(archivesToExtract);
+                        }
+                        return;
+                    }
                     fileOps.extractArchive(file);
                     return;
                 case FileMenuOrder.SIGN_FILE:
@@ -2080,10 +2165,13 @@ final View.OnClickListener originalClickListener;
         boolean exportable = archiveExportable
                 || (folder != null && folder.isDirectory()
                     && FileTypes.isPlainLocal(folder) && values.length > 1);
-        boolean extractable = one != null && !one.isDirectory()
-                && (ArchiveUtil.isSupportedArchive(one.getName())
-                    || ArchiveBrowseUtil.isBrowsable(one)
-                    || ArchiveUtil.isMiuiOrAndroidBackup(one));
+        boolean extractable = !files.isEmpty();
+        for (File f : files) {
+            if (!isExtractableArchiveFile(f)) {
+                extractable = false;
+                break;
+            }
+        }
         boolean symlinkable = one != null
                 && FilePropertiesDialog.canCreateSymlinkForTarget(context, one, pane1, s.multi, false);
 
@@ -2218,11 +2306,9 @@ final View.OnClickListener originalClickListener;
                 dispatchRowMenuAction(s, FileMenuOrder.CMP_TEXT);
                 break;
             case FileToolsDialog.EXTRACT:
-                // The Tools sheet can open with one archive selected while the
-                // adapter is still in multi-select mode; the generic row
-                // dispatcher returns early on multi, so call the operation
-                // directly instead of losing the tap.
+                // The Tools sheet can open with one or more archives selected.
                 if (files.size() == 1) fileOps.extractArchive(files.get(0));
+                else if (files.size() > 1) fileOps.extractArchives(files);
                 break;
             case FileToolsDialog.PROPERTIES:
                 dispatchRowMenuAction(s, FileMenuOrder.PROPERTIES);
@@ -2235,6 +2321,13 @@ final View.OnClickListener originalClickListener;
             default:
                 break;
         }
+    }
+
+    private static boolean isExtractableArchiveFile(File f) {
+        if (f == null || f.isDirectory() || f instanceof RemoteFile || f instanceof FTPFileWrapper) return false;
+        return ArchiveUtil.isSupportedArchive(f.getName())
+                || ArchiveBrowseUtil.isBrowsable(f)
+                || ArchiveUtil.isMiuiOrAndroidBackup(f);
     }
 
     private void reloadAfterToolChange() {

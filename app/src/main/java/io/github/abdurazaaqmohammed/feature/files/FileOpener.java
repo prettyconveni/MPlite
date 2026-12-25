@@ -2472,9 +2472,135 @@ public class FileOpener {
                 || ".pages".equals(ext) || ".numbers".equals(ext) || ".key".equals(ext);
     }
 
+    private static boolean isKernelFileName(String lowerName) {
+        return lowerName.equals("kernel") || lowerName.equals("zimage") || lowerName.equals("image")
+                || lowerName.startsWith("kernel_") || lowerName.startsWith("vmlinuz")
+                || (lowerName.startsWith("image.") && !lowerName.endsWith(".png") && !lowerName.endsWith(".jpg"));
+    }
+
+    private void openXmlEditor(File file) {
+        withReadableCopy(file, readable -> {
+            try {
+                // Binary XML (ABX/AXML) is decoded by TextEditorActivity from
+                // the staged copy; decoding here and shipping the text through
+                // the intent can exceed the binder transaction limit on big
+                // system XMLs (/data/system/packages.xml) and crash with
+                // "Failure from system" (TransactionTooLargeException).
+                context.startActivity(rootAwareEditorIntent(readable, file)
+                        .putExtra("path", readable.getPath()));
+                notifyFileOpened(readable);
+            } catch (Exception e) {
+                new ErrorUtil(context).showError(e);
+            }
+        });
+    }
+
+    private enum ProbeResult {
+        ELF,
+        KERNEL,
+        BOOT_IMAGE,
+        SPARSE_IMAGE,
+        MOUNTABLE_IMAGE,
+        ARCHIVE,
+        XML,
+        SQLITE,
+        SQLITE_SIDECAR_MAIN,
+        SQLITE_SIDECAR_RAW,
+        COMPARE_DIFF,
+        DEFAULT
+    }
+
+    private void probeAndDispatchAsync(File file, String fileName, String lowerName) {
+        boolean isImageOrBlock = lowerName.endsWith(".img") || lowerName.endsWith(".iso")
+                || file.getAbsolutePath().startsWith("/dev/block/");
+        boolean isPayloadCandidate = lowerName.equals("payload.bin")
+                || lowerName.endsWith(".bin") || lowerName.endsWith(".payload");
+        AppExecutors.io().execute(() -> {
+            ProbeResult result = ProbeResult.DEFAULT;
+            File sidecarMain = null;
+            if (FileUtils.isElfFile(file)) {
+                result = ProbeResult.ELF;
+            } else if (isKernelFile(file, fileName)) {
+                result = ProbeResult.KERNEL;
+            } else if (isImageOrBlock) {
+                if (BootImageEngine.isBootImage(file)) {
+                    result = ProbeResult.BOOT_IMAGE;
+                } else if (SystemImageEngine.isSparseImage(file)) {
+                    result = ProbeResult.SPARSE_IMAGE;
+                } else if (SystemImageMountManager.isMountableImage(file)) {
+                    result = ProbeResult.MOUNTABLE_IMAGE;
+                }
+            } else if (isPayloadCandidate && PayloadParser.isPayload(file)) {
+                result = ProbeResult.ARCHIVE;
+            } else if (FileUtils.isAxml(file) || FileUtils.isAbx(file)) {
+                result = ProbeResult.XML;
+            } else if (isDatabaseFile(file, fileName)) {
+                result = ProbeResult.SQLITE;
+            } else if (DatabaseOpen.isSqliteSidecarName(fileName)) {
+                File candidate = DatabaseOpen.mainDatabaseCandidateForSidecar(file);
+                if (candidate != null
+                        && PrivilegeManager.Files.exists(context, candidate.getAbsolutePath())) {
+                    sidecarMain = candidate;
+                    result = ProbeResult.SQLITE_SIDECAR_MAIN;
+                } else {
+                    result = ProbeResult.SQLITE_SIDECAR_RAW;
+                }
+            } else if (isCompareDiffContent(file)) {
+                result = ProbeResult.COMPARE_DIFF;
+            } else if (ArchiveBrowseUtil.isBrowsable(file)) {
+                result = ProbeResult.ARCHIVE;
+            }
+            final ProbeResult finalResult = result;
+            final File finalSidecarMain = sidecarMain;
+            AppExecutors.runOnUiIfAlive(context, () -> {
+                switch (finalResult) {
+                    case ELF:
+                        withReadableCopy(file, readable -> openElfFileDefault(readable, fileName, file));
+                        break;
+                    case KERNEL:
+                        withReadableCopy(file, readable -> showKernelOptionsDialog(readable, fileName, file));
+                        break;
+                    case BOOT_IMAGE:
+                        BootInspectManager.openBootImage(context, file, pane1);
+                        break;
+                    case SPARSE_IMAGE:
+                        promptUnsparseImage(file, fileName);
+                        break;
+                    case MOUNTABLE_IMAGE:
+                        SystemImageMountManager.showImageOptionsDialog(context, this, file, fileName, pane1);
+                        break;
+                    case ARCHIVE:
+                        openArchiveOrDefault(file, fileName);
+                        break;
+                    case XML:
+                        openXmlEditor(file);
+                        break;
+                    case SQLITE:
+                        openSqliteViewer(file);
+                        break;
+                    case SQLITE_SIDECAR_MAIN:
+                        feedback("Opening main database: " + finalSidecarMain.getName());
+                        openSqliteViewer(finalSidecarMain);
+                        break;
+                    case SQLITE_SIDECAR_RAW:
+                        withReadableCopy(file, readable -> DatabaseOpen.openFile(context, readable, file));
+                        break;
+                    case COMPARE_DIFF:
+                        openCompareDex(file);
+                        break;
+                    case DEFAULT:
+                    default:
+                        openWithDefaultOrDialog(file, fileName);
+                        break;
+                }
+            });
+        });
+    }
+
     /** Ordinary dispatch after explicit defaults and backup routing have been resolved. */
     private void dispatchFileClick(File file, String fileName) {
-        String ext = '.' + FilenameUtils.getExtension(fileName).toLowerCase();
+        String lowerName = fileName.toLowerCase(Locale.ROOT);
+        String ext = '.' + FilenameUtils.getExtension(fileName).toLowerCase(Locale.ROOT);
         if (isOfficePreviewName(fileName)) {
             // First-party office preview: straight to the dedicated activity,
             // ahead of every legacy gate; saved defaults already ran earlier.
@@ -2484,33 +2610,28 @@ public class FileOpener {
             // TXT intentionally stays with the text editor above all reader routing.
             showUnifiedReader(file, fileName);
         } else if (FileUtils.matchExt(ext, FileUtils.TEXT_EXTS)
-            || fileName.endsWith(".txt") || fileName.endsWith(".json")
-            || fileName.endsWith(".java") || fileName.endsWith(".smali") || fileName.endsWith(".pro")
-            || fileName.endsWith(".gradle") || fileName.endsWith(".properties") || fileName.endsWith(".prop")
-            || fileName.endsWith(".conf") || fileName.endsWith(".cfg") || fileName.endsWith(".ini")
-            || fileName.endsWith(".log") || fileName.endsWith(".md") || fileName.endsWith(".csv")
-            || fileName.endsWith(".yaml") || fileName.endsWith(".yml") || fileName.endsWith(".toml")
-            || fileName.endsWith(".rc")) {
+            || lowerName.endsWith(".txt") || lowerName.endsWith(".json")
+            || lowerName.endsWith(".java") || lowerName.endsWith(".smali") || lowerName.endsWith(".pro")
+            || lowerName.endsWith(".gradle") || lowerName.endsWith(".properties") || lowerName.endsWith(".prop")
+            || lowerName.endsWith(".conf") || lowerName.endsWith(".cfg") || lowerName.endsWith(".ini")
+            || lowerName.endsWith(".log") || lowerName.endsWith(".md") || lowerName.endsWith(".csv")
+            || lowerName.endsWith(".yaml") || lowerName.endsWith(".yml") || lowerName.endsWith(".toml")
+            || lowerName.endsWith(".rc")) {
             openTextEditorRootAware(file);
-        } else if (FileUtils.isElf(fileName) || FileUtils.isElfFile(file)) {
+        } else if (lowerName.equals("libapp.so") || lowerName.equals("libflutter.so")) {
+            withReadableCopy(file, readable -> ReGatewayHolder.gateway()
+                    .showFlutterToolsDialog(context, readable, fileName));
+        } else if (FileUtils.isElf(fileName)) {
             withReadableCopy(file, readable -> openElfFileDefault(readable, fileName, file));
         } else if (isClassFileName(fileName)) {
             openClassViewer(file, fileName);
-        } else if (isKernelFile(file, fileName)) {
+        } else if (isKernelFileName(lowerName)) {
             withReadableCopy(file, readable -> showKernelOptionsDialog(readable, fileName, file));
-        } else if (fileName.endsWith(".img") || fileName.endsWith(".iso") || file.getAbsolutePath().startsWith("/dev/block/")) {
-            if (BootImageEngine.isBootImage(file)) {
-                BootInspectManager.openBootImage(context, file, pane1);
-            } else if (SystemImageEngine.isSparseImage(file)) {
-                promptUnsparseImage(file, fileName);
-            } else if (SystemImageMountManager.isMountableImage(file)) {
-                SystemImageMountManager.showImageOptionsDialog(context, this, file, fileName, pane1);
-            } else {
-                openWithDefaultOrDialog(file, fileName);
-            }
-        } else if (("payload.bin".equalsIgnoreCase(fileName) || fileName.endsWith(".bin") || fileName.endsWith(".payload")) && PayloadParser.isPayload(file)) {
-            openArchiveOrDefault(file, fileName);
-        } else if(HashUtil.isChecksumFile(fileName)) {
+        } else if (lowerName.endsWith(".img") || lowerName.endsWith(".iso")
+                || file.getAbsolutePath().startsWith("/dev/block/")
+                || lowerName.equals("payload.bin") || lowerName.endsWith(".bin") || lowerName.endsWith(".payload")) {
+            probeAndDispatchAsync(file, fileName, lowerName);
+        } else if (HashUtil.isChecksumFile(fileName)) {
             // Entry names resolve next to the manifest: when the manifest was
             // staged from an elevated folder, keep the original parent as the
             // base dir instead of the staging cache.
@@ -2518,22 +2639,8 @@ public class FileOpener {
                 if (checksumDialogs != null) checksumDialogs.showHashVerifyDialog(readable, file.getParentFile());
                 else openWithDefaultOrDialog(readable, fileName);
             });
-        } else if (fileName.endsWith(".xml") || fileName.endsWith(".axml")
-            || FileUtils.isAxml(file) || FileUtils.isAbx(file)) {
-            withReadableCopy(file, readable -> {
-                try {
-                    // Binary XML (ABX/AXML) is decoded by TextEditorActivity from
-                    // the staged copy; decoding here and shipping the text through
-                    // the intent can exceed the binder transaction limit on big
-                    // system XMLs (/data/system/packages.xml) and crash with
-                    // "Failure from system" (TransactionTooLargeException).
-                    context.startActivity(rootAwareEditorIntent(readable, file)
-                            .putExtra("path", readable.getPath()));
-                    notifyFileOpened(readable);
-                } catch (Exception e) {
-                    new ErrorUtil(context).showError(e);
-                }
-            });
+        } else if (lowerName.endsWith(".xml") || lowerName.endsWith(".axml")) {
+            openXmlEditor(file);
         } else if (FileUtils.matchExt(ext, FileUtils.IMAGE_EXTS)) {
             withReadableCopy(file, readable -> {
                 if (StickerUtil.isLottieSticker(readable)) {
@@ -2548,69 +2655,48 @@ public class FileOpener {
                 context.playMediaFile(readable.getPath());
                 notifyFileOpened(readable);
             });
-        } else if ((ext.equals(".apk"))) {
+        } else if (ext.equals(".apk")) {
             withReadableCopy(file, readable -> {
                 if (apkTools != null) apkTools.showApkInfoDialog(readable, fileName);
                 else openWithDefaultOrDialog(readable, fileName);
                 notifyFileOpened(readable);
             });
+        } else if (ext.equals(".riv")) {
+            showRiveViewer(file, fileName);
+        } else if (ext.equals(".epub")) {
+            withReadableCopy(file, readable -> showEpubReader(readable, fileName));
+        } else if (isOfficeDocumentExt(ext)) {
+            // OOXML and ODF files are zip containers, but a document is
+            // expected to open in a reader or the user's office app, not
+            // the archive browser listing word/document.xml.
+            openWithDefaultOrDialog(file, fileName);
+        } else if (lowerName.endsWith(".arsc")) {
+            withReadableCopy(file, readable -> showArscOpenWith(readable, null, "resources.arsc", file.getAbsolutePath()));
+        } else if (ArchiveUtil.isSupportedArchive(fileName)) {
+            // Extension says archive: honor the user's default app first,
+            // then the bytes-check, then the archive viewer.
+            openArchiveOrDefault(file, fileName);
+        } else if (lowerName.endsWith(".apks") || lowerName.endsWith(".xapk")
+                || lowerName.endsWith(".aspk") || lowerName.endsWith(".apkm")) {
+            withReadableCopy(file, readable -> showSplitApkMenu(readable, fileName));
+        } else if (lowerName.endsWith(".dex")) {
+            if (fileOps != null) fileOps.showDexOptionsDialog(file, null, null, fileName);
+            else openWithDefaultOrDialog(file, fileName);
+        } else if (lowerName.endsWith(".sh")) {
+            withReadableCopy(file, readable -> showShellScriptDialog(readable, file, fileName));
+        } else if (FileUtils.matchExt(ext, FileUtils.FONT_EXTS)) {
+            withReadableCopy(file, readable -> showFontPreview(readable, fileName));
+        } else if (ext.equals(".pdf")) {
+            withReadableCopy(file, readable -> showPdfViewer(readable, fileName));
+        } else if (FileUtils.matchExt(ext, FileUtils.HTML_EXTS)) {
+            withReadableCopy(file, readable -> showHtmlViewer(readable, fileName));
+        } else if (isCompareDiffName(fileName)) {
+            openCompareDex(file);
+        } else if (ext.equals(".db") || ext.equals(".sqlite") || ext.equals(".sqlite3") || ext.equals(".db3")
+                || lowerName.endsWith(".realm")) {
+            openSqliteViewer(file);
         } else {
-            if (ext.equals(".riv")) {
-                showRiveViewer(file, fileName);
-            } else if (ext.equals(".epub")) {
-                withReadableCopy(file, readable -> showEpubReader(readable, fileName));
-            } else if (isOfficeDocumentExt(ext)) {
-                // OOXML and ODF files are zip containers, but a document is
-                // expected to open in a reader or the user's office app, not
-                // the archive browser listing word/document.xml.
-                openWithDefaultOrDialog(file, fileName);
-            } else if (fileName.endsWith(".arsc")) {
-                withReadableCopy(file, readable -> showArscOpenWith(readable, null, "resources.arsc", file.getAbsolutePath()));
-            } else if (ArchiveUtil.isSupportedArchive(fileName)) {
-                // Extension says archive: honor the user's default app first,
-                // then the bytes-check, then the archive viewer.
-                openArchiveOrDefault(file, fileName);
-            } else if (fileName.endsWith(".apks") || fileName.endsWith(".xapk") || fileName.endsWith(".aspk") || fileName.endsWith(".apkm")) {
-                withReadableCopy(file, readable -> showSplitApkMenu(readable, fileName));
-            } else if (fileName.endsWith(".dex")) {
-                if (fileOps != null) fileOps.showDexOptionsDialog(file, null, null, fileName);
-                else openWithDefaultOrDialog(file, fileName);
-            } else if (fileName.endsWith(".sh")) {
-                withReadableCopy(file, readable -> showShellScriptDialog(readable, file, fileName));
-            } else if (FileUtils.matchExt(ext, FileUtils.FONT_EXTS)) {
-                withReadableCopy(file, readable -> showFontPreview(readable, fileName));
-            } else if (ext.equals(".pdf")) {
-                withReadableCopy(file, readable -> showPdfViewer(readable, fileName));
-            } else if (FileUtils.matchExt(ext, FileUtils.HTML_EXTS)) {
-                withReadableCopy(file, readable -> showHtmlViewer(readable, fileName));
-            } else if (isCompareDiffName(fileName)) {
-                openCompareDex(file);
-            } else if (fileName.equals("libapp.so") || fileName.equals("libflutter.so")) {
-                withReadableCopy(file, readable -> ReGatewayHolder.gateway()
-                        .showFlutterToolsDialog(context, readable, fileName));
-            } else if (ext.equals(".db") || ext.equals(".sqlite") || ext.equals(".sqlite3") || ext.equals(".db3")
-                    || fileName.endsWith(".realm")
-                    || isDatabaseFile(file, fileName)) {
-                openSqliteViewer(file);
-            } else if (DatabaseOpen.isSqliteSidecarName(fileName)) {
-                File candidate = DatabaseOpen.mainDatabaseCandidateForSidecar(file);
-                if (candidate != null
-                        && PrivilegeManager.Files.exists(context, candidate.getAbsolutePath())) {
-                    feedback("Opening main database: " + candidate.getName());
-                    openSqliteViewer(candidate);
-                } else {
-                    withReadableCopy(file, readable -> DatabaseOpen.openFile(context, readable, file));
-                }
-            } else if (isCompareDiffContent(file)) {
-                openCompareDex(file);
-            } else if (ArchiveBrowseUtil.isBrowsable(file)) {
-                // Unhandled extension but the bytes are an archive (zip/7z/rar/
-                // tar/gz/...): an .epub lands here. The user's default app wins
-                // over the archive viewer; without one we open the viewer as before.
-                openArchiveOrDefault(file, fileName);
-            } else {
-                openWithDefaultOrDialog(file, fileName);
-            }
+            probeAndDispatchAsync(file, fileName, lowerName);
         }
     }
 

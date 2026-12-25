@@ -168,6 +168,23 @@ public class SidebarAdapter extends RecyclerView.Adapter<SidebarAdapter.ViewHold
     public void setData(List<String> order, boolean showBookmarks, boolean showGroups,
             List<StorageUtil.StorageInfo> storage, List<File> defaultBookmarks,
             Map<String, List<File>> groups, Map<String, String> labels, boolean showPlugins) {
+        applyData(order, showBookmarks, showGroups, storage, defaultBookmarks, groups, labels, showPlugins);
+        rebuild();
+    }
+
+    public void setDataAndPinned(List<String> order, boolean showBookmarks, boolean showGroups,
+            List<StorageUtil.StorageInfo> storage, List<File> defaultBookmarks,
+            Map<String, List<File>> groups, Map<String, String> labels, boolean showPlugins,
+            List<SidebarEntry> pinnedRows) {
+        applyData(order, showBookmarks, showGroups, storage, defaultBookmarks, groups, labels, showPlugins);
+        pinned.clear();
+        if (pinnedRows != null) pinned.addAll(pinnedRows);
+        rebuild();
+    }
+
+    private void applyData(List<String> order, boolean showBookmarks, boolean showGroups,
+            List<StorageUtil.StorageInfo> storage, List<File> defaultBookmarks,
+            Map<String, List<File>> groups, Map<String, String> labels, boolean showPlugins) {
         sectionOrder.clear();
         if (order != null) {
             for (String section : order) {
@@ -201,7 +218,6 @@ public class SidebarAdapter extends RecyclerView.Adapter<SidebarAdapter.ViewHold
         }
         this.labels.clear();
         if (labels != null) this.labels.putAll(labels);
-        rebuild();
     }
 
     public void refreshStorage(List<StorageUtil.StorageInfo> infos) {

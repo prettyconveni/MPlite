@@ -1,6 +1,7 @@
 package io.github.abdurazaaqmohammed.feature.downloader;
 
 import android.content.Context;
+import android.os.Environment;
 import android.text.TextUtils;
 
 import androidx.annotation.NonNull;
@@ -43,7 +44,8 @@ public final class GopeedEngine {
     private static final AtomicLong REQUEST_IDS = new AtomicLong(1L);
 
     private final Object startLock = new Object();
-    private final AtomicBoolean started = new AtomicBoolean(false);
+    private final AtomicBoolean coreStarted = new AtomicBoolean(false);
+    private final AtomicBoolean eventSubscribed = new AtomicBoolean(false);
     private final CopyOnWriteArraySet<EventObserver> observers = new CopyOnWriteArraySet<>();
     @Nullable
     private volatile Context appContext;
@@ -64,55 +66,84 @@ public final class GopeedEngine {
     }
 
     public boolean isStarted() {
-        return started.get();
+        return coreStarted.get() && eventSubscribed.get();
+    }
+
+    @NonNull
+    private static String resolveWritableDownloadDir(@NonNull Context context, @Nullable String candidate) {
+        if (!TextUtils.isEmpty(candidate)) {
+            File dir = new File(candidate);
+            if (!dir.exists()) {
+                dir.mkdirs();
+            }
+            if (dir.exists() && dir.isDirectory() && dir.canWrite()) {
+                return dir.getAbsolutePath();
+            }
+        }
+        File ext = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (ext != null) {
+            if (!ext.exists()) {
+                ext.mkdirs();
+            }
+            if (ext.exists() && ext.isDirectory() && ext.canWrite()) {
+                return ext.getAbsolutePath();
+            }
+        }
+        File internal = new File(context.getFilesDir(), "downloads");
+        if (!internal.exists()) {
+            internal.mkdirs();
+        }
+        return internal.getAbsolutePath();
     }
 
     public void ensureStarted(@NonNull Context context) throws Exception {
         Context app = context.getApplicationContext();
         this.appContext = app;
-        if (started.get()) return;
+        if (coreStarted.get() && eventSubscribed.get()) return;
         synchronized (startLock) {
-            if (started.get()) return;
-            File storageDir = new File(app.getFilesDir(), "gopeed");
-            if (!storageDir.exists()) storageDir.mkdirs();
-            File tempDir = new File(app.getCacheDir(), "gopeed_tmp");
-            if (!tempDir.exists()) tempDir.mkdirs();
-            String downloadDir = GopeedPrefs.getDownloadDir(app);
-            File dlFolder = new File(downloadDir);
-            if (!dlFolder.exists()) dlFolder.mkdirs();
+            if (!coreStarted.get()) {
+                File storageDir = new File(app.getFilesDir(), "gopeed");
+                if (!storageDir.exists()) storageDir.mkdirs();
+                File tempDir = new File(app.getCacheDir(), "gopeed_tmp");
+                if (!tempDir.exists()) tempDir.mkdirs();
+                String downloadDir = resolveWritableDownloadDir(app, GopeedPrefs.getDownloadDir(app));
 
-            JsonObject httpCfg = new JsonObject();
-            httpCfg.addProperty("connections", GopeedPrefs.getConnections(app));
-            httpCfg.addProperty("userAgent", GopeedPrefs.getUserAgent(app));
-            httpCfg.addProperty("maxRetries", 5);
+                JsonObject httpCfg = new JsonObject();
+                httpCfg.addProperty("connections", GopeedPrefs.getConnections(app));
+                httpCfg.addProperty("userAgent", GopeedPrefs.getUserAgent(app));
+                httpCfg.addProperty("maxRetries", 5);
 
-            JsonObject protocolCfg = new JsonObject();
-            protocolCfg.add("http", httpCfg);
+                JsonObject protocolCfg = new JsonObject();
+                protocolCfg.add("http", httpCfg);
 
-            JsonObject dlCfg = new JsonObject();
-            dlCfg.addProperty("downloadDir", downloadDir);
-            dlCfg.addProperty("maxRunning", GopeedPrefs.getMaxRunning(app));
-            dlCfg.add("protocolConfig", protocolCfg);
-            dlCfg.addProperty("autoStartTasks", false);
+                JsonObject dlCfg = new JsonObject();
+                dlCfg.addProperty("downloadDir", downloadDir);
+                dlCfg.addProperty("maxRunning", GopeedPrefs.getMaxRunning(app));
+                dlCfg.add("protocolConfig", protocolCfg);
+                dlCfg.addProperty("autoStartTasks", false);
 
-            JsonObject startCfg = new JsonObject();
-            startCfg.addProperty("network", "tcp");
-            startCfg.addProperty("address", "127.0.0.1:0");
-            startCfg.addProperty("apiEnable", false);
-            startCfg.addProperty("refreshInterval", 400);
-            startCfg.addProperty("storage", "bolt");
-            startCfg.addProperty("storageDir", storageDir.getAbsolutePath());
-            startCfg.addProperty("tempDir", tempDir.getAbsolutePath());
-            startCfg.add("downloadConfig", dlCfg);
+                JsonObject startCfg = new JsonObject();
+                startCfg.addProperty("network", "tcp");
+                startCfg.addProperty("address", "127.0.0.1:0");
+                startCfg.addProperty("apiEnable", false);
+                startCfg.addProperty("refreshInterval", 400);
+                startCfg.addProperty("storage", "bolt");
+                startCfg.addProperty("storageDir", storageDir.getAbsolutePath());
+                startCfg.addProperty("tempDir", tempDir.getAbsolutePath());
+                startCfg.add("downloadConfig", dlCfg);
 
-            Libgopeed.start(GSON.toJson(startCfg));
-            Libgopeed.subscribeTaskEvents(Libgopeed.liveActivityTaskEventMask(), new TaskEventListener() {
-                @Override
-                public void onTaskEvent(String payload) {
-                    handleNativeEvent(payload);
-                }
-            });
-            started.set(true);
+                Libgopeed.start(GSON.toJson(startCfg));
+                coreStarted.set(true);
+            }
+            if (!eventSubscribed.get()) {
+                Libgopeed.subscribeTaskEvents(Libgopeed.liveActivityTaskEventMask(), new TaskEventListener() {
+                    @Override
+                    public void onTaskEvent(String payload) {
+                        handleNativeEvent(payload);
+                    }
+                });
+                eventSubscribed.set(true);
+            }
         }
     }
 
@@ -214,14 +245,13 @@ public final class GopeedEngine {
                              int connections,
                              @Nullable List<Integer> selectFiles,
                              boolean skipVerifyCert) throws Exception {
-        File dir = new File(saveDir);
-        if (!dir.exists()) dir.mkdirs();
+        String resolvedSaveDir = resolveWritableDownloadDir(context, saveDir);
 
         JsonObject opts = new JsonObject();
         if (!TextUtils.isEmpty(fileName)) {
             opts.addProperty("name", fileName.trim());
         }
-        opts.addProperty("path", saveDir);
+        opts.addProperty("path", resolvedSaveDir);
         opts.addProperty("skipAutoCategorize", true);
         if (selectFiles != null && !selectFiles.isEmpty()) {
             opts.add("selectFiles", GSON.toJsonTree(selectFiles));
@@ -274,6 +304,9 @@ public final class GopeedEngine {
     }
 
     public void pauseTask(@NonNull Context context, @NonNull String taskId) throws Exception {
+        if (TextUtils.isEmpty(taskId)) {
+            throw new IllegalArgumentException("taskId is empty");
+        }
         String raw = invokeRaw(context, "PUT", "/api/v1/tasks/" + taskId + "/pause", "", "", 15L);
         checkOk(raw, "Pause failed");
     }
@@ -284,6 +317,9 @@ public final class GopeedEngine {
     }
 
     public void continueTask(@NonNull Context context, @NonNull String taskId) throws Exception {
+        if (TextUtils.isEmpty(taskId)) {
+            throw new IllegalArgumentException("taskId is empty");
+        }
         String raw = invokeRaw(context, "PUT", "/api/v1/tasks/" + taskId + "/continue", "", "", 15L);
         checkOk(raw, "Continue failed");
         GopeedDownloadService.ensureRunning(context);
@@ -296,6 +332,9 @@ public final class GopeedEngine {
     }
 
     public void deleteTask(@NonNull Context context, @NonNull String taskId, boolean forceDeleteFiles) throws Exception {
+        if (TextUtils.isEmpty(taskId)) {
+            throw new IllegalArgumentException("taskId is empty");
+        }
         String query = forceDeleteFiles ? "force=true" : "force=false";
         String raw = invokeRaw(context, "DELETE", "/api/v1/tasks/" + taskId, query, "", 15L);
         checkOk(raw, "Delete failed");
@@ -303,13 +342,11 @@ public final class GopeedEngine {
 
     public void applySettings(@NonNull Context context, @NonNull String downloadDir,
                               int maxRunning, int connections, @NonNull String userAgent) throws Exception {
-        GopeedPrefs.setDownloadDir(context, downloadDir);
+        String resolvedDir = resolveWritableDownloadDir(context, downloadDir);
+        GopeedPrefs.setDownloadDir(context, resolvedDir);
         GopeedPrefs.setMaxRunning(context, maxRunning);
         GopeedPrefs.setConnections(context, connections);
         GopeedPrefs.setUserAgent(context, userAgent);
-
-        File dir = new File(downloadDir);
-        if (!dir.exists()) dir.mkdirs();
 
         JsonObject httpCfg = new JsonObject();
         httpCfg.addProperty("connections", GopeedPrefs.getConnections(context));

@@ -22,6 +22,8 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.media.MediaScannerConnection;
 import android.os.Build;
+import android.system.Os;
+import android.system.StructStat;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.widget.Button;
@@ -134,7 +136,7 @@ public class FilePropertiesDialog {
             return true;
         });
 
-        boolean isFolder = isInZip ? entry.isDirectory() : file.isDirectory();
+        boolean isFolder = isInZip ? (entry != null && entry.isDirectory()) : (file != null && file.isDirectory());
         String typeStr = multi ? context.getString(R.string.items, selectedPositions.size())
                 : (isFolder ? context.getString(R.string.folder) : context.getString(R.string.file));
         propSubtitle.setText(typeStr);
@@ -148,14 +150,14 @@ public class FilePropertiesDialog {
 
         final TextView[] nameHolder = new TextView[1];
         final AlertDialog[] selfDialog = new AlertDialog[1];
-        if (!isInZip && !multi) {
+        if (!isInZip && !multi && file != null) {
             nameHolder[0] = addPropertyRow(propRows, context.getString(R.string.name), displayName,
                     R.drawable.baseline_drive_file_rename_outline_24,
                     v -> showRenameFromProperties(file, fileName, nameHolder[0], propTitle, selfDialog));
         } else {
             nameHolder[0] = addPropertyRow(propRows, context.getString(R.string.name), displayName);
         }
-        if (!isInZip && file.getParentFile() != null) {
+        if (!isInZip && file != null && file.getParentFile() != null) {
             String parentPath = SafFile.displayPathOf(file.getParentFile());
             if (!parentPath.endsWith("/")) parentPath += "/";
             addPropertyRow(propRows, context.getString(R.string.parent), parentPath);
@@ -471,36 +473,41 @@ public class FilePropertiesDialog {
                     numeric = PrivilegeManager.Root.getPermissions(context, file.getAbsolutePath());
                     ownerStr = PrivilegeManager.Root.getOwner(context, file.getAbsolutePath());
                 }
-                if (numeric == null || numeric.isEmpty()) {
+                if ((numeric == null || numeric.isEmpty()) || (ownerStr == null || ownerStr.isEmpty())) {
                     try {
-                        BufferedReader reader = new BufferedReader(new InputStreamReader(
-                                Runtime.getRuntime().exec(new String[]{"stat", "-c", "%a", file.getAbsolutePath()}).getInputStream()));
-                        numeric = reader.readLine();
-                        if (numeric != null) numeric = numeric.trim();
-                    } catch (Exception ignored) {}
+                        StructStat st = Os.lstat(file.getAbsolutePath());
+                        if (numeric == null || numeric.isEmpty()) {
+                            numeric = String.format(Locale.ROOT, "%04o", st.st_mode & 07777);
+                        }
+                        if (ownerStr == null || ownerStr.isEmpty()) {
+                            ownerStr = st.st_uid + ":" + st.st_gid;
+                        }
+                    } catch (Throwable ignored) {}
+                }
+                if (numeric == null || numeric.isEmpty()) {
+                    numeric = runStatCommand("%a", file.getAbsolutePath());
                 }
                 if (ownerStr == null || ownerStr.isEmpty()) {
-                    try {
-                        BufferedReader reader = new BufferedReader(new InputStreamReader(
-                                Runtime.getRuntime().exec(new String[]{"stat", "-c", "%U:%G", file.getAbsolutePath()}).getInputStream()));
-                        ownerStr = reader.readLine();
-                        if (ownerStr != null) ownerStr = ownerStr.trim();
-                    } catch (Exception ignored) {}
+                    ownerStr = runStatCommand("%U:%G", file.getAbsolutePath());
                 }
                 if (numeric != null && (numeric.length() == 3 || numeric.length() == 4)) {
                     symbolic = PermissionsEditorHelper.numericToSymbolic(numeric);
                 }
+                if (statsControl.isCancelled()) return;
                 final String permText = (symbolic != null && numeric != null) ? (symbolic + " (" + numeric + ")") : "—";
                 final String finalOwner = (ownerStr != null && !ownerStr.isEmpty()) ? ownerStr : "—";
-                context.handler.post(() -> {
+                AppExecutors.runOnUiIfAlive(context, () -> {
+                    if (statsControl.isCancelled()) return;
                     permView.setText(permText);
                     ownerView.setText(finalOwner);
                 });
 
+                if (statsControl.isCancelled()) return;
                 SystemImageEngine.ImageIdentity identity =
                         SystemImageEngine.identifyImage(file);
                 if (identity != null && !"unknown".equals(identity.typeKey)) {
-                    context.handler.post(() -> {
+                    AppExecutors.runOnUiIfAlive(context, () -> {
+                        if (statsControl.isCancelled()) return;
                         boolean isAr = Locale.getDefault().getLanguage().startsWith("ar");
                         addPropertyRow(propRows, context.getString(R.string.property_image_type), identity.getDisplayName(isAr));
                     });
@@ -1526,6 +1533,23 @@ public class FilePropertiesDialog {
             feedback(context.rss.getString(R.string.loaded_X, fullPath));
         } else {
             feedback(context.rss.getString(R.string.cannot_open_item));
+        }
+    }
+
+    private static String runStatCommand(String format, String path) {
+        Process process = null;
+        try {
+            process = Runtime.getRuntime().exec(new String[]{"stat", "-c", format, path});
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                String line = reader.readLine();
+                return line != null ? line.trim() : null;
+            }
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (process != null) {
+                process.destroy();
+            }
         }
     }
 

@@ -1021,12 +1021,33 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                         if (tab.loadToken != token) return;
                         applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this).setMessage(R.string.rest_chang).setTitle(R.string.unsaved_changes_found)
                                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                                    try {
-                                        FileUtils.copyFile(cachedFile, tab.file);
-                                    } catch (Exception e) {
-                                        new ErrorUtil(this).showError(e);
-                                    }
                                     AppExecutors.io().execute(() -> {
+                                        if (tab.axml || tab.abx) {
+                                            Content restored = null;
+                                            try (InputStream is = FileUtils.getInputStream(cachedFile);
+                                                 BufferedInputStream bis = new BufferedInputStream(is, 65536);
+                                                 java.io.Reader reader = new java.io.InputStreamReader(bis, StandardCharsets.UTF_8)) {
+                                                restored = ContentIO.createFrom(reader);
+                                            } catch (Exception e) {
+                                                AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> new ErrorUtil(this).showError(e));
+                                            }
+                                            if (restored != null) {
+                                                //noinspection ResultOfMethodCallIgnored
+                                                cachedFile.delete();
+                                                tab.modified = true;
+                                                applyLoadedText(tab, restored, token);
+                                            } else {
+                                                applyLoadedText(tab, fileText, token);
+                                            }
+                                            return;
+                                        }
+                                        try {
+                                            FileUtils.copyFile(cachedFile, tab.file);
+                                            //noinspection ResultOfMethodCallIgnored
+                                            cachedFile.delete();
+                                        } catch (Exception e) {
+                                            AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> new ErrorUtil(this).showError(e));
+                                        }
                                         Content text = readTabText(tab, token);
                                         if (text == null) markLoadFailed(tab, null, token);
                                         else applyLoadedText(tab, text, token);
@@ -1759,8 +1780,8 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
     }
 
     private void saveTabTextRoot(EditorTab tab, String text, Runnable onDone) {
+        if (isFinishing() || isDestroyed()) return;
         if (requiresBackgroundWrite(tab, text)) {
-            if (isFinishing() || isDestroyed()) return;
             ProgressManager pm = new ProgressManager(this, true)
                     .setOperation(R.string.saving)
                     .setText(getString(R.string.saving))
@@ -1778,7 +1799,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             pm.bindFuture(future);
             return;
         }
-        saveTabTextRootInline(tab, text, onDone, null);
+        AppExecutors.io().execute(() -> saveTabTextRootInline(tab, text, onDone, null));
     }
 
     private void saveTabTextRootInline(EditorTab tab, String text, Runnable onDone) {
@@ -2409,8 +2430,12 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                         if (!isDestroyed()) feedback(R.string.cancelled);
                     });
                 } else {
+                    if (handlePlainSaveFailureElevated(tab, document, snapshot, encoding, version, onDone)) {
+                        return;
+                    }
+                    final String fallbackText = snapshot.toString();
                     AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> {
-                        if (!isDestroyed()) showSaveFallbackDialog(tab, snapshot.toString(), onDone, error);
+                        if (!isDestroyed()) showSaveFallbackDialog(tab, fallbackText, onDone, error);
                     });
                 }
             } finally {
@@ -2423,6 +2448,41 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             }
         });
         progress.bindFuture(future);
+    }
+
+    private boolean handlePlainSaveFailureElevated(EditorTab tab, Content document, Content snapshot,
+                                                   TextFileEncoding encoding, long version, Runnable onDone) {
+        if (!AppExecutors.isActivityAlive(this) || tab.file == null || !PrivilegeManager.Files.fileOpsOn(this)) {
+            return false;
+        }
+        File tmp = new File(getCacheDir(), "editor_save_" + System.currentTimeMillis() + ".tmp");
+        try {
+            try (OutputStream os = FileUtils.getOutputStream(tmp)) {
+                encoding.write(snapshot, os);
+            }
+            PrivilegeManager.Files.copyFile(this, tmp.getPath(), tab.file.getAbsolutePath(), true);
+            if (!PrivilegeManager.Files.exists(this, tab.file.getAbsolutePath())) {
+                throw new IOException("copy failed");
+            }
+            AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> {
+                if (isDestroyed()) return;
+                tab.modified = document.getDocumentVersion() != version || !encoding.equals(tab.textEncoding);
+                tab.readEncoding = encoding;
+                tab.exportedCopyPath = null;
+                updateTabsList();
+                persistSession();
+                feedback(getString(R.string.saved_elevated));
+                if (onDone != null && !tab.modified) onDone.run();
+            });
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            if (tmp.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
+        }
     }
 
     private String resolveTabEffectiveName(@Nullable EditorTab tab) {

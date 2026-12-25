@@ -322,7 +322,7 @@ public class ImageViewerActivity extends BaseActivity {
         pagerAdapter = new ImagePagerAdapter(imagePaths, imageDims, imageCacheEpoch,
                 this::ensureZipPageReady,
                 pos -> {
-                    if (currentIndex == pos) updateForPosition(pos);
+                    if (!isFinishing() && !isDestroyed() && currentIndex == pos) updateForPosition(pos);
                 });
         pagerAdapter.restoredIndex = restoredIndex;
         pagerAdapter.restoredZoom = restoredZoom;
@@ -914,6 +914,7 @@ public class ImageViewerActivity extends BaseActivity {
     @Override
     protected void onDestroy() {
         stopLivePhoto();
+        if (pagerAdapter != null) pagerAdapter.release();
         if (isFinishing() && extractedLiveVideo != null) {
             try {
                 //noinspection ResultOfMethodCallIgnored
@@ -1615,6 +1616,14 @@ public class ImageViewerActivity extends BaseActivity {
             inFlight.remove(path);
             waiting.remove(path);
             epoch.incrementAndGet();
+        }
+
+        void release() {
+            epoch.incrementAndGet();
+            mainHandler.removeCallbacksAndMessages(null);
+            waiting.clear();
+            inFlight.clear();
+            bitmapCache.evictAll();
         }
 
         @NonNull @Override

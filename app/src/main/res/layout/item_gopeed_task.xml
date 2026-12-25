@@ -27,6 +27,7 @@
                 android:layout_width="36dp"
                 android:layout_height="36dp"
                 android:background="@drawable/bg_settings_preview_box"
+                android:backgroundTint="?attr/colorSurfaceContainerHigh"
                 android:padding="7dp"
                 android:src="@drawable/cloud_download_24px"
                 app:tint="?attr/colorPrimary" />
@@ -75,7 +76,7 @@
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/gopeed_action_more"
                 android:padding="8dp"
-                android:src="@drawable/folder_24px"
+                android:src="@drawable/baseline_more_vert_24"
                 app:tint="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
 

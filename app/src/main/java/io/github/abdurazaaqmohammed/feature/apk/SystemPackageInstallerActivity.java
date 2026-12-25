@@ -26,7 +26,8 @@ import java.util.Locale;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.apk.installerx.InstallerXDialog;
-import io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge;
+import io.github.abdurazaaqmohammed.feature.apk.installerx.InstallerXPrefs;
+import io.github.abdurazaaqmohammed.feature.apk.installerx.SilentBackgroundInstaller;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
@@ -116,7 +117,16 @@ public class SystemPackageInstallerActivity extends BaseActivity {
             File stagedFile = stageUriToCache(targetUri);
             AppExecutors.runOnUiIfAlive(this, () -> {
                 if (stagedFile != null && stagedFile.isFile()) {
-                    InstallerXDialog.show(this, Collections.singletonList(stagedFile), this::finishCleanly);
+                    Runnable cleanup = () -> deleteManagedTakeoverFileAsync(stagedFile);
+                    boolean isZip = stagedFile.getName().toLowerCase(Locale.ROOT).endsWith(".zip");
+                    if (InstallerXPrefs.isSilentBackgroundInstall(this) && !isZip) {
+                        SilentBackgroundInstaller.start(this, stagedFile, cleanup);
+                    } else {
+                        InstallerXDialog.show(this, Collections.singletonList(stagedFile), () -> {
+                            cleanup.run();
+                            finishCleanly();
+                        });
+                    }
                 } else {
                     MpFeedback.show(this, getString(R.string.installer_takeover_invalid_uri), null);
                     finishCleanly();
@@ -136,7 +146,7 @@ public class SystemPackageInstallerActivity extends BaseActivity {
         }
 
         if (sessionId >= 0) {
-            AuthorizerMode mode = MPliteInstallerXBridge.resolveDefaultAuthorizer(this);
+            AuthorizerMode mode = InstallerXFacade.resolveEffectiveAuthorizer(InstallerXPrefs.getAuthorizerMode(this));
             if (mode == AuthorizerMode.ROOT || mode == AuthorizerMode.SHIZUKU) {
                 InstallerXFacade.approveSession(this, sessionId, true, mode, this::finishCleanly);
                 return;
@@ -239,10 +249,22 @@ public class SystemPackageInstallerActivity extends BaseActivity {
         String clean = ApkIconHelper.stripObfuscatedPackageSuffix(raw.replaceAll("[\\\\/:*?\"<>|]", "_"));
         String lower = clean.toLowerCase(Locale.ROOT);
         if (!lower.endsWith(".apk") && !lower.endsWith(".apks")
-                && !lower.endsWith(".xapk") && !lower.endsWith(".apkm")) {
+                && !lower.endsWith(".xapk") && !lower.endsWith(".apkm")
+                && !lower.endsWith(".zip")) {
             clean = clean + ".apk";
         }
         return clean;
+    }
+
+    private void deleteManagedTakeoverFileAsync(@NonNull File file) {
+        File dir = new File(getCacheDir(), "installer_takeover");
+        File parent = file.getParentFile();
+        if (parent != null && parent.getAbsolutePath().equals(dir.getAbsolutePath())) {
+            AppExecutors.io().execute(() -> {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            });
+        }
     }
 
     private static void cleanOldStagedFiles(@NonNull File dir) {

@@ -429,14 +429,15 @@ public class FileIconLoader {
         fileIconView.setTag(key);
         int themeAtStart = iconThemeVersion;
         iconLoaderService.execute(() -> {
-            if (!key.equals(fileIconView.getTag())) return;
+            if (cancelled || !key.equals(fileIconView.getTag())) return;
             Drawable result = loadZipEntryDrawable(zip, fullPath);
+            if (cancelled) return;
             if (result == null) result = cachedImageIcon;
             final Drawable finalResult = result;
             if (iconThemeVersion != themeAtStart) return;
             zipThumbCache.put(key, finalResult);
             AppExecutors.runOnUiIfAlive(context, () -> {
-                if (iconThemeVersion != themeAtStart) return;
+                if (cancelled || iconThemeVersion != themeAtStart) return;
                 if (key.equals(fileIconView.getTag())) fileIconView.setImageDrawable(finalResult);
             });
         });
@@ -1772,16 +1773,16 @@ public class FileIconLoader {
         fileIconView.setTag(path);
         int themeAtStart = iconThemeVersion;
         iconLoaderService.execute(() -> {
-            if (!path.equals(fileIconView.getTag())) return;
+            if (cancelled || !path.equals(fileIconView.getTag())) return;
             try {
                 Drawable magicIcon = probeMagicBytes(path);
                 // Probed result is theme art; a mid-load theme change must not
                 // re-poison the invalidated cache or the row.
-                if (magicIcon == null || iconThemeVersion != themeAtStart) return;
+                if (cancelled || magicIcon == null || iconThemeVersion != themeAtStart) return;
                 iconMemo.put(path, magicIcon);
                 iconCache.put(path, magicIcon);
                 AppExecutors.runOnUiIfAlive(context, () -> {
-                    if (iconThemeVersion != themeAtStart) return;
+                    if (cancelled || iconThemeVersion != themeAtStart) return;
                     if (path.equals(fileIconView.getTag())) fileIconView.setImageDrawable(magicIcon);
                 });
             } catch (Exception ignored) {}
@@ -1878,19 +1879,20 @@ public class FileIconLoader {
         fileIconView.setTag(path);
         int themeAtStart = iconThemeVersion;
         iconLoaderService.execute(() -> {
-            if (!path.equals(fileIconView.getTag())) return;
+            if (cancelled || !path.equals(fileIconView.getTag())) return;
             try {
                 Drawable icon = iconCache.get(path);
                 if (icon == null) {
                     icon = ApkIconHelper.getApkIcon(context, path);
+                    if (cancelled) return;
                     if (icon != null && iconThemeVersion == themeAtStart) {
                         iconCache.put(path, icon);
                     }
                 }
-                if (icon != null && iconThemeVersion == themeAtStart) {
+                if (!cancelled && icon != null && iconThemeVersion == themeAtStart) {
                     final Drawable finalIcon = icon;
                     AppExecutors.runOnUiIfAlive(context, () -> {
-                        if (iconThemeVersion != themeAtStart) return;
+                        if (cancelled || iconThemeVersion != themeAtStart) return;
                         if (path.equals(fileIconView.getTag())) {
                             fileIconView.setImageDrawable(cloneForView(finalIcon));
                         }
@@ -1904,8 +1906,9 @@ public class FileIconLoader {
         fileIconView.setTag(path);
         int themeAtStart = iconThemeVersion;
         iconLoaderService.execute(() -> {
-            if (!path.equals(fileIconView.getTag())) return;
+            if (cancelled || !path.equals(fileIconView.getTag())) return;
             Bitmap bitmap = isVideo ? loadVideoThumbnail(path) : loadImageThumbnail(path);
+            if (cancelled) return;
             if (bitmap != null) {
                 if (!path.equals(fileIconView.getTag())) return;
                 applyLoadedThumbnail(path, fileIconView,
@@ -1916,12 +1919,15 @@ public class FileIconLoader {
                 try {
                     String resolved = resolveAccessiblePath(path);
                     File f = new File(resolved);
+                    if (cancelled) return;
                     if (StickerUtil.isLottieSticker(f)) {
                         Bitmap stickerBm = StickerUtil.renderThumbnailBitmap(f, 160);
+                        if (cancelled) return;
                         applyLoadedThumbnail(path, fileIconView, stickerBm != null
                                 ? new BitmapDrawable(context.getResources(), stickerBm)
                                 : cachedStickerIcon, themeAtStart);
                     } else if (isZipFileFormat(path)) {
+                        if (cancelled) return;
                         applyLoadedThumbnail(path, fileIconView, cachedArchiveIcon, themeAtStart);
                     }
                 } catch (Throwable ignored) {}
@@ -1931,10 +1937,10 @@ public class FileIconLoader {
 
     /** Caches and applies a loaded row icon unless the theme moved on mid-load. */
     private void applyLoadedThumbnail(String path, ImageView fileIconView, Drawable icon, int themeAtStart) {
-        if (icon == null || iconThemeVersion != themeAtStart) return;
+        if (cancelled || icon == null || iconThemeVersion != themeAtStart) return;
         iconCache.put(path, icon);
         AppExecutors.runOnUiIfAlive(context, () -> {
-            if (iconThemeVersion != themeAtStart) return;
+            if (cancelled || iconThemeVersion != themeAtStart) return;
             if (path.equals(fileIconView.getTag())) fileIconView.setImageDrawable(cloneForView(icon));
         });
     }

@@ -13,8 +13,10 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.text.format.Formatter;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -24,6 +26,7 @@ import androidx.core.content.ContextCompat;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -36,34 +39,47 @@ import io.github.abdurazaaqmohammed.util.misc.ForegroundServices;
  */
 public final class GopeedDownloadService extends Service {
 
+    private static final String TAG = "GopeedDownloadService";
     private static final String CHANNEL_PROGRESS = "mplite_gopeed_progress";
     private static final String CHANNEL_RESULT = "mplite_gopeed_result";
     private static final int FOREGROUND_ID = 42100;
+    private static final long WAKELOCK_TIMEOUT_MS = 10 * 60 * 1000L;
+    private static final long WAKELOCK_RENEW_INTERVAL_MS = 5 * 60 * 1000L;
+    private static final int MAX_CONSECUTIVE_ERRORS = 5;
     private static final AtomicInteger RESULT_NOTIF_SEQ = new AtomicInteger(42110);
-    private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
+    private static final AtomicBoolean startingOrRunning = new AtomicBoolean(false);
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService pollExecutor = Executors.newSingleThreadExecutor();
     @Nullable
     private PowerManager.WakeLock wakeLock;
+    private volatile int lastStartId = -1;
+    private long lastWakeLockRenewMs = 0L;
     private int idleTicks = 0;
+    private int consecutiveErrors = 0;
 
     private final Runnable pollTick = new Runnable() {
         @Override
         public void run() {
-            if (!RUNNING.get()) return;
-            pollExecutor.execute(GopeedDownloadService.this::refreshProgressNotification);
+            if (!startingOrRunning.get() || pollExecutor.isShutdown()) return;
+            try {
+                pollExecutor.execute(GopeedDownloadService.this::refreshProgressNotification);
+            } catch (RejectedExecutionException ignored) {
+                return;
+            }
             mainHandler.postDelayed(this, 1000L);
         }
     };
 
     public static void ensureRunning(@NonNull Context context) {
-        if (RUNNING.get()) return;
+        if (!startingOrRunning.compareAndSet(false, true)) return;
         Context app = context.getApplicationContext();
         Intent intent = new Intent(app, GopeedDownloadService.class);
         try {
             ContextCompat.startForegroundService(app, intent);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            startingOrRunning.set(false);
+            Log.w(TAG, "Failed to start foreground service", t);
         }
     }
 
@@ -81,7 +97,7 @@ public final class GopeedDownloadService extends Service {
                 .setContentIntent(createOpenIntent(app))
                 .build();
         try {
-            int id = taskId != null ? 42110 + Math.abs(taskId.hashCode() % 1000) : RESULT_NOTIF_SEQ.getAndIncrement();
+            int id = taskId != null ? 42110 + Math.floorMod(taskId.hashCode(), 1000) : RESULT_NOTIF_SEQ.getAndIncrement();
             nm.notify(id, notification);
         } catch (Throwable ignored) {
         }
@@ -116,8 +132,11 @@ public final class GopeedDownloadService extends Service {
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
-        RUNNING.set(true);
+        startingOrRunning.set(true);
+        lastStartId = startId;
         idleTicks = 0;
+        consecutiveErrors = 0;
+        renewWakeLock(true);
         Notification initial = buildProgressNotification(
                 getString(R.string.mplite_download_label),
                 getString(R.string.gopeed_status_downloading),
@@ -131,6 +150,7 @@ public final class GopeedDownloadService extends Service {
     private void refreshProgressNotification() {
         try {
             List<GopeedModels.TaskItem> tasks = GopeedEngine.get().getTasks(this);
+            consecutiveErrors = 0;
             int activeCount = 0;
             long totalSpeed = 0L;
             long totalSize = 0L;
@@ -157,6 +177,7 @@ public final class GopeedDownloadService extends Service {
                 return;
             }
             idleTicks = 0;
+            renewWakeLock(false);
 
             String speedStr = Formatter.formatShortFileSize(this, totalSpeed) + "/s";
             String title = activeCount == 1 && primaryName != null
@@ -174,7 +195,12 @@ public final class GopeedDownloadService extends Service {
             if (nm != null) {
                 nm.notify(FOREGROUND_ID, notif);
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            int errs = ++consecutiveErrors;
+            if (errs >= MAX_CONSECUTIVE_ERRORS) {
+                Log.e(TAG, "Polling Gopeed tasks failed " + errs + " consecutive times, stopping service", t);
+                mainHandler.post(this::stopSelfSafely);
+            }
         }
     }
 
@@ -192,19 +218,25 @@ public final class GopeedDownloadService extends Service {
     }
 
     private void stopSelfSafely() {
-        RUNNING.set(false);
-        mainHandler.removeCallbacks(pollTick);
-        try {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-        } catch (Throwable ignored) {
+        int id = lastStartId;
+        boolean stopped = id >= 0 ? stopSelfResult(id) : true;
+        if (id < 0) {
+            stopSelf();
         }
-        stopSelf();
+        if (stopped) {
+            startingOrRunning.set(false);
+            mainHandler.removeCallbacks(pollTick);
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     @Override
     public void onDestroy() {
-        RUNNING.set(false);
-        mainHandler.removeCallbacks(pollTick);
+        startingOrRunning.set(false);
+        mainHandler.removeCallbacksAndMessages(null);
         pollExecutor.shutdownNow();
         releaseWakeLock();
         super.onDestroy();
@@ -222,7 +254,24 @@ public final class GopeedDownloadService extends Service {
             if (pm != null && wakeLock == null) {
                 wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MPlite:GopeedDownload");
                 wakeLock.setReferenceCounted(false);
-                wakeLock.acquire(30 * 60 * 1000L);
+                wakeLock.acquire(WAKELOCK_TIMEOUT_MS);
+                lastWakeLockRenewMs = SystemClock.elapsedRealtime();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void renewWakeLock(boolean force) {
+        long now = SystemClock.elapsedRealtime();
+        if (!force && (now - lastWakeLockRenewMs) < WAKELOCK_RENEW_INTERVAL_MS) {
+            return;
+        }
+        try {
+            if (wakeLock == null) {
+                acquireWakeLock();
+            } else {
+                wakeLock.acquire(WAKELOCK_TIMEOUT_MS);
+                lastWakeLockRenewMs = now;
             }
         } catch (Throwable ignored) {
         }

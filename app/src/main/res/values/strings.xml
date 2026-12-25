@@ -3567,7 +3567,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="packs_delete">Delete</string>
     <string name="packs_installed_size">Installed • %1$s</string>
     <string name="packs_not_installed">Not installed</string>
-    <string name="packs_not_installed_size">Not installed ? %1$s</string>
+    <string name="packs_not_installed_size">Not installed • %1$s</string>
     <string name="packs_nothing_missing">All packages are already installed.</string>
     <string name="packs_delete_confirm">Delete %1$s? This frees %2$s.</string>
     <string name="packs_deleted_name">Deleted %1$s.</string>
@@ -4219,11 +4219,11 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
 <string name="open_with_linux_script">Linux Script</string>
 <string name="remote_switch_connection">Switch connection</string>
 <string name="remote_reconnect">Reconnect</string>
-<string name="remote_queue_download">Queue download to %1</string>
+<string name="remote_queue_download">Queue download to %1$s</string>
 <string name="remote_queue_upload">Queue upload to this folder</string>
 <string name="remote_queue_title">Transfer queue</string>
-<string name="remote_queue_summary">Done: %1, failed: %2</string>
-<string name="remote_queue_failed_item">Failed: %1</string>
+<string name="remote_queue_summary">Done: %1$d, failed: %2$d</string>
+<string name="remote_queue_failed_item">Failed: %1$s</string>
 <string name="remote_queue_cancelled">Cancelled</string>
 <string name="remote_queue_need_local_target">Switch the other pane to a local folder first</string>
 <string name="remote_queue_need_local_source">Switch the other pane to a local folder first; there is nothing local to upload</string>
@@ -4681,4 +4681,6 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="gopeed_notif_running_title">MPlite Download · %1$d active</string>
     <string name="gopeed_notif_done_title">Download completed</string>
     <string name="gopeed_notif_error_title">Download failed</string>
+    <string name="installerx_module_requires_interactive">Module ZIP requires interactive flash</string>
+    <string name="installerx_not_installed">Not installed</string>
 </resources>

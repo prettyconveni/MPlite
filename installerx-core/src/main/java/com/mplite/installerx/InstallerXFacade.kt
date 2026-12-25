@@ -5,6 +5,7 @@ package com.mplite.installerx
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import com.mplite.installerx.executor.AppProcessHost
 import com.mplite.installerx.executor.BinderPackageInstaller
 import com.mplite.installerx.model.AuthorizerMode
@@ -28,8 +29,14 @@ import java.io.File
  * Java-friendly facade over `:installerx-core`. All callbacks are dispatched on the Main thread.
  */
 object InstallerXFacade {
+    private const val TAG = "InstallerX.Facade"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    interface ApproveCallback {
+        fun onSuccess()
+        fun onError(error: Throwable)
+    }
 
     interface CancellableHandle {
         fun cancel()
@@ -146,13 +153,45 @@ object InstallerXFacade {
         requestedMode: AuthorizerMode,
         onDone: Runnable?,
     ): CancellableHandle {
+        return approveSession(
+            context = context,
+            sessionId = sessionId,
+            granted = granted,
+            requestedMode = requestedMode,
+            callback = object : ApproveCallback {
+                override fun onSuccess() {
+                    onDone?.run()
+                }
+
+                override fun onError(error: Throwable) {
+                    onDone?.run()
+                }
+            },
+        )
+    }
+
+    @JvmStatic
+    fun approveSession(
+        context: Context,
+        sessionId: Int,
+        granted: Boolean,
+        requestedMode: AuthorizerMode,
+        callback: ApproveCallback?,
+    ): CancellableHandle {
         val appContext = context.applicationContext
         val job = scope.launch {
-            runCatching {
+            try {
                 BinderPackageInstaller.approveSession(appContext, sessionId, granted, requestedMode)
-            }
-            if (onDone != null) {
-                postMain { onDone.run() }
+                if (callback != null) {
+                    postMain { callback.onSuccess() }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Log.w(TAG, "approveSession(sessionId=$sessionId, granted=$granted, mode=$requestedMode) failed", t)
+                if (callback != null) {
+                    postMain { callback.onError(t) }
+                }
             }
         }
         return JobHandle(job)

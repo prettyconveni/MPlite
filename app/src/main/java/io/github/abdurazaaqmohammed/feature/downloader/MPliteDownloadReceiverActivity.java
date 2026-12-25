@@ -19,8 +19,11 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
  * Exported entry point registered in Android's downloader / browser-handler / share chooser
@@ -37,16 +40,18 @@ public final class MPliteDownloadReceiverActivity extends AppCompatActivity {
     private static final Pattern URL_PATTERN = Pattern.compile(
             "(?i)((?:https?|ftp|magnet|thunder|ed2k|gopeed):[^\\s<>\"'\\u4e00-\\u9fa5]+)");
 
+    private static final long TORRENT_CACHE_TTL_MS = TimeUnit.DAYS.toMillis(7);
+
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         handleIncomingIntent(getIntent());
-        finish();
     }
 
     private void handleIncomingIntent(@Nullable Intent intent) {
         if (intent == null) {
             startActivity(new Intent(this, GopeedDownloaderActivity.class));
+            finish();
             return;
         }
         String action = intent.getAction();
@@ -54,13 +59,35 @@ public final class MPliteDownloadReceiverActivity extends AppCompatActivity {
             Intent openList = new Intent(this, GopeedDownloaderActivity.class);
             openList.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             startActivity(openList);
+            finish();
             return;
         }
 
-        String resolvedUrl = extractUrl(intent);
+        Uri contentUri = extractContentUri(intent);
         String fileName = extractFileName(intent);
         HashMap<String, String> headers = extractHeaders(intent);
 
+        if (contentUri != null) {
+            AppExecutors.io().execute(() -> {
+                String staged = stageTorrentContentUri(contentUri);
+                String fallbackUrl = TextUtils.isEmpty(staged) ? extractTextOrDirectUrl(intent) : staged;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    launchDownloader(fallbackUrl, fileName, headers);
+                    finish();
+                });
+            });
+            return;
+        }
+
+        String resolvedUrl = extractTextOrDirectUrl(intent);
+        launchDownloader(resolvedUrl, fileName, headers);
+        finish();
+    }
+
+    private void launchDownloader(@Nullable String resolvedUrl,
+                                  @Nullable String fileName,
+                                  @NonNull HashMap<String, String> headers) {
         Intent target = new Intent(this, GopeedDownloaderActivity.class);
         target.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if (!TextUtils.isEmpty(resolvedUrl)) {
@@ -77,17 +104,31 @@ public final class MPliteDownloadReceiverActivity extends AppCompatActivity {
     }
 
     @Nullable
-    private String extractUrl(@NonNull Intent intent) {
+    private static Uri extractContentUri(@NonNull Intent intent) {
+        Uri data = intent.getData();
+        if (data != null && "content".equalsIgnoreCase(data.getScheme())) {
+            return data;
+        }
+        ClipData clip = intent.getClipData();
+        if (clip != null && clip.getItemCount() > 0) {
+            ClipData.Item item = clip.getItemAt(0);
+            if (item != null && item.getUri() != null
+                    && "content".equalsIgnoreCase(item.getUri().getScheme())) {
+                return item.getUri();
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private String extractTextOrDirectUrl(@NonNull Intent intent) {
         Uri data = intent.getData();
         if (data != null) {
             String scheme = data.getScheme();
-            if ("content".equalsIgnoreCase(scheme)) {
-                String staged = stageTorrentContentUri(data);
-                if (!TextUtils.isEmpty(staged)) return staged;
-            } else if ("file".equalsIgnoreCase(scheme)) {
+            if ("file".equalsIgnoreCase(scheme)) {
                 String path = data.getPath();
                 if (!TextUtils.isEmpty(path)) return path;
-            } else {
+            } else if (!"content".equalsIgnoreCase(scheme)) {
                 String raw = data.toString();
                 if (!TextUtils.isEmpty(raw)) {
                     return normalizeSpecialScheme(raw.trim());
@@ -107,10 +148,6 @@ public final class MPliteDownloadReceiverActivity extends AppCompatActivity {
             if (clip != null && clip.getItemCount() > 0) {
                 ClipData.Item item = clip.getItemAt(0);
                 if (item != null) {
-                    if (item.getUri() != null && "content".equalsIgnoreCase(item.getUri().getScheme())) {
-                        String staged = stageTorrentContentUri(item.getUri());
-                        if (!TextUtils.isEmpty(staged)) return staged;
-                    }
                     CharSequence cs = item.coerceToText(this);
                     if (cs != null) text = cs.toString();
                 }
@@ -141,11 +178,27 @@ public final class MPliteDownloadReceiverActivity extends AppCompatActivity {
         return raw;
     }
 
+    private static void cleanupOldTorrents(@NonNull File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        long cutoff = System.currentTimeMillis() - TORRENT_CACHE_TTL_MS;
+        for (File f : files) {
+            if (f != null && f.isFile()) {
+                long modified = f.lastModified();
+                if (modified > 0L && modified < cutoff) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
+            }
+        }
+    }
+
     @Nullable
     private String stageTorrentContentUri(@NonNull Uri uri) {
         try {
             File dir = new File(getCacheDir(), "gopeed_torrents");
             if (!dir.exists()) dir.mkdirs();
+            cleanupOldTorrents(dir);
             File out = new File(dir, "incoming_" + System.currentTimeMillis() + ".torrent");
             try (InputStream in = getContentResolver().openInputStream(uri);
                  FileOutputStream fos = new FileOutputStream(out)) {

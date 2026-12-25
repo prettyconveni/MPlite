@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -53,6 +54,7 @@ public class DialogUtil {
     private static final WeakHashMap<View, int[]> INITIAL_PADDING = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> FULLSCREEN_ROOTS = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> OPT_OUT_FULLSCREEN = new WeakHashMap<>();
+    private static final WeakHashMap<View, View.OnLayoutChangeListener> BUTTON_BAR_LISTENERS = new WeakHashMap<>();
     private final Activity context;
 
     public DialogUtil(Activity c) {
@@ -126,8 +128,10 @@ public class DialogUtil {
         int state = mode & WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE;
         w.setSoftInputMode(state | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         WindowCompat.setDecorFitsSystemWindows(w, false);
-        w.setStatusBarColor(surfaceColor);
-        w.setNavigationBarColor(surfaceColor);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            w.setStatusBarColor(surfaceColor);
+            w.setNavigationBarColor(surfaceColor);
+        }
         boolean isLight = ColorUtils.calculateLuminance(surfaceColor) > 0.5;
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(w, decor);
         if (controller != null) {
@@ -165,7 +169,7 @@ public class DialogUtil {
                                     | WindowInsetsCompat.Type.ime());
                     v.setPadding(pad[0] + bars.left, pad[1] + bars.top,
                             pad[2] + bars.right, pad[3] + bars.bottom);
-                    return insets;
+                    return WindowInsetsCompat.CONSUMED;
                 });
                 ViewCompat.requestApplyInsets(parentPanel);
             }
@@ -276,11 +280,17 @@ public class DialogUtil {
             bar.setAllowStacking(false);
         }
         decor.post(() -> applyResponsiveDialogButtons(dialog));
-        decor.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+        View.OnLayoutChangeListener oldListener = BUTTON_BAR_LISTENERS.remove(decor);
+        if (oldListener != null) {
+            decor.removeOnLayoutChangeListener(oldListener);
+        }
+        View.OnLayoutChangeListener newListener = (v, l, t, r, b, ol, ot, or, ob) -> {
             if ((r - l) != (or - ol)) {
                 v.post(() -> applyResponsiveDialogButtons(dialog));
             }
-        });
+        };
+        BUTTON_BAR_LISTENERS.put(decor, newListener);
+        decor.addOnLayoutChangeListener(newListener);
     }
 
     private static void applyResponsiveDialogButtons(AlertDialog dialog) {
@@ -330,18 +340,39 @@ public class DialogUtil {
             }
 
             boolean fitsOneRow = totalNeeded <= availWidth;
+            boolean fullscreen = isFullscreenRoot(panel);
+            if (fullscreen) {
+                panel.setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 12));
+            } else {
+                panel.setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 8));
+            }
 
-            panel.setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 8));
+            Button neutralBtn = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+            boolean hasVisibleNeutral = neutralBtn != null && neutralBtn.getVisibility() == View.VISIBLE;
+            boolean keepNeutralSpacer = fitsOneRow && hasVisibleNeutral && count >= 2
+                    && (availWidth - totalNeeded) >= dp(context, 16);
+            boolean spacerRestored = false;
 
             for (int i = 0; i < panel.getChildCount(); i++) {
                 View child = panel.getChildAt(i);
                 if (!(child instanceof Button)) {
-                    child.setVisibility(View.GONE);
-                    ViewGroup.LayoutParams lp = child.getLayoutParams();
-                    if (lp instanceof LinearLayout.LayoutParams llp) {
-                        llp.weight = 0;
-                        llp.width = 0;
-                        child.setLayoutParams(llp);
+                    if (keepNeutralSpacer && !spacerRestored) {
+                        spacerRestored = true;
+                        child.setVisibility(View.VISIBLE);
+                        ViewGroup.LayoutParams lp = child.getLayoutParams();
+                        if (lp instanceof LinearLayout.LayoutParams llp) {
+                            llp.weight = 1f;
+                            llp.width = 0;
+                            child.setLayoutParams(llp);
+                        }
+                    } else {
+                        child.setVisibility(View.GONE);
+                        ViewGroup.LayoutParams lp = child.getLayoutParams();
+                        if (lp instanceof LinearLayout.LayoutParams llp) {
+                            llp.weight = 0;
+                            llp.width = 0;
+                            child.setLayoutParams(llp);
+                        }
                     }
                 }
             }

@@ -29,8 +29,10 @@ import android.text.TextUtils;
 import android.util.LruCache;
 
 import java.io.BufferedReader;
+import java.io.Closeable;
 import java.io.DataOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -1428,41 +1430,19 @@ public class RootManager {
         if (!isRootUsable()) {
             throw new IOException("Root mode is disabled");
         }
-        synchronized (lock) {
-            try {
-                Process process = Runtime.getRuntime().exec(new String[]{suBinary()});
-                DataOutputStream stdin = new DataOutputStream(process.getOutputStream());
-                String delimiter = "ENDOFFILE_" + UUID.randomUUID().toString().replace("-", "");
-                if (content == null) content = "";
-                // UTF-8 bytes, not writeBytes: the path may contain non-ASCII
-                // characters that writeBytes would truncate (see executeWithInput).
-                stdin.write(("cat > " + ShellQuote.escapeShellArg(path) + " << '" + delimiter + "'\n")
-                        .getBytes(StandardCharsets.UTF_8));
-                stdin.write(content.getBytes(StandardCharsets.UTF_8));
-                stdin.writeBytes("\n" + delimiter + "\n");
-                stdin.writeBytes("exit\n");
-                stdin.flush();
-
-                boolean finished = process.waitFor(30, TimeUnit.SECONDS);
-                if (!finished) {
-                    process.destroyForcibly();
-                    throw new IOException("write timed out");
-                }
-                if (process.exitValue() != 0) {
-                    BufferedReader stderr = new BufferedReader(new InputStreamReader(process.getErrorStream()));
-                    StringBuilder err = new StringBuilder();
-                    String line;
-                    while ((line = stderr.readLine()) != null) {
-                        if (err.length() > 0) err.append("\n");
-                        err.append(line);
-                    }
-                    throw new IOException("write failed: " + err);
-                }
-            } catch (IOException e) {
-                throw e;
-            } catch (Exception e) {
-                throw new IOException("write failed: " + e.getMessage());
-            }
+        if (path == null || !path.startsWith("/")) {
+            throw new IOException("Refusing to write non-absolute path");
+        }
+        if (PathGuards.isPathBlocked(path)) {
+            throw new IOException("Blocked: refusing to write critical path: " + path);
+        }
+        File tmp = createTempStageFile("mp_root_write_", content);
+        try {
+            streamToRoot(tmp, path);
+            invalidatePath(path);
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
         }
     }
 
@@ -1470,41 +1450,119 @@ public class RootManager {
         if (!isRootUsable()) {
             throw new IOException("Root mode is disabled");
         }
-        synchronized (lock) {
-            try {
-                Process process = Runtime.getRuntime().exec(new String[]{suBinary()});
-                DataOutputStream stdin = new DataOutputStream(process.getOutputStream());
-                String delimiter = "ENDOFFILE_" + UUID.randomUUID().toString().replace("-", "");
-                if (content == null) content = "";
-                // UTF-8 bytes, not writeBytes: the path may contain non-ASCII
-                // characters that writeBytes would truncate (see executeWithInput).
-                stdin.write(("cat >> " + ShellQuote.escapeShellArg(path) + " << '" + delimiter + "'\n")
-                        .getBytes(StandardCharsets.UTF_8));
-                stdin.write(content.getBytes(StandardCharsets.UTF_8));
-                stdin.writeBytes("\n" + delimiter + "\n");
-                stdin.writeBytes("exit\n");
-                stdin.flush();
+        if (path == null || !path.startsWith("/")) {
+            throw new IOException("Refusing to append non-absolute path");
+        }
+        if (PathGuards.isPathBlocked(path)) {
+            throw new IOException("Blocked: refusing to write critical path: " + path);
+        }
+        File tmp = createTempStageFile("mp_root_append_", content);
+        Process process = null;
+        Thread outDrain = null;
+        Thread errDrain = null;
+        try {
+            String cmd = "cat " + ShellQuote.escapeShellArg(tmp.getAbsolutePath())
+                    + " >> " + ShellQuote.escapeShellArg(path);
+            process = Runtime.getRuntime().exec(suCommandForFs(cmd));
+            closeQuietly(process.getOutputStream());
+            StringBuilder errBuf = new StringBuilder();
+            outDrain = startDrainThread(process.getInputStream(), null);
+            errDrain = startDrainThread(process.getErrorStream(), errBuf);
 
-                boolean finished = process.waitFor(30, TimeUnit.SECONDS);
-                if (!finished) {
-                    process.destroyForcibly();
-                    throw new IOException("append timed out");
-                }
-                if (process.exitValue() != 0) {
-                    BufferedReader stderr = new BufferedReader(new InputStreamReader(process.getErrorStream()));
-                    StringBuilder err = new StringBuilder();
-                    String line;
-                    while ((line = stderr.readLine()) != null) {
-                        if (err.length() > 0) err.append("\n");
-                        err.append(line);
-                    }
-                    throw new IOException("append failed: " + err);
-                }
-            } catch (IOException e) {
-                throw e;
-            } catch (Exception e) {
-                throw new IOException("append failed: " + e.getMessage());
+            boolean finished = process.waitFor(300, TimeUnit.SECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                throw new IOException("append timed out");
             }
+            joinQuietly(outDrain, 2000L);
+            joinQuietly(errDrain, 2000L);
+            if (process.exitValue() != 0) {
+                throw new IOException("append failed: " + errBuf);
+            }
+            invalidatePath(path);
+            invalidateListCache();
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException("append failed: " + e.getMessage());
+        } finally {
+            if (process != null) {
+                closeQuietly(process.getOutputStream());
+                closeQuietly(process.getInputStream());
+                closeQuietly(process.getErrorStream());
+                process.destroy();
+            }
+            if (outDrain != null) outDrain.interrupt();
+            if (errDrain != null) errDrain.interrupt();
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+        }
+    }
+
+    private File createTempStageFile(String prefix, String content) throws IOException {
+        File cacheDir = context != null ? context.getCacheDir() : null;
+        File tmp = File.createTempFile(prefix, ".tmp", cacheDir);
+        try (FileOutputStream fos = new FileOutputStream(tmp)) {
+            if (content != null && !content.isEmpty()) {
+                fos.write(content.getBytes(StandardCharsets.UTF_8));
+            }
+            fos.flush();
+        } catch (IOException e) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            throw e;
+        }
+        return tmp;
+    }
+
+    private static Thread startDrainThread(InputStream stream, StringBuilder collector) {
+        Thread t = new Thread(() -> {
+            if (collector == null) {
+                byte[] buf = new byte[8192];
+                try {
+                    while (stream.read(buf) != -1) {
+                        // discard
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    closeQuietly(stream);
+                }
+            } else {
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        synchronized (collector) {
+                            if (collector.length() > 0) collector.append('\n');
+                            if (collector.length() < 65536) {
+                                collector.append(line);
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    closeQuietly(stream);
+                }
+            }
+        }, "mp-root-drain");
+        t.setDaemon(true);
+        t.start();
+        return t;
+    }
+
+    private static void joinQuietly(Thread t, long timeoutMs) {
+        if (t == null) return;
+        try {
+            t.join(timeoutMs);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void closeQuietly(Closeable c) {
+        if (c == null) return;
+        try {
+            c.close();
+        } catch (Throwable ignored) {
         }
     }
 
@@ -1823,13 +1881,24 @@ public class RootManager {
         if (!PackageGuards.isPackageNameValid(packageName)) {
             throw new IOException("Invalid package name: " + packageName);
         }
-        ShellResult listResult = execute("tar -tf " + ShellQuote.escapeShellArg(archivePath) + " 2>/dev/null", 60);
+        ShellResult listResult = execute("tar -tvf " + ShellQuote.escapeShellArg(archivePath) + " 2>/dev/null", 60);
         if (!listResult.isSuccess()) {
             throw new IOException("Cannot list archive: " + listResult.error());
         }
-        for (String member : listResult.output().split("\n")) {
-            String m = member.trim();
-            if (m.isEmpty() || m.equals(".") || m.equals("./")) continue;
+        String pkgPrefix = packageName + "/";
+        for (String rawLine : listResult.output().split("\n")) {
+            String line = rawLine.trim();
+            if (line.isEmpty()) continue;
+            char typeChar = line.charAt(0);
+            if (typeChar == 'l' || typeChar == 'h' || typeChar == 'b' || typeChar == 'c' || typeChar == 'p') {
+                throw new IOException("Blocked: archive contains unsafe entry type: " + line);
+            }
+            String[] parts = line.split("\\s+", 6);
+            if (parts.length < 6) {
+                throw new IOException("Blocked: unrecognized tar listing entry: " + line);
+            }
+            String m = parts[5].trim();
+            if (m.isEmpty()) continue;
             if (m.startsWith("/")) {
                 throw new IOException("Blocked: archive contains absolute entry: " + m);
             }
@@ -1838,14 +1907,28 @@ public class RootManager {
                     throw new IOException("Blocked: archive contains parent entry: " + m);
                 }
             }
+            String normalized = m;
+            while (normalized.startsWith("./")) {
+                normalized = normalized.substring(2);
+            }
+            while (normalized.endsWith("/")) {
+                normalized = normalized.substring(0, normalized.length() - 1);
+            }
+            if (normalized.isEmpty() || normalized.equals(".")) continue;
+            if (!normalized.equals(packageName) && !normalized.startsWith(pkgPrefix)) {
+                throw new IOException("Blocked: archive entry outside package directory: " + m);
+            }
         }
         ShellResult result = execute("tar -xf " + ShellQuote.escapeShellArg(archivePath) + " -C /data/data", 120);
         if (!result.isSuccess()) throw new IOException("restore failed: " + result.error());
         String dataPath = "/data/data/" + packageName;
-        ShellResult existsCheck = execute("test -d " + ShellQuote.escapeShellArg(dataPath) + " && echo yes || echo no");
+        String quotedDataPath = ShellQuote.escapeShellArg(dataPath);
+        ShellResult existsCheck = execute("test -d " + quotedDataPath + " && echo yes || echo no");
         if (existsCheck.isSuccess() && "yes".equals(existsCheck.output().trim())) {
-            execute("chmod -R 771 " + ShellQuote.escapeShellArg(dataPath));
-            execute("chown -R $(stat -c %U:%G " + ShellQuote.escapeShellArg(dataPath) + " 2>/dev/null || echo system:system) " + ShellQuote.escapeShellArg(dataPath));
+            execute("find " + quotedDataPath + " -type d -exec chmod 751 {} +");
+            execute("find " + quotedDataPath + " -type f -exec chmod 660 {} +");
+            execute("chown -R $(stat -c %U:%G " + quotedDataPath + " 2>/dev/null || echo system:system) " + quotedDataPath);
+            execute("restorecon -R " + quotedDataPath + " 2>/dev/null || true");
         }
     }
 
@@ -2414,8 +2497,12 @@ public class RootManager {
         // No upfront stat and no size refusal here: the stat cost one extra su
         // spawn per read, and the cap is enforced while streaming below.
         Process process = null;
+        Thread errDrain = null;
         try {
             process = Runtime.getRuntime().exec(suCommandForFs("cat " + ShellQuote.escapeShellArg(srcPath)));
+            closeQuietly(process.getOutputStream());
+            StringBuilder errBuf = new StringBuilder();
+            errDrain = startDrainThread(process.getErrorStream(), errBuf);
             InputStream stdout = process.getInputStream();
             byte[] buf = new byte[262144];
             long total = 0;
@@ -2434,22 +2521,19 @@ public class RootManager {
                 process.destroyForcibly();
                 throw new IOException("Read timed out: " + srcPath);
             }
+            joinQuietly(errDrain, 2000L);
             if (process.exitValue() != 0) {
-                BufferedReader stderr = new BufferedReader(new InputStreamReader(process.getErrorStream()));
-                StringBuilder err = new StringBuilder();
-                String line;
-                while ((line = stderr.readLine()) != null) {
-                    if (err.length() > 0) err.append("\n");
-                    err.append(line);
+                String detail;
+                synchronized (errBuf) {
+                    detail = errBuf.toString();
                 }
-                String detail = err.toString();
                 // A path that turned out to be a directory (or a listing gone
                 // wrong) yields "Is a directory"/"Not a directory" from cat;
                 // surface that plainly instead of the raw shell error.
                 if (detail.contains("Is a directory") || detail.contains("Not a directory")) {
                     throw new IOException("Cannot open as a file: " + srcPath);
                 }
-                throw new IOException("Root read failed: " + err);
+                throw new IOException("Root read failed: " + detail);
             }
             return total;
         } catch (IOException e) {
@@ -2457,7 +2541,13 @@ public class RootManager {
         } catch (Exception e) {
             throw new IOException("Root read failed: " + e.getMessage());
         } finally {
-            if (process != null) process.destroy();
+            if (process != null) {
+                closeQuietly(process.getOutputStream());
+                closeQuietly(process.getInputStream());
+                closeQuietly(process.getErrorStream());
+                process.destroy();
+            }
+            if (errDrain != null) errDrain.interrupt();
         }
     }
 
@@ -2486,32 +2576,45 @@ public class RootManager {
             return;
         }
         Process process = null;
+        Thread outDrain = null;
+        Thread errDrain = null;
         try {
             String cmd = "cat " + ShellQuote.escapeShellArg(localSrc.getAbsolutePath())
                     + " > " + ShellQuote.escapeShellArg(dstPath);
             process = Runtime.getRuntime().exec(suCommandForFs(cmd));
+            closeQuietly(process.getOutputStream());
+            StringBuilder errBuf = new StringBuilder();
+            outDrain = startDrainThread(process.getInputStream(), null);
+            errDrain = startDrainThread(process.getErrorStream(), errBuf);
             boolean finished = process.waitFor(300, TimeUnit.SECONDS);
             if (!finished) {
                 process.destroyForcibly();
                 throw new IOException("Write timed out: " + dstPath);
             }
+            joinQuietly(outDrain, 2000L);
+            joinQuietly(errDrain, 2000L);
             if (process.exitValue() != 0) {
-                BufferedReader stderr = new BufferedReader(new InputStreamReader(process.getErrorStream()));
-                StringBuilder err = new StringBuilder();
-                String line;
-                while ((line = stderr.readLine()) != null) {
-                    if (err.length() > 0) err.append("\n");
-                    err.append(line);
+                String detail;
+                synchronized (errBuf) {
+                    detail = errBuf.toString();
                 }
-                throw new IOException("Root write failed: " + err);
+                throw new IOException("Root write failed: " + detail);
             }
+            invalidatePath(dstPath);
             invalidateListCache();
         } catch (IOException e) {
             throw e;
         } catch (Exception e) {
             throw new IOException("Root write failed: " + e.getMessage());
         } finally {
-            if (process != null) process.destroy();
+            if (process != null) {
+                closeQuietly(process.getOutputStream());
+                closeQuietly(process.getInputStream());
+                closeQuietly(process.getErrorStream());
+                process.destroy();
+            }
+            if (outDrain != null) outDrain.interrupt();
+            if (errDrain != null) errDrain.interrupt();
         }
     }
 

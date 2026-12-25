@@ -126,6 +126,7 @@ public final class InstallerXDialog {
         sActiveDialog = new WeakReference<>(dialog);
         sActiveActivity = new WeakReference<>(activity);
         final InstallerXFacade.CancellableHandle[] activeHandle = new InstallerXFacade.CancellableHandle[1];
+        final boolean[] handedOff = {false};
 
         dialog.setOnDismissListener(d -> {
             if (sActiveDialog != null && sActiveDialog.get() == dialog) {
@@ -133,7 +134,7 @@ public final class InstallerXDialog {
                 sActiveActivity = null;
             }
             if (activeHandle[0] != null) activeHandle[0].cancel();
-            if (onDismiss != null) onDismiss.run();
+            if (!handedOff[0] && onDismiss != null) onDismiss.run();
         });
         try {
             dialog.show();
@@ -155,11 +156,12 @@ public final class InstallerXDialog {
             public void onSuccess(@NonNull PackageAnalysis analysis) {
                 if (activity.isFinishing() || activity.isDestroyed() || !dialog.isShowing()) return;
                 if (analysis.getContainerType() == ContainerType.MODULE_ZIP && analysis.getModuleInfo() != null) {
+                    handedOff[0] = true;
                     dialog.dismiss();
-                    ModuleFlashDialog.show(activity, analysis.getModuleInfo());
+                    ModuleFlashDialog.show(activity, analysis.getModuleInfo(), onDismiss);
                     return;
                 }
-                bindAnalysisView(activity, ctx, dialog, container, analysis, activeHandle);
+                bindAnalysisView(activity, ctx, dialog, container, analysis, activeHandle, handedOff, onDismiss);
             }
 
             @Override
@@ -177,7 +179,9 @@ public final class InstallerXDialog {
                                          @NonNull AlertDialog dialog,
                                          @NonNull LinearLayout rootContainer,
                                          @NonNull PackageAnalysis analysis,
-                                         @NonNull InstallerXFacade.CancellableHandle[] activeHandle) {
+                                         @NonNull InstallerXFacade.CancellableHandle[] activeHandle,
+                                         @NonNull boolean[] handedOff,
+                                         @Nullable Runnable onDismiss) {
         rootContainer.removeAllViews();
 
         ScrollView scroll = new ScrollView(ctx);
@@ -457,8 +461,9 @@ public final class InstallerXDialog {
         if (analysis.getContainerType() == ContainerType.MIXED_MODULE_APK && analysis.getModuleInfo() != null) {
             MaterialButton flashModBtn = UiButtons.create(ctx, R.string.installerx_mixed_flash_module, UiButtons.Variant.OUTLINED);
             flashModBtn.setOnClickListener(v -> {
+                handedOff[0] = true;
                 dialog.dismiss();
-                ModuleFlashDialog.show(activity, analysis.getModuleInfo());
+                ModuleFlashDialog.show(activity, analysis.getModuleInfo(), onDismiss);
             });
             addSpaced(body, flashModBtn, dp(ctx, 12));
         }
@@ -550,8 +555,9 @@ public final class InstallerXDialog {
             if (installing[0]) return;
             installing[0] = true;
             InstallOptions options = buildCurrentOptions.get();
+            handedOff[0] = true;
             dialog.dismiss();
-            SilentBackgroundInstaller.startAnalyzed(activity, analysis, options);
+            SilentBackgroundInstaller.startAnalyzed(activity, analysis, options, onDismiss);
         });
 
         installBtn.setOnClickListener(v -> {
@@ -560,8 +566,9 @@ public final class InstallerXDialog {
 
             InstallOptions options = buildCurrentOptions.get();
             if (cbSilentBg.isChecked()) {
+                handedOff[0] = true;
                 dialog.dismiss();
-                SilentBackgroundInstaller.startAnalyzed(activity, analysis, options);
+                SilentBackgroundInstaller.startAnalyzed(activity, analysis, options, onDismiss);
                 return;
             }
 

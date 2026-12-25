@@ -39,15 +39,31 @@ public final class KeyboardUtil {
                                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         } catch (Exception ignored) {
         }
-        dialog.setOnShowListener(d -> {
+        Runnable doFocus = () -> {
             try {
+                if (!input.isAttachedToWindow()) return;
                 input.requestFocus();
                 if (selectAll && input.length() > 0) input.setSelection(0, input.length());
                 InputMethodManager imm = (InputMethodManager) input.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
                 if (imm != null) imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
             } catch (Exception ignored) {
             }
-        });
+        };
+        if (dialog.isShowing() || input.isAttachedToWindow()) {
+            input.post(doFocus);
+        } else {
+            input.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override
+                public void onViewAttachedToWindow(View v) {
+                    v.removeOnAttachStateChangeListener(this);
+                    v.post(doFocus);
+                }
+
+                @Override
+                public void onViewDetachedFromWindow(View v) {
+                }
+            });
+        }
     }
 
     /**
