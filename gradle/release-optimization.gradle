@@ -36,6 +36,12 @@ def versionCode = android.defaultConfig.versionCode ?: 0
 def abiSplitsEnabled = providers.gradleProperty('mp.abiSplits')
         .map { it.toBoolean() }
         .getOrElse(false)
+def abiSplitsList = providers.gradleProperty('mp.abis')
+        .map { raw -> raw.split(',').collect { it.trim() }.findAll { !it.isEmpty() } }
+        .getOrElse(['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'])
+def abiSplitsUniversal = providers.gradleProperty('mp.universalApk')
+        .map { it.toBoolean() }
+        .getOrElse(true)
 def r8OptimizeEnabled = providers.gradleProperty('mp.r8Optimize')
         .map { it.toBoolean() }
         .getOrElse(false)
@@ -50,8 +56,8 @@ if (abiSplitsEnabled && !arm64Only) {
     android.splits.abi {
         enable true
         reset()
-        include 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
-        universalApk true
+        include(*abiSplitsList)
+        universalApk abiSplitsUniversal
     }
 }
 if (arm64Only) {

@@ -121,14 +121,18 @@ public final class GopeedDownloaderActivity extends BaseActivity
     private int sortMode = GopeedPrefs.SORT_NEWEST;
     private String searchQuery = "";
     private boolean selectionMode = false;
+    private static final long POLL_INTERVAL_ACTIVE_MS = 800L;
+    private static final long POLL_INTERVAL_IDLE_MS = 4000L;
     private boolean pollingActive = false;
+    private volatile boolean hasActiveTasks = true;
 
     private final Runnable pollRunnable = new Runnable() {
         @Override
         public void run() {
             if (!pollingActive || isFinishing() || isDestroyed()) return;
             refreshTasks(false);
-            mainHandler.postDelayed(this, 800L);
+            long delay = hasActiveTasks ? POLL_INTERVAL_ACTIVE_MS : POLL_INTERVAL_IDLE_MS;
+            mainHandler.postDelayed(this, delay);
         }
     };
 
@@ -566,6 +570,13 @@ public final class GopeedDownloaderActivity extends BaseActivity
         if (!refreshing.compareAndSet(false, true)) {
             return;
         }
+        if (userTriggered) {
+            hasActiveTasks = true;
+            if (pollingActive) {
+                mainHandler.removeCallbacks(pollRunnable);
+                mainHandler.postDelayed(pollRunnable, POLL_INTERVAL_ACTIVE_MS);
+            }
+        }
         lastRefreshMs = now;
         boolean submitted = submitIo(() -> {
             try {
@@ -651,6 +662,7 @@ public final class GopeedDownloaderActivity extends BaseActivity
             dashUlSpeed.setVisibility(View.GONE);
         }
 
+        hasActiveTasks = runningCount > 0;
         if (runningCount > 0) {
             dashSummary.setText(getString(R.string.gopeed_dash_active_summary,
                     runningCount, doneCount, GopeedPrefs.getConnections(this)));

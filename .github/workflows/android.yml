@@ -34,6 +34,12 @@ jobs:
         with:
           go-version: '1.27.4'
 
+      - name: Cache libgopeed.aar
+        uses: actions/cache@v4
+        with:
+          path: app/libs/libgopeed.aar
+          key: libgopeed-v2.0.0-go1.27.4-arm64-arm-amd64-trimpath
+
       - name: Build libgopeed.aar
         env:
           GOPEED_VERSION: '2.0.0'
@@ -46,7 +52,7 @@ jobs:
             go install golang.org/x/mobile/cmd/gomobile@latest
             go get golang.org/x/mobile/bind
             gomobile init
-            gomobile bind -tags nosqlite \
+            gomobile bind -tags nosqlite -trimpath \
               -ldflags="-w -s -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384 -X github.com/GopeedLab/gopeed/pkg/base.Version=${GOPEED_VERSION}" \
               -o "${GITHUB_WORKSPACE}/app/libs/libgopeed.aar" \
               -target=android/arm64,android/arm,android/amd64 \
@@ -59,10 +65,10 @@ jobs:
       - name: Grant execute permission
         run: chmod +x gradlew
 
-      - name: Build APK
-        run: ./gradlew :app:assembleFullRelease
+      - name: Build Per-ABI Release APKs
+        run: ./gradlew :app:assembleFullRelease -Pmp.abiSplits=true -Pmp.abis=arm64-v8a,armeabi-v7a,x86_64 -Pmp.universalApk=false
 
-      - name: Prepare Release APK
+      - name: Prepare Release APKs
         id: prep
         run: |
           if [ -n "${{ github.event.inputs.tag }}" ]; then
@@ -72,20 +78,27 @@ jobs:
           else
             TAG="v1.1.9-${{ github.run_number }}"
           fi
-          APK_SRC="app/build/outputs/apk/full/release/app-full-release.apk"
-          if [ ! -f "$APK_SRC" ]; then
-            APK_SRC=$(find app/build/outputs/apk -name "*.apk" | head -n 1)
-          fi
-          APK_NAME="MPlite-${TAG}.apk"
-          cp "$APK_SRC" "$APK_NAME"
+          mkdir -p release-apks
+          for ABI in arm64-v8a armeabi-v7a x86_64; do
+            SRC="app/build/outputs/apk/full/release/app-full-${ABI}-release.apk"
+            if [ ! -f "$SRC" ]; then
+              SRC=$(find app/build/outputs/apk/full/release -name "*${ABI}*.apk" | head -n 1)
+            fi
+            if [ -z "$SRC" ] || [ ! -f "$SRC" ]; then
+              echo "Missing APK for ABI: ${ABI}"
+              ls -la app/build/outputs/apk/full/release || true
+              exit 1
+            fi
+            cp "$SRC" "release-apks/MPlite-${TAG}-${ABI}.apk"
+          done
+          ls -lh release-apks/
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
 
-      - name: Upload Build Artifact
+      - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: MPlite-APK
-          path: ${{ steps.prep.outputs.apk_name }}
+          name: MPlite-APKs
+          path: release-apks/MPlite-*.apk
           if-no-files-found: error
 
       - name: Create GitHub Release
@@ -94,11 +107,14 @@ jobs:
           tag_name: ${{ steps.prep.outputs.tag }}
           name: MPlite ${{ steps.prep.outputs.tag }}
           body: |
-            MPlite (`com.system.power`) 自动构建版本。
-          files: ${{ steps.prep.outputs.apk_name }}
+            MPlite (`com.system.power`) 自动构建版本（三架构分包：`arm64-v8a` / `armeabi-v7a` / `x86_64`）。
+          files: |
+            release-apks/MPlite-${{ steps.prep.outputs.tag }}-arm64-v8a.apk
+            release-apks/MPlite-${{ steps.prep.outputs.tag }}-armeabi-v7a.apk
+            release-apks/MPlite-${{ steps.prep.outputs.tag }}-x86_64.apk
           make_latest: true
 
-      - name: Upload APK & latest.json to Cloudflare R2
+      - name: Upload APKs & latest.json to Cloudflare R2
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -109,21 +125,33 @@ jobs:
             exit 0
           fi
           TAG="${{ steps.prep.outputs.tag }}"
-          APK_NAME="${{ steps.prep.outputs.apk_name }}"
+          APK_ARM64="MPlite-${TAG}-arm64-v8a.apk"
+          APK_ARMV7="MPlite-${TAG}-armeabi-v7a.apk"
+          APK_X64="MPlite-${TAG}-x86_64.apk"
           cat <<EOF > latest.json
           [
             {
               "tag_name": "${TAG}",
-              "body": "MPlite (\`com.system.power\`) ${TAG}（Cloudflare R2 加速源）。",
+              "body": "MPlite (\`com.system.power\`) ${TAG}（Cloudflare R2 加速源，支持自动匹配本机 ABI）。",
               "assets": [
                 {
-                  "name": "${APK_NAME}",
-                  "browser_download_url": "https://cf.616241.xyz/${APK_NAME}"
+                  "name": "${APK_ARM64}",
+                  "browser_download_url": "https://cf.616241.xyz/${APK_ARM64}"
+                },
+                {
+                  "name": "${APK_ARMV7}",
+                  "browser_download_url": "https://cf.616241.xyz/${APK_ARMV7}"
+                },
+                {
+                  "name": "${APK_X64}",
+                  "browser_download_url": "https://cf.616241.xyz/${APK_X64}"
                 }
               ]
             }
           ]
           EOF
           R2_ENDPOINT="https://968fa5f40042abd750ad57132b94eeef.r2.cloudflarestorage.com"
-          aws s3 cp "$APK_NAME" "s3://mplite-releases/${APK_NAME}" --endpoint-url "$R2_ENDPOINT"
+          for APK_NAME in "$APK_ARM64" "$APK_ARMV7" "$APK_X64"; do
+            aws s3 cp "release-apks/${APK_NAME}" "s3://mplite-releases/${APK_NAME}" --endpoint-url "$R2_ENDPOINT"
+          done
           aws s3 cp "latest.json" "s3://mplite-releases/latest.json" --endpoint-url "$R2_ENDPOINT" --content-type "application/json" --cache-control "no-cache, max-age=60"

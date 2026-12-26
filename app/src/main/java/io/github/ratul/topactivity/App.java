@@ -142,16 +142,11 @@ public class App extends Application {
             } catch (Exception ignored) {
             }
         });
-        AppExecutors.io().execute(() -> {
-            try {
-                // Allow a restored task to claim its existing workspace before orphan cleanup.
-                Thread.sleep(60_000);
-                DexWorkspaceStore.cleanup(getFilesDir(), getCacheDir());
-                PrivilegeManager.Staging.cleanup(this, 60L * 60L * 1000L);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        });
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() ->
+                AppExecutors.io().execute(() -> {
+                    DexWorkspaceStore.cleanup(getFilesDir(), getCacheDir());
+                    PrivilegeManager.Staging.cleanup(this, 60L * 60L * 1000L);
+                }), 60_000L);
         clipboardManager = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

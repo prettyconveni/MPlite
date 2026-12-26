@@ -625,8 +625,8 @@ public class FileUtils {
         }
     }
 
-    /** I/O buffer size: 64 KB gives good throughput on FUSE / shared storage. */
-    private static final int IO_BUFFER_SIZE = 65536;
+    /** I/O buffer size: 256 KB reduces syscall overhead on modern UFS and FUSE storage. */
+    private static final int IO_BUFFER_SIZE = 262144;
 
     /** Granularity of the reported transfer progress: 1 MB keeps the UI smooth. */
     private static final long TRANSFER_CHUNK = 1024L * 1024L;

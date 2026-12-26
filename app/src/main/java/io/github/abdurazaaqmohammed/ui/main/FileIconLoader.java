@@ -82,13 +82,14 @@ import io.github.ratul.topactivity.App;
 
 public class FileIconLoader {
 
-    private static final ExecutorService iconLoaderService = Executors.newFixedThreadPool(4);
+    private static final ExecutorService iconLoaderService = Executors.newFixedThreadPool(
+            Math.max(4, Math.min(8, Runtime.getRuntime().availableProcessors())));
     /**
      * Backend (root/Shizuku) stat lookups run here instead of on the icon pool.
      * Each one may spawn a shell process, and sharing the pool let a listing of
      * stat requests starve real icon work.
      */
-    private static final ExecutorService backendStatService = Executors.newFixedThreadPool(2);
+    private static final ExecutorService backendStatService = Executors.newFixedThreadPool(3);
     /**
      * Folder-size walks run alone, delayed and at minimum priority. A recursive
      * walk of a big tree hammers storage; racing it against listing and icon

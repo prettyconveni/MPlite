@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Resources;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
@@ -223,24 +224,56 @@ public class UpdateUtil {
             if (!tagMatcher.find()) continue;
             JSONArray assets = release.optJSONArray("assets");
             if (assets == null) continue;
-            for (int j = 0; j < assets.length(); j++) {
-                JSONObject asset = assets.optJSONObject(j);
-                if (asset == null) continue;
-                String name = asset.optString("name", "");
-                String url = asset.optString("browser_download_url", "");
-                if (!name.toLowerCase().startsWith(APP_APK_PREFIX)
-                        || !name.toLowerCase().endsWith(".apk")
-                        || url.isEmpty()) continue;
-                AppRelease out = new AppRelease();
-                out.tagName = tag;
-                out.version = tagMatcher.group(1);
-                out.apkName = name;
-                out.apkUrl = url;
-                out.changelog = release.optString("body", "");
-                return out;
-            }
+            JSONObject bestAsset = pickBestAbiAsset(assets);
+            if (bestAsset == null) continue;
+            AppRelease out = new AppRelease();
+            out.tagName = tag;
+            out.version = tagMatcher.group(1);
+            out.apkName = bestAsset.optString("name", "");
+            out.apkUrl = bestAsset.optString("browser_download_url", "");
+            out.changelog = release.optString("body", "");
+            return out;
         }
         return null;
+    }
+
+    private static JSONObject pickBestAbiAsset(JSONArray assets) {
+        List<JSONObject> apks = new ArrayList<>();
+        for (int j = 0; j < assets.length(); j++) {
+            JSONObject asset = assets.optJSONObject(j);
+            if (asset == null) continue;
+            String name = asset.optString("name", "");
+            String url = asset.optString("browser_download_url", "");
+            String lower = name.toLowerCase(java.util.Locale.ROOT);
+            if (!lower.startsWith(APP_APK_PREFIX) || !lower.endsWith(".apk") || url.isEmpty()) {
+                continue;
+            }
+            apks.add(asset);
+        }
+        if (apks.isEmpty()) return null;
+
+        String[] supportedAbis = Build.SUPPORTED_ABIS != null ? Build.SUPPORTED_ABIS : new String[0];
+        for (String abi : supportedAbis) {
+            if (TextUtils.isEmpty(abi)) continue;
+            String marker = "-" + abi.toLowerCase(java.util.Locale.ROOT) + ".apk";
+            for (JSONObject asset : apks) {
+                String lower = asset.optString("name", "").toLowerCase(java.util.Locale.ROOT);
+                if (lower.endsWith(marker)) {
+                    return asset;
+                }
+            }
+        }
+        // Fall back to universal APK (no known ABI suffix), then first APK.
+        for (JSONObject asset : apks) {
+            String lower = asset.optString("name", "").toLowerCase(java.util.Locale.ROOT);
+            if (!lower.endsWith("-arm64-v8a.apk")
+                    && !lower.endsWith("-armeabi-v7a.apk")
+                    && !lower.endsWith("-x86_64.apk")
+                    && !lower.endsWith("-x86.apk")) {
+                return asset;
+            }
+        }
+        return apks.get(0);
     }
 
     private static boolean isNewerVersion(String currentVer, String latestVer) {
