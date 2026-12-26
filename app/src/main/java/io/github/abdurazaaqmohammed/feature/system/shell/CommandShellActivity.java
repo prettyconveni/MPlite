@@ -297,8 +297,32 @@ public class CommandShellActivity extends BaseActivity {
             }
             if (intent.hasExtra("script_path")) {
                 String scriptPath = intent.getStringExtra("script_path");
+                String scriptArgs = intent.getStringExtra("script_args");
+                String scriptEnv = intent.getStringExtra("script_env");
                 if (scriptPath != null && !scriptPath.trim().isEmpty()) {
-                    commandEdit.setText("sh " + ShellQuote.escapeShellArg(scriptPath.trim()));
+                    File sf = new File(scriptPath.trim());
+                    if (sf.getParentFile() != null && sf.getParentFile().isDirectory()) {
+                        currentDirectoryPath = sf.getParent();
+                    }
+                    StringBuilder cmdBuilder = new StringBuilder();
+                    if (scriptEnv != null && !scriptEnv.trim().isEmpty()) {
+                        for (String rawLine : scriptEnv.split("\\r?\\n")) {
+                            String line = rawLine.trim();
+                            int eq = line.indexOf('=');
+                            if (eq > 0) {
+                                String k = line.substring(0, eq).trim();
+                                String v = line.substring(eq + 1);
+                                if (k.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                                    cmdBuilder.append(k).append('=').append(ShellQuote.quoteForSh(v)).append(' ');
+                                }
+                            }
+                        }
+                    }
+                    cmdBuilder.append("sh ").append(ShellQuote.escapeShellArg(scriptPath.trim()));
+                    if (scriptArgs != null && !scriptArgs.trim().isEmpty()) {
+                        cmdBuilder.append(' ').append(scriptArgs.trim());
+                    }
+                    commandEdit.setText(cmdBuilder.toString());
                     commandEdit.setSelection(commandEdit.getText().length());
                 }
             }

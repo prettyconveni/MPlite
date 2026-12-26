@@ -1,20 +1,18 @@
 package io.github.abdurazaaqmohammed.feature.system;
 
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -31,19 +29,25 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
-import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsAnimationCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.termux.terminal.TerminalColors;
+import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
 import com.termux.view.TerminalView;
@@ -54,23 +58,48 @@ import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.feature.system.shell.TerminalKeyMapper;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
 import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 
 /**
- * High-performance embedded terminal emulator for MPlite.
- * Powered by Termux terminal-view & terminal-emulator engine with full PTY support,
- * interactive ANSI colors, control keys (Ctrl, Alt, Esc, Tab, Arrow keys),
- * dedicated bottom input bar for real-time script interaction (MT Manager style),
- * and automatic root/shizuku/local shell detection.
+ * Full-featured embedded PTY terminal emulator & {@code .sh} script runner for MPlite.
+ *
+ * <p>Upgrades over the legacy implementation:
+ * <ul>
+ *   <li>Unified Termux PTY {@link TerminalView} for both interactive shells and {@code .sh} scripts
+ *       (full ANSI 256/truecolor, progress bar {@code \r}, clear screen, interactive menus/TUI).</li>
+ *   <li>Multi-session tab bar (add standard / Root tabs, switch seamlessly, live status dots).</li>
+ *   <li>5 built-in color schemes, customizable cursor style, persistent font size + pinch zoom,
+ *       keep-screen-on toggle, and save-transcript-to-file.</li>
+ *   <li>Rich {@code .sh} execution: UTF-8 BOM + CRLF auto-sanitization, Root {@code nsenter} mount
+ *       namespace support, Shizuku streaming channel, interpreter selection, CLI args, custom env,
+ *       optional stay-in-shell after completion, elapsed timer, exit-code badge, and one-tap re-run.</li>
+ *   <li>Scrollable 2-row 24-key professional extra keys bar + collapsible command input bar with
+ *       input history and back-press protection while sessions are running.</li>
+ * </ul>
  */
 public class TerminalActivity extends BaseActivity implements TerminalSessionClient, TerminalViewClient {
 
@@ -79,30 +108,116 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
     public static final String EXTRA_SCRIPT_NAME = "script_name";
     public static final String EXTRA_WORKING_DIR = "working_dir";
     public static final String EXTRA_RUN_AS_ROOT = "run_as_root";
+    public static final String EXTRA_EXEC_MODE = "exec_mode";
+    public static final String EXTRA_INTERPRETER = "interpreter";
+    public static final String EXTRA_SCRIPT_ARGS = "script_args";
+    public static final String EXTRA_SCRIPT_ENV = "script_env";
+    public static final String EXTRA_KEEP_SHELL = "keep_shell";
 
-    private TerminalView terminalView;
-    private TerminalSession terminalSession;
-    private ScrollView scriptScrollView;
-    private TextView scriptOutputView;
+    private static final int MENU_RERUN = 10;
+    private static final int MENU_NEW_TAB = 11;
+    private static final int MENU_SETTINGS = 12;
+    private static final int MENU_CLEAR = 1;
+    private static final int MENU_COPY_ALL = 2;
+    private static final int MENU_PASTE = 3;
+    private static final int MENU_TOGGLE_IME = 4;
+    private static final int MENU_SAVE_LOG = 6;
+    private static final int MENU_EXIT = 5;
+
+    private static final class SessionTab {
+        final int id;
+        String title;
+        final String mode; // root, shizuku, standard
+        final boolean isScript;
+        @Nullable final String scriptPath;
+        @Nullable final String scriptName;
+        final String workingDir;
+        @Nullable final String initialCommand;
+        final String interpreter;
+        final String scriptArgs;
+        final String scriptEnv;
+        final boolean keepShell;
+
+        TerminalSession session;
+        @Nullable Process shizukuProcess;
+        @Nullable OutputStream shizukuStdin;
+        long startTimeMs;
+        long endTimeMs;
+        boolean finished;
+        int exitCode;
+
+        SessionTab(int id, String title, String mode, boolean isScript,
+                   @Nullable String scriptPath, @Nullable String scriptName,
+                   String workingDir, @Nullable String initialCommand,
+                   String interpreter, String scriptArgs, String scriptEnv, boolean keepShell) {
+            this.id = id;
+            this.title = title;
+            this.mode = mode;
+            this.isScript = isScript;
+            this.scriptPath = scriptPath;
+            this.scriptName = scriptName;
+            this.workingDir = workingDir;
+            this.initialCommand = initialCommand;
+            this.interpreter = interpreter;
+            this.scriptArgs = scriptArgs;
+            this.scriptEnv = scriptEnv;
+            this.keepShell = keepShell;
+            this.startTimeMs = System.currentTimeMillis();
+        }
+    }
+
+    private final List<SessionTab> tabs = new ArrayList<>();
+    private int activeTabIndex = -1;
+    private int nextTabId = 1;
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService shizukuExecutor = Executors.newCachedThreadPool();
 
-    private boolean ctrlDown = false;
-    private boolean altDown = false;
+    private TerminalPrefs.ThemeSpec currentTheme;
+    private float currentTextSizeSp;
+    private int currentCursorStyle;
+    private boolean showExtraKeys;
+    private boolean showInputBar;
+    private boolean keepScreenOn;
+
+    private LinearLayout rootLayout;
+    private Toolbar toolbar;
+    private HorizontalScrollView tabStripScroll;
+    private LinearLayout tabStripContainer;
+    private LinearLayout statusStrip;
+    private TextView modeBadgeTv;
+    private TextView timerTv;
+    private TextView exitBadgeTv;
+    private MaterialButton rerunBtn;
+    private MaterialButton toggleInputBtn;
+    private MaterialButton toggleKeysBtn;
+    private FrameLayout terminalContainer;
+    private TerminalView terminalView;
+    private View divider1;
+    private View inputBarView;
+    private View extraKeysView;
+
+    private EditText cmdInput;
     private MaterialButton ctrlBtn;
     private MaterialButton altBtn;
-    private EditText cmdInput;
+    private boolean ctrlDown = false;
+    private boolean altDown = false;
+    private final List<String> inputHistory = new ArrayList<>();
+    private int inputHistoryIdx = -1;
 
-    private static final String STATE_SCRIPT_STARTED = "mp_script_started";
-    private static final String STATE_SCRIPT_OUTPUT = "mp_script_output";
-
-    private boolean isScriptMode = false;
-    private boolean isRootSession = false;
-    private boolean scriptStarted = false;
-    private float currentTextSizeSp = 11.5f;
+    private final Runnable timerTickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            updateStatusStrip();
+            if (!isFinishing() && !isDestroyed()) {
+                mainHandler.postDelayed(this, 1000L);
+            }
+        }
+    };
 
     @Override
     protected void onThemeChanged() {
-        // Keep a running terminal/script session alive if theme or night mode notifies mid-run.
+        // Keep active PTY sessions alive across host theme updates.
     }
 
     @Override
@@ -111,108 +226,281 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
     }
 
     @Override
-    protected void onSaveInstanceState(@NonNull Bundle outState) {
-        super.onSaveInstanceState(outState);
-        outState.putBoolean(STATE_SCRIPT_STARTED, scriptStarted);
-        if (scriptOutputView != null) {
-            outState.putCharSequence(STATE_SCRIPT_OUTPUT, scriptOutputView.getText());
-        }
-    }
-
-    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
-        getWindow().getDecorView().setBackgroundColor(0xFF181818);
-        getWindow().setStatusBarColor(0xFF252526);
-        getWindow().setNavigationBarColor(0xFF181818);
+
+        currentTheme = TerminalPrefs.getTheme(this);
+        currentTextSizeSp = TerminalPrefs.getFontSizeSp(this);
+        currentCursorStyle = TerminalPrefs.getCursorStyle(this);
+        showExtraKeys = TerminalPrefs.isShowExtraKeys(this);
+        keepScreenOn = TerminalPrefs.isKeepScreenOn(this);
 
         Intent intent = getIntent();
-        String scriptName = intent != null ? intent.getStringExtra(EXTRA_SCRIPT_NAME) : null;
         String scriptPath = intent != null ? intent.getStringExtra(EXTRA_SCRIPT_PATH) : null;
-        isRootSession = intent != null && intent.getBooleanExtra(EXTRA_RUN_AS_ROOT, false);
-        isScriptMode = (scriptPath != null && !scriptPath.isEmpty());
+        boolean initialIsScript = !TextUtils.isEmpty(scriptPath);
+        showInputBar = initialIsScript || TerminalPrefs.isShowInputBarInTerminal(this);
 
-        float density = getResources().getDisplayMetrics().density;
+        applyKeepScreenOn();
+        TerminalColors.COLOR_SCHEME.updateWith(currentTheme.toTermuxProperties());
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF181818);
+        buildUi();
+        applyThemeChrome();
+        setupInsetsHandling();
+        setupBackPressGuard();
 
-        Toolbar toolbar = new Toolbar(this);
-        if (scriptName != null && !scriptName.isEmpty()) {
-            toolbar.setTitle(scriptName);
-        } else if (scriptPath != null && !scriptPath.isEmpty()) {
-            toolbar.setTitle(new File(scriptPath).getName());
-        } else {
-            toolbar.setTitle(getString(R.string.terminal_title));
-        }
+        SessionTab firstTab = createTabFromIntent(intent);
+        tabs.add(firstTab);
+        selectTab(0);
+        mainHandler.postDelayed(timerTickRunnable, 1000L);
+    }
 
-        if (isScriptMode) {
-            toolbar.setSubtitle(getString(isRootSession ? R.string.terminal_running_root : R.string.terminal_running_normal));
-        } else {
-            toolbar.setSubtitle(getString(isRootSession ? R.string.terminal_running_root : R.string.terminal_subtitle));
-        }
-        toolbar.setTitleTextColor(Color.WHITE);
-        toolbar.setSubtitleTextColor(0xFFB0B0B0);
-        toolbar.setBackgroundColor(0xFF252526);
+    private void buildUi() {
+        float d = getResources().getDisplayMetrics().density;
+
+        rootLayout = new LinearLayout(this);
+        rootLayout.setOrientation(LinearLayout.VERTICAL);
+
+        // 1. Toolbar
+        toolbar = new Toolbar(this);
+        toolbar.setTitle(getString(R.string.terminal_title));
+        toolbar.setSubtitle(getString(R.string.terminal_subtitle));
         setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         }
-        root.addView(toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        rootLayout.addView(toolbar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        FrameLayout terminalContainer = new FrameLayout(this);
-        terminalContainer.setBackgroundColor(0xFF181818);
-        int padH = (int) (8 * density);
-        int padV = (int) (6 * density);
+        // 2. Multi-Session Tab Strip
+        tabStripScroll = new HorizontalScrollView(this);
+        tabStripScroll.setHorizontalScrollBarEnabled(false);
+        tabStripContainer = new LinearLayout(this);
+        tabStripContainer.setOrientation(LinearLayout.HORIZONTAL);
+        tabStripContainer.setGravity(Gravity.CENTER_VERTICAL);
+        int tabPadH = (int) (8 * d);
+        int tabPadV = (int) (4 * d);
+        tabStripContainer.setPadding(tabPadH, tabPadV, tabPadH, tabPadV);
+        tabStripScroll.addView(tabStripContainer, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        rootLayout.addView(tabStripScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 3. Status & Quick Control Strip
+        statusStrip = new LinearLayout(this);
+        statusStrip.setOrientation(LinearLayout.HORIZONTAL);
+        statusStrip.setGravity(Gravity.CENTER_VERTICAL);
+        statusStrip.setPadding((int) (10 * d), (int) (4 * d), (int) (8 * d), (int) (4 * d));
+
+        modeBadgeTv = createPillBadge("SH", d);
+        statusStrip.addView(modeBadgeTv);
+
+        exitBadgeTv = createPillBadge(getString(R.string.shell_exit_running), d);
+        LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ebLp.setMarginStart((int) (6 * d));
+        statusStrip.addView(exitBadgeTv, ebLp);
+
+        timerTv = new TextView(this);
+        timerTv.setTypeface(Typeface.MONOSPACE);
+        timerTv.setTextSize(11f);
+        timerTv.setText("00:00");
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tLp.setMarginStart((int) (8 * d));
+        statusStrip.addView(timerTv, tLp);
+
+        View spacer = new View(this);
+        statusStrip.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        rerunBtn = createStripActionButton(getString(R.string.terminal_rerun), d, v -> rerunActiveTab());
+        rerunBtn.setVisibility(View.GONE);
+        statusStrip.addView(rerunBtn);
+
+        toggleInputBtn = createStripActionButton(getString(R.string.terminal_bar_cmd), d, v -> {
+            showInputBar = !showInputBar;
+            SessionTab cur = activeTab();
+            if (cur == null || !cur.isScript) {
+                TerminalPrefs.setShowInputBarInTerminal(this, showInputBar);
+            }
+            applyBarVisibility();
+        });
+        statusStrip.addView(toggleInputBtn);
+
+        toggleKeysBtn = createStripActionButton(getString(R.string.terminal_bar_keys), d, v -> {
+            showExtraKeys = !showExtraKeys;
+            TerminalPrefs.setShowExtraKeys(this, showExtraKeys);
+            applyBarVisibility();
+        });
+        statusStrip.addView(toggleKeysBtn);
+
+        rootLayout.addView(statusStrip, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 4. Unified PTY TerminalView
+        terminalContainer = new FrameLayout(this);
+        int padH = (int) (4 * d);
+        int padV = (int) (2 * d);
         terminalContainer.setPadding(padH, padV, padH, padV);
 
-        if (isScriptMode) {
-            scriptScrollView = new ScrollView(this);
-            scriptScrollView.setFillViewport(true);
-            scriptScrollView.setFocusable(false);
-            scriptScrollView.setFocusableInTouchMode(false);
-            scriptOutputView = new TextView(this);
-            scriptOutputView.setTextColor(0xFFEAEAEA);
-            scriptOutputView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-            scriptOutputView.setTypeface(Typeface.DEFAULT);
-            scriptOutputView.setLineSpacing(0f, 1.15f);
-            scriptOutputView.setTextIsSelectable(true);
-            scriptScrollView.addView(scriptOutputView, new ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            terminalContainer.addView(scriptScrollView, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        } else {
-            terminalView = new TerminalView(this, null);
-            int textSizePx = (int) (currentTextSizeSp * density);
-            terminalView.setTextSize(textSizePx);
-            terminalView.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL));
-            terminalView.setTerminalViewClient(this);
+        terminalView = new TerminalView(this, null);
+        applyFontSize();
+        terminalView.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL));
+        terminalView.setTerminalViewClient(this);
+        terminalView.setKeepScreenOn(keepScreenOn);
+        terminalContainer.addView(terminalView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            terminalContainer.addView(terminalView, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        rootLayout.addView(terminalContainer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.0f));
+
+        divider1 = new View(this);
+        rootLayout.addView(divider1, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, (int) d)));
+
+        // 5. Collapsible Command Input Bar
+        inputBarView = buildInputBar();
+        rootLayout.addView(inputBarView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 6. Collapsible Scrollable 2-row Extra Keys Bar
+        extraKeysView = buildExtraKeysBar();
+        rootLayout.addView(extraKeysView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        setContentView(rootLayout);
+        applyBarVisibility();
+    }
+
+    private TextView createPillBadge(String text, float d) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(10.5f);
+        tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tv.setPadding((int) (7 * d), (int) (2 * d), (int) (7 * d), (int) (2 * d));
+        return tv;
+    }
+
+    private MaterialButton createStripActionButton(String label, float d, View.OnClickListener listener) {
+        MaterialButton btn = new MaterialButton(this);
+        btn.setText(label);
+        btn.setTextSize(11f);
+        btn.setAllCaps(false);
+        btn.setInsetTop(0);
+        btn.setInsetBottom(0);
+        btn.setMinWidth(0);
+        btn.setMinimumWidth(0);
+        btn.setMinHeight((int) (26 * d));
+        btn.setMinimumHeight((int) (26 * d));
+        btn.setPadding((int) (8 * d), (int) (2 * d), (int) (8 * d), (int) (2 * d));
+        btn.setCornerRadius((int) (6 * d));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMarginStart((int) (4 * d));
+        btn.setLayoutParams(lp);
+        btn.setOnClickListener(listener);
+        return btn;
+    }
+
+    private void applyBarVisibility() {
+        if (inputBarView != null) {
+            inputBarView.setVisibility(showInputBar ? View.VISIBLE : View.GONE);
         }
-        LinearLayout.LayoutParams termLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.0f);
-        root.addView(terminalContainer, termLp);
+        if (extraKeysView != null) {
+            extraKeysView.setVisibility(showExtraKeys ? View.VISIBLE : View.GONE);
+        }
+        if (toggleInputBtn != null && currentTheme != null) {
+            toggleInputBtn.setBackgroundColor(showInputBar ? currentTheme.accent : currentTheme.surfaceVariant);
+            toggleInputBtn.setTextColor(showInputBar ? Color.WHITE : currentTheme.fg);
+        }
+        if (toggleKeysBtn != null && currentTheme != null) {
+            toggleKeysBtn.setBackgroundColor(showExtraKeys ? currentTheme.accent : currentTheme.surfaceVariant);
+            toggleKeysBtn.setTextColor(showExtraKeys ? Color.WHITE : currentTheme.fg);
+        }
+    }
 
-        View divider = new View(this);
-        divider.setBackgroundColor(0xFF333333);
-        root.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (1 * density)));
+    private void applyFontSize() {
+        if (terminalView == null) return;
+        int px = Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP, currentTextSizeSp, getResources().getDisplayMetrics()));
+        terminalView.setTextSize(Math.max(12, px));
+    }
 
-        View inputBar = buildInputBar();
-        root.addView(inputBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    private void applyKeepScreenOn() {
+        if (keepScreenOn) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+        if (terminalView != null) {
+            terminalView.setKeepScreenOn(keepScreenOn);
+        }
+    }
 
-        View extraKeysBar = buildExtraKeysBar();
-        root.addView(extraKeysBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    private void applyThemeChrome() {
+        if (currentTheme == null) return;
+        TerminalColors.COLOR_SCHEME.updateWith(currentTheme.toTermuxProperties());
+        for (SessionTab tab : tabs) {
+            if (tab.session != null && tab.session.getEmulator() != null) {
+                tab.session.getEmulator().mColors.reset();
+            }
+        }
 
-        setContentView(root);
+        getWindow().getDecorView().setBackgroundColor(currentTheme.bg);
+        getWindow().setStatusBarColor(currentTheme.surface);
+        getWindow().setNavigationBarColor(currentTheme.surface);
+        WindowInsetsControllerCompat insetsCtrl = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (insetsCtrl != null) {
+            insetsCtrl.setAppearanceLightStatusBars(currentTheme.lightStatusBar);
+            insetsCtrl.setAppearanceLightNavigationBars(currentTheme.lightStatusBar);
+        }
+
+        if (rootLayout != null) rootLayout.setBackgroundColor(currentTheme.bg);
         View contentView = getWindow().getDecorView().findViewById(android.R.id.content);
-        final View insetTarget = contentView != null ? contentView : root;
-        insetTarget.setBackgroundColor(0xFF181818);
+        if (contentView != null) contentView.setBackgroundColor(currentTheme.bg);
+
+        if (toolbar != null) {
+            toolbar.setBackgroundColor(currentTheme.surface);
+            toolbar.setTitleTextColor(currentTheme.fg);
+            toolbar.setSubtitleTextColor(currentTheme.fgMuted);
+        }
+        if (tabStripScroll != null) tabStripScroll.setBackgroundColor(currentTheme.surface);
+        if (statusStrip != null) statusStrip.setBackgroundColor(currentTheme.surface);
+        if (timerTv != null) timerTv.setTextColor(currentTheme.fgMuted);
+        if (terminalContainer != null) terminalContainer.setBackgroundColor(currentTheme.bg);
+        if (divider1 != null) divider1.setBackgroundColor(currentTheme.divider);
+        if (inputBarView != null) inputBarView.setBackgroundColor(currentTheme.surface);
+        if (extraKeysView != null) extraKeysView.setBackgroundColor(currentTheme.surface);
+        if (cmdInput != null) {
+            cmdInput.setTextColor(currentTheme.fg);
+            cmdInput.setHintTextColor(currentTheme.fgMuted);
+            GradientDrawable inputBg = new GradientDrawable();
+            inputBg.setColor(currentTheme.bg);
+            inputBg.setCornerRadius(6 * getResources().getDisplayMetrics().density);
+            inputBg.setStroke(Math.max(1, (int) getResources().getDisplayMetrics().density), currentTheme.divider);
+            cmdInput.setBackground(inputBg);
+        }
+        if (rerunBtn != null) {
+            rerunBtn.setBackgroundColor(currentTheme.accent);
+            rerunBtn.setTextColor(Color.WHITE);
+        }
+
+        applyBarVisibility();
+        rebuildTabStrip();
+        updateStatusStrip();
+        if (terminalView != null) {
+            terminalView.onScreenUpdated();
+            terminalView.invalidate();
+        }
+    }
+
+    private void setupInsetsHandling() {
+        float density = getResources().getDisplayMetrics().density;
+        View contentView = getWindow().getDecorView().findViewById(android.R.id.content);
+        final View insetTarget = contentView != null ? contentView : rootLayout;
         if (contentView != null) {
-            root.setPadding(0, 0, 0, 0);
+            rootLayout.setPadding(0, 0, 0, 0);
         }
         ViewCompat.setOnApplyWindowInsetsListener(insetTarget, (v, windowInsets) -> {
             applySafeInsets(v, windowInsets);
@@ -223,7 +511,7 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
             @NonNull
             @Override
             public WindowInsetsCompat onProgress(@NonNull WindowInsetsCompat insets,
-                                                 @NonNull java.util.List<WindowInsetsAnimationCompat> runningAnimations) {
+                                                 @NonNull List<WindowInsetsAnimationCompat> runningAnimations) {
                 applySafeInsets(insetTarget, insets);
                 return insets;
             }
@@ -235,23 +523,19 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
             public void onGlobalLayout() {
                 WindowInsetsCompat rootInsets = ViewCompat.getRootWindowInsets(insetTarget);
                 if (rootInsets != null) {
-                    int applied = applySafeInsets(insetTarget, rootInsets);
-                    lastBottomPad = applied;
+                    lastBottomPad = applySafeInsets(insetTarget, rootInsets);
                     return;
                 }
                 int[] loc = new int[2];
                 insetTarget.getLocationInWindow(loc);
                 Rect r = new Rect();
                 insetTarget.getWindowVisibleDisplayFrame(r);
-                int targetBottom = loc[1] + insetTarget.getHeight();
-                int overlap = targetBottom - r.bottom;
+                int overlap = (loc[1] + insetTarget.getHeight()) - r.bottom;
                 if (overlap > (int) (100 * density)) {
                     if (lastBottomPad != overlap) {
                         lastBottomPad = overlap;
-                        insetTarget.setPadding(insetTarget.getPaddingLeft(), insetTarget.getPaddingTop(), insetTarget.getPaddingRight(), overlap);
-                        if (isScriptMode && scriptScrollView != null) {
-                            scrollScriptToBottom();
-                        }
+                        insetTarget.setPadding(insetTarget.getPaddingLeft(), insetTarget.getPaddingTop(),
+                                insetTarget.getPaddingRight(), overlap);
                     }
                 } else if (lastBottomPad > 0) {
                     lastBottomPad = 0;
@@ -260,16 +544,6 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
             }
         });
         ViewCompat.requestApplyInsets(insetTarget);
-
-        if (isScriptMode && savedInstanceState != null && savedInstanceState.getBoolean(STATE_SCRIPT_STARTED, false)) {
-            scriptStarted = true;
-            if (scriptOutputView != null) {
-                CharSequence savedOutput = savedInstanceState.getCharSequence(STATE_SCRIPT_OUTPUT);
-                if (savedOutput != null) scriptOutputView.setText(savedOutput);
-            }
-        } else {
-            initTerminalSession();
-        }
     }
 
     private int applySafeInsets(View insetTarget, WindowInsetsCompat windowInsets) {
@@ -295,73 +569,72 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
                 || insetTarget.getPaddingBottom() != bottomPad) {
             insetTarget.setPadding(sys.left, topPad, sys.right, bottomPad);
         }
-        if (isScriptMode && scriptScrollView != null && ime.bottom > 0) {
-            scrollScriptToBottom();
-        }
         return bottomPad;
     }
 
-    private void scrollScriptToBottom() {
-        if (scriptScrollView == null) return;
-        final boolean hadInputFocus = cmdInput != null && cmdInput.hasFocus();
-        scriptScrollView.post(() -> {
-            if (scriptScrollView == null || scriptScrollView.getChildCount() == 0) return;
-            View child = scriptScrollView.getChildAt(0);
-            int bottom = Math.max(0, child.getBottom() + scriptScrollView.getPaddingBottom() - scriptScrollView.getHeight());
-            scriptScrollView.scrollTo(0, bottom);
-            if (hadInputFocus && cmdInput != null && !cmdInput.hasFocus()) {
-                cmdInput.requestFocus();
+    private void setupBackPressGuard() {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (hasRunningSessions()) {
+                    MaterialAlertDialogBuilder b = BaseDialog.builder(TerminalActivity.this)
+                            .setTitle(R.string.terminal_exit_running_title)
+                            .setMessage(R.string.terminal_exit_running_msg)
+                            .setPositiveButton(R.string.exit, (d, w) -> finish())
+                            .setNegativeButton(android.R.string.cancel, null);
+                    DialogUtil.showHorizontal(b);
+                } else {
+                    finish();
+                }
             }
         });
     }
 
+    private boolean hasRunningSessions() {
+        for (SessionTab tab : tabs) {
+            if (!tab.finished) {
+                if (tab.shizukuProcess != null && isProcessAlive(tab.shizukuProcess)) return true;
+                if (tab.session != null && tab.session.isRunning()) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isProcessAlive(Process p) {
+        try {
+            p.exitValue();
+            return false;
+        } catch (IllegalThreadStateException e) {
+            return true;
+        }
+    }
+
     private View buildInputBar() {
+        float d = getResources().getDisplayMetrics().density;
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(0xFF252526);
-        int padH = (int) (6 * getResources().getDisplayMetrics().density);
-        int padV = (int) (4 * getResources().getDisplayMetrics().density);
-        bar.setPadding(padH, padV, padH, padV);
+        bar.setPadding((int) (6 * d), (int) (4 * d), (int) (6 * d), (int) (4 * d));
 
         cmdInput = new EditText(this);
         cmdInput.setHint(R.string.terminal_input_hint);
-        cmdInput.setHintTextColor(0xFF888888);
-        cmdInput.setTextColor(Color.WHITE);
         cmdInput.setTextSize(13f);
+        cmdInput.setTypeface(Typeface.MONOSPACE);
         cmdInput.setSingleLine(true);
         cmdInput.setImeOptions(EditorInfo.IME_ACTION_SEND);
+        cmdInput.setPadding((int) (8 * d), (int) (6 * d), (int) (8 * d), (int) (6 * d));
 
-        GradientDrawable inputBg = new GradientDrawable();
-        inputBg.setColor(0xFF1E1E1E);
-        inputBg.setCornerRadius(4 * getResources().getDisplayMetrics().density);
-        inputBg.setStroke((int) (1 * getResources().getDisplayMetrics().density), 0xFF3E3E42);
-        cmdInput.setBackground(inputBg);
-
-        int editPadH = (int) (8 * getResources().getDisplayMetrics().density);
-        int editPadV = (int) (6 * getResources().getDisplayMetrics().density);
-        cmdInput.setPadding(editPadH, editPadV, editPadH, editPadV);
-
-        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        inputLp.setMargins(0, 0, (int) (4 * getResources().getDisplayMetrics().density), 0);
+        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        inputLp.setMarginEnd((int) (4 * d));
         bar.addView(cmdInput, inputLp);
 
-        MaterialButton sendBtn = createBarButton(getString(R.string.terminal_send), 0xFF007ACC, v -> sendCurrentInput());
-        bar.addView(sendBtn);
+        bar.addView(createBarButton("\u2191", 0xFF3A3F54, v -> browseInputHistory(-1)));
+        bar.addView(createBarButton(getString(R.string.terminal_send), 0xFF2F7CF6, v -> sendCurrentInput()));
+        bar.addView(createBarButton("\u21B5", 0xFF3A3F54, v -> writeToActiveSession("\r")));
 
-        MaterialButton enterBtn = createBarButton("↵", 0xFF3E3E42, v -> {
-            if (terminalSession != null) {
-                terminalSession.write("\r");
-            }
-        });
-        bar.addView(enterBtn);
-
-        MaterialButton interruptBtn = createBarButton(getString(R.string.terminal_interrupt), 0xFF5A1E1E, v -> {
-            if (terminalSession != null) {
-                terminalSession.write(new byte[]{3}, 0, 1); // Ctrl+C
-            }
-        });
-        interruptBtn.setTextColor(0xFFFF7B72);
+        MaterialButton interruptBtn = createBarButton("Ctrl+C", 0xFF5A1E1E, v -> writeControlByte((byte) 3));
+        interruptBtn.setTextColor(0xFFFF8A80);
         bar.addView(interruptBtn);
 
         cmdInput.setOnEditorActionListener((v, actionId, event) -> {
@@ -372,111 +645,135 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
             }
             return false;
         });
-
         return bar;
+    }
+
+    private void browseInputHistory(int delta) {
+        if (inputHistory.isEmpty() || cmdInput == null) return;
+        if (inputHistoryIdx < 0) {
+            inputHistoryIdx = inputHistory.size() - 1;
+        } else {
+            inputHistoryIdx = Math.max(0, Math.min(inputHistory.size() - 1, inputHistoryIdx + delta));
+        }
+        String h = inputHistory.get(inputHistoryIdx);
+        cmdInput.setText(h);
+        cmdInput.setSelection(h.length());
     }
 
     private void sendCurrentInput() {
         if (cmdInput == null) return;
         String text = cmdInput.getText().toString();
-        if (terminalSession != null) {
-            terminalSession.write(text + "\r");
+        if (!text.isEmpty() && (inputHistory.isEmpty() || !text.equals(inputHistory.get(inputHistory.size() - 1)))) {
+            inputHistory.add(text);
+            if (inputHistory.size() > 50) inputHistory.remove(0);
         }
+        inputHistoryIdx = -1;
+        writeToActiveSession(text + "\r");
         cmdInput.setText("");
     }
 
     private MaterialButton createBarButton(String text, int bgColor, View.OnClickListener listener) {
+        float d = getResources().getDisplayMetrics().density;
         MaterialButton btn = new MaterialButton(this);
         btn.setText(text);
-        btn.setTextSize(12f);
+        btn.setTextSize(11.5f);
+        btn.setAllCaps(false);
         btn.setTextColor(Color.WHITE);
         btn.setBackgroundColor(bgColor);
-        btn.setCornerRadius((int) (4 * getResources().getDisplayMetrics().density));
-        int padH = (int) (10 * getResources().getDisplayMetrics().density);
-        int padV = (int) (4 * getResources().getDisplayMetrics().density);
-        btn.setPadding(padH, padV, padH, padV);
+        btn.setCornerRadius((int) (5 * d));
+        btn.setInsetTop(0);
+        btn.setInsetBottom(0);
+        btn.setPadding((int) (8 * d), (int) (4 * d), (int) (8 * d), (int) (4 * d));
         btn.setMinimumWidth(0);
         btn.setMinWidth(0);
-        btn.setMinimumHeight(0);
-        btn.setMinHeight(0);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins((int) (2 * getResources().getDisplayMetrics().density), 0, (int) (2 * getResources().getDisplayMetrics().density), 0);
+        btn.setMinimumHeight((int) (32 * d));
+        btn.setMinHeight((int) (32 * d));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins((int) (2 * d), 0, (int) (2 * d), 0);
         btn.setLayoutParams(lp);
         btn.setOnClickListener(listener);
         return btn;
     }
 
     private View buildExtraKeysBar() {
-        float density = getResources().getDisplayMetrics().density;
+        float d = getResources().getDisplayMetrics().density;
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
-        container.setBackgroundColor(0xFF2D2D30);
-        int pad = (int) (4 * density);
+        int pad = (int) (4 * d);
         container.setPadding(pad, pad, pad, pad);
 
+        HorizontalScrollView scroll1 = new HorizontalScrollView(this);
+        scroll1.setHorizontalScrollBarEnabled(false);
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
+        scroll1.addView(row1);
+
+        HorizontalScrollView scroll2 = new HorizontalScrollView(this);
+        scroll2.setHorizontalScrollBarEnabled(false);
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
+        scroll2.addView(row2);
 
-        ctrlBtn = createKeyButton("CTRL", v -> {
+        ctrlBtn = createExtraKey("CTRL", d, v -> {
             ctrlDown = !ctrlDown;
             updateKeyToggleState(ctrlBtn, ctrlDown);
         });
-        altBtn = createKeyButton("ALT", v -> {
+        altBtn = createExtraKey("ALT", d, v -> {
             altDown = !altDown;
             updateKeyToggleState(altBtn, altDown);
         });
 
-        row1.addView(createKeyButton("ESC", v -> sendKey(KeyEvent.KEYCODE_ESCAPE)));
-        row1.addView(createKeyButton("TAB", v -> sendKey(KeyEvent.KEYCODE_TAB)));
+        row1.addView(createExtraKey("ESC", d, v -> sendSpecialKey(TerminalKeyMapper.Key.ESC)));
+        row1.addView(createExtraKey("TAB", d, v -> sendSpecialKey(TerminalKeyMapper.Key.TAB)));
         row1.addView(ctrlBtn);
         row1.addView(altBtn);
-        row1.addView(createKeyButton("\u2191", v -> sendKey(KeyEvent.KEYCODE_DPAD_UP)));
-        row1.addView(createKeyButton("\u2193", v -> sendKey(KeyEvent.KEYCODE_DPAD_DOWN)));
+        row1.addView(createExtraKey("\u2191", d, v -> sendSpecialKey(TerminalKeyMapper.Key.UP)));
+        row1.addView(createExtraKey("\u2193", d, v -> sendSpecialKey(TerminalKeyMapper.Key.DOWN)));
+        row1.addView(createExtraKey("\u2190", d, v -> sendSpecialKey(TerminalKeyMapper.Key.LEFT)));
+        row1.addView(createExtraKey("\u2192", d, v -> sendSpecialKey(TerminalKeyMapper.Key.RIGHT)));
+        row1.addView(createExtraKey("HOME", d, v -> sendSpecialKey(TerminalKeyMapper.Key.HOME)));
+        row1.addView(createExtraKey("END", d, v -> sendSpecialKey(TerminalKeyMapper.Key.END)));
+        row1.addView(createExtraKey("PGUP", d, v -> sendSpecialKey(TerminalKeyMapper.Key.PGUP)));
+        row1.addView(createExtraKey("PGDN", d, v -> sendSpecialKey(TerminalKeyMapper.Key.PGDN)));
 
-        row2.addView(createKeyButton("\u2190", v -> sendKey(KeyEvent.KEYCODE_DPAD_LEFT)));
-        row2.addView(createKeyButton("\u2192", v -> sendKey(KeyEvent.KEYCODE_DPAD_RIGHT)));
-        row2.addView(createKeyButton("Ctrl+C", v -> {
-            if (terminalSession != null) terminalSession.write(new byte[]{3}, 0, 1);
-        }));
-        row2.addView(createKeyButton("Ctrl+D", v -> {
-            if (terminalSession != null) terminalSession.write(new byte[]{4}, 0, 1);
-        }));
-        row2.addView(createKeyButton("Ctrl+L", v -> {
-            if (terminalSession != null) terminalSession.write(new byte[]{12}, 0, 1);
-        }));
+        row2.addView(createExtraKey("Ctrl+C", d, v -> writeControlByte((byte) 3)));
+        row2.addView(createExtraKey("Ctrl+D", d, v -> writeControlByte((byte) 4)));
+        row2.addView(createExtraKey("Ctrl+Z", d, v -> writeControlByte((byte) 26)));
+        row2.addView(createExtraKey("Ctrl+L", d, v -> writeControlByte((byte) 12)));
+        String[] syms = new String[]{"/", "-", "|", "~", "$", "\"", "'", "&"};
+        for (String s : syms) {
+            row2.addView(createExtraKey(s, d, v -> writeToActiveSession(s)));
+        }
 
-        LinearLayout.LayoutParams row1Lp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams r1Lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        row1Lp.setMargins(0, 0, 0, (int) (3 * density));
-        container.addView(row1, row1Lp);
-        container.addView(row2, new LinearLayout.LayoutParams(
+        r1Lp.bottomMargin = (int) (3 * d);
+        container.addView(scroll1, r1Lp);
+        container.addView(scroll2, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return container;
     }
 
-    private MaterialButton createKeyButton(String text, View.OnClickListener listener) {
-        float density = getResources().getDisplayMetrics().density;
+    private MaterialButton createExtraKey(String text, float d, View.OnClickListener listener) {
         MaterialButton btn = new MaterialButton(this);
         btn.setText(text);
-        btn.setTextSize(13f);
+        btn.setTextSize(12f);
+        btn.setAllCaps(false);
         btn.setTextColor(Color.WHITE);
-        btn.setBackgroundColor(0xFF3E3E42);
-        btn.setCornerRadius((int) (5 * density));
+        btn.setBackgroundColor(0xFF32364A);
+        btn.setCornerRadius((int) (5 * d));
         btn.setInsetTop(0);
         btn.setInsetBottom(0);
-        int padH = (int) (6 * density);
-        int padV = (int) (7 * density);
-        btn.setPadding(padH, padV, padH, padV);
-        btn.setMinimumWidth(0);
-        btn.setMinWidth(0);
-        btn.setMinimumHeight((int) (36 * density));
-        btn.setMinHeight((int) (36 * density));
+        btn.setPadding((int) (10 * d), (int) (5 * d), (int) (10 * d), (int) (5 * d));
+        btn.setMinimumWidth((int) (42 * d));
+        btn.setMinWidth((int) (42 * d));
+        btn.setMinimumHeight((int) (33 * d));
+        btn.setMinHeight((int) (33 * d));
         btn.setSingleLine(true);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        int marginH = (int) (2 * density);
-        lp.setMargins(marginH, 0, marginH, 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins((int) (2 * d), 0, (int) (2 * d), 0);
         btn.setLayoutParams(lp);
         btn.setOnClickListener(listener);
         return btn;
@@ -484,297 +781,999 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
 
     private void updateKeyToggleState(MaterialButton btn, boolean active) {
         if (btn == null) return;
-        if (active) {
-            btn.setBackgroundColor(0xFF007ACC);
-            btn.setTextColor(Color.WHITE);
-        } else {
-            btn.setBackgroundColor(0xFF3E3E42);
-            btn.setTextColor(Color.WHITE);
+        int activeBg = currentTheme != null ? currentTheme.accent : 0xFF007ACC;
+        btn.setBackgroundColor(active ? activeBg : 0xFF32364A);
+        btn.setTextColor(Color.WHITE);
+    }
+
+    private void sendSpecialKey(TerminalKeyMapper.Key key) {
+        String seq = TerminalKeyMapper.escapeSequenceFor(key, ctrlDown, altDown);
+        if (ctrlDown) {
+            ctrlDown = false;
+            updateKeyToggleState(ctrlBtn, false);
+        }
+        if (altDown) {
+            altDown = false;
+            updateKeyToggleState(altBtn, false);
+        }
+        writeToActiveSession(seq);
+    }
+
+    private void writeControlByte(byte b) {
+        SessionTab tab = activeTab();
+        if (tab == null) return;
+        if (tab.shizukuProcess != null && tab.shizukuStdin != null) {
+            if (b == 3) {
+                try {
+                    tab.shizukuProcess.destroy();
+                } catch (Throwable ignored) {}
+                appendRawToEmulator(tab, "\r\n\u001B[1;31m^C [Interrupted]\u001B[0m\r\n");
+            } else {
+                shizukuExecutor.execute(() -> {
+                    try {
+                        tab.shizukuStdin.write(b);
+                        tab.shizukuStdin.flush();
+                    } catch (Throwable ignored) {}
+                });
+            }
+            return;
+        }
+        if (tab.session != null) {
+            tab.session.write(new byte[]{b}, 0, 1);
         }
     }
 
-    private void sendKey(int keyCode) {
-        if (terminalView != null && terminalSession != null) {
-            long now = System.currentTimeMillis();
-            KeyEvent down = new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0);
-            KeyEvent up = new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0);
-            terminalView.onKeyDown(keyCode, down);
-            terminalView.onKeyUp(keyCode, up);
+    private void writeToActiveSession(String text) {
+        SessionTab tab = activeTab();
+        if (tab == null || text == null) return;
+        if (tab.shizukuProcess != null && tab.shizukuStdin != null) {
+            final String send = text.replace('\r', '\n');
+            shizukuExecutor.execute(() -> {
+                try {
+                    tab.shizukuStdin.write(send.getBytes(StandardCharsets.UTF_8));
+                    tab.shizukuStdin.flush();
+                } catch (Throwable ignored) {}
+            });
+            return;
+        }
+        if (tab.session != null) {
+            tab.session.write(text);
         }
     }
 
-    private void initTerminalSession() {
-        if (terminalSession != null) return;
-        scriptStarted = true;
-        Intent intent = getIntent();
+    // --- Tab & Session Lifecycle ---
+
+    @Nullable
+    private SessionTab activeTab() {
+        if (activeTabIndex >= 0 && activeTabIndex < tabs.size()) {
+            return tabs.get(activeTabIndex);
+        }
+        return null;
+    }
+
+    private SessionTab createTabFromIntent(@Nullable Intent intent) {
         String initialCmd = intent != null ? intent.getStringExtra(EXTRA_INITIAL_COMMAND) : null;
         String scriptPath = intent != null ? intent.getStringExtra(EXTRA_SCRIPT_PATH) : null;
+        String scriptName = intent != null ? intent.getStringExtra(EXTRA_SCRIPT_NAME) : null;
         String workingDir = intent != null ? intent.getStringExtra(EXTRA_WORKING_DIR) : null;
         boolean asRoot = intent != null && intent.getBooleanExtra(EXTRA_RUN_AS_ROOT, false);
+        String execMode = intent != null ? intent.getStringExtra(EXTRA_EXEC_MODE) : null;
+        String interpreter = intent != null ? intent.getStringExtra(EXTRA_INTERPRETER) : TerminalPrefs.INTERP_AUTO;
+        String scriptArgs = intent != null ? intent.getStringExtra(EXTRA_SCRIPT_ARGS) : "";
+        String scriptEnv = intent != null ? intent.getStringExtra(EXTRA_SCRIPT_ENV) : "";
+        boolean keepShell = intent != null && intent.getBooleanExtra(EXTRA_KEEP_SHELL, false);
 
-        if (workingDir == null || !new File(workingDir).isDirectory()) {
-            if (scriptPath != null) {
-                File sf = new File(scriptPath);
-                if (sf.getParentFile() != null && sf.getParentFile().isDirectory()) {
-                    workingDir = sf.getParent();
-                }
+        if (TextUtils.isEmpty(execMode)) {
+            if (asRoot) {
+                execMode = TerminalPrefs.MODE_ROOT;
+            } else if (PrivilegeManager.Root.isRootMode(this) && PrivilegeManager.Root.isRootAvailable(this)) {
+                execMode = TerminalPrefs.MODE_ROOT;
+            } else {
+                execMode = TerminalPrefs.MODE_STANDARD;
             }
         }
-        if (workingDir == null || !new File(workingDir).isDirectory()) {
-            File ext = Environment.getExternalStorageDirectory();
-            workingDir = (ext != null && ext.exists()) ? ext.getAbsolutePath() : getFilesDir().getAbsolutePath();
-        }
+        if (TextUtils.isEmpty(interpreter)) interpreter = TerminalPrefs.INTERP_AUTO;
+        if (scriptArgs == null) scriptArgs = "";
+        if (scriptEnv == null) scriptEnv = "";
 
-        String execScriptPath = scriptPath;
+        boolean isScript = !TextUtils.isEmpty(scriptPath);
+        workingDir = resolveWorkingDir(workingDir, scriptPath);
+        String title = isScript
+                ? (!TextUtils.isEmpty(scriptName) ? scriptName : new File(scriptPath).getName())
+                : (TerminalPrefs.MODE_ROOT.equals(execMode) ? "Root #" + nextTabId : "Shell #" + nextTabId);
+
+        SessionTab tab = new SessionTab(
+                nextTabId++, title, execMode, isScript, scriptPath, scriptName,
+                workingDir, initialCmd, interpreter, scriptArgs, scriptEnv, keepShell
+        );
+        startSessionForTab(tab);
+        return tab;
+    }
+
+    private String resolveWorkingDir(@Nullable String workingDir, @Nullable String scriptPath) {
+        if (workingDir != null && new File(workingDir).isDirectory()) return workingDir;
         if (scriptPath != null) {
-            try {
-                File sf = new File(scriptPath);
-                if (sf.exists() && sf.canRead()) {
-                    byte[] head = new byte[(int) Math.min(sf.length(), 65536)];
-                    try (FileInputStream fis = new FileInputStream(sf)) {
-                        int read = fis.read(head);
-                        boolean isBinary = read >= 4 && head[0] == 0x7f && head[1] == 'E' && head[2] == 'L' && head[3] == 'F';
-                        boolean hasCr = false;
-                        for (int i = 0; i < read && !isBinary; i++) {
-                            if (head[i] == 0) {
-                                isBinary = true;
-                                break;
-                            }
-                            if (head[i] == '\r') {
-                                hasCr = true;
-                            }
-                        }
-                        if (hasCr && !isBinary) {
-                            File sanitizedDir = new File(getCacheDir(), "sanitized_scripts");
-                            sanitizedDir.mkdirs();
-                            File sanitizedFile = new File(sanitizedDir, sf.getName());
-                            try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(sf), StandardCharsets.UTF_8));
-                                 BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(sanitizedFile), StandardCharsets.UTF_8))) {
-                                String line;
-                                while ((line = reader.readLine()) != null) {
-                                    writer.write(line);
-                                    writer.write("\n");
-                                }
-                            }
-                            sanitizedFile.setReadable(true, false);
-                            sanitizedFile.setExecutable(true, false);
-                            execScriptPath = sanitizedFile.getAbsolutePath();
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {
+            File sf = new File(scriptPath);
+            if (sf.getParentFile() != null && sf.getParentFile().isDirectory()) {
+                return sf.getParent();
             }
         }
+        File ext = Environment.getExternalStorageDirectory();
+        return (ext != null && ext.exists()) ? ext.getAbsolutePath() : getFilesDir().getAbsolutePath();
+    }
 
-        String shellExecutable = "/system/bin/sh";
+    private void startSessionForTab(SessionTab tab) {
+        tab.startTimeMs = System.currentTimeMillis();
+        tab.endTimeMs = 0L;
+        tab.finished = false;
+        tab.exitCode = 0;
+
+        String execScriptPath = tab.scriptPath;
+        if (tab.isScript && tab.scriptPath != null) {
+            execScriptPath = sanitizeScriptIfNeeded(tab.scriptPath);
+        }
+
+        if (TerminalPrefs.MODE_SHIZUKU.equals(tab.mode) && PrivilegeManager.Shizuku.ready()) {
+            startShizukuTab(tab, execScriptPath);
+            return;
+        }
+
+        boolean useRoot = TerminalPrefs.MODE_ROOT.equals(tab.mode)
+                && RootManager.getInstance(this).isRootAvailable();
+
+        String shellExecutable;
         String[] shellArgs;
 
-        if (scriptPath != null && !scriptPath.isEmpty()) {
-            String quotedScript = ShellQuote.escapeShellArg(execScriptPath);
-            String scriptCmd = "if cd " + ShellQuote.escapeShellArg(workingDir) + " 2>/dev/null; then :; else cd /sdcard 2>/dev/null || cd /; fi; "
-                    + "_s=" + quotedScript + "; "
-                    + "if [ \"$(dd if=\"$_s\" bs=4 count=1 2>/dev/null)\" = \"$(printf '\\177ELF')\" ]; then "
-                    + "chmod +x \"$_s\" 2>/dev/null; "
-                    + "if [ -x \"$_s\" ]; then ( \"$_s\" ); _ret=$?; else _ret=126; fi; "
-                    + "if [ $_ret -eq 126 ]; then "
-                    + "_tmp=\"/data/local/tmp/.mp_exec_$$\"; "
-                    + "if cp \"$_s\" \"$_tmp\" 2>/dev/null && chmod 755 \"$_tmp\" 2>/dev/null; then ( \"$_tmp\" ); _ret=$?; rm -f \"$_tmp\" 2>/dev/null; fi; "
-                    + "fi; "
-                    + "else "
-                    + "_sh=/system/bin/sh; "
-                    + "_sb=$(head -n 1 \"$_s\" 2>/dev/null); "
-                    + "case \"$_sb\" in \\#*bash*) command -v bash >/dev/null 2>&1 && _sh=bash;; \\#*zsh*) command -v zsh >/dev/null 2>&1 && _sh=zsh;; esac; "
-                    + "( \"$_sh\" \"$_s\" ); _ret=$?; "
-                    + "fi; "
-                    + "printf '\\n\\033[1;32m--------------------------------\\033[0m\\n\\033[1;33m[进程已结束，退出代码: %s]\\033[0m\\n[按回车键或点击退出按钮关闭]\\n' \"$_ret\"; read _done";
-
-            if (asRoot && RootManager.getInstance(this).isRootAvailable()) {
+        if (tab.isScript && execScriptPath != null) {
+            String scriptCmd = buildScriptCommand(execScriptPath, tab);
+            if (useRoot) {
                 shellExecutable = RootManager.getInstance(this).suBinary();
-                shellArgs = new String[]{shellExecutable, "-c", scriptCmd};
+                String nsWrapped = wrapWithMountNamespace(scriptCmd);
+                shellArgs = new String[]{shellExecutable, "-c", nsWrapped};
             } else {
                 shellExecutable = "/system/bin/sh";
                 shellArgs = new String[]{shellExecutable, "-c", scriptCmd};
             }
         } else {
-            if (asRoot && RootManager.getInstance(this).isRootAvailable()) {
+            if (useRoot) {
                 shellExecutable = RootManager.getInstance(this).suBinary();
-                if (initialCmd != null && !initialCmd.isEmpty()) {
-                    shellArgs = new String[]{shellExecutable, "-c", "cd " + ShellQuote.escapeShellArg(workingDir) + " && " + initialCmd + "; exec /system/bin/sh"};
+                if (!TextUtils.isEmpty(tab.initialCommand)) {
+                    String cmd = "cd " + ShellQuote.escapeShellArg(tab.workingDir) + " 2>/dev/null; "
+                            + tab.initialCommand + "; exec /system/bin/sh -i";
+                    shellArgs = new String[]{shellExecutable, "-c", wrapWithMountNamespace(cmd)};
                 } else {
-                    shellArgs = new String[]{shellExecutable};
+                    String cmd = "cd " + ShellQuote.escapeShellArg(tab.workingDir) + " 2>/dev/null; exec /system/bin/sh -i";
+                    shellArgs = new String[]{shellExecutable, "-c", wrapWithMountNamespace(cmd)};
                 }
             } else {
                 shellExecutable = "/system/bin/sh";
-                if (initialCmd != null && !initialCmd.isEmpty()) {
-                    shellArgs = new String[]{shellExecutable, "-c", "cd " + ShellQuote.escapeShellArg(workingDir) + " && " + initialCmd + "; exec /system/bin/sh"};
+                if (!TextUtils.isEmpty(tab.initialCommand)) {
+                    shellArgs = new String[]{shellExecutable, "-c",
+                            "cd " + ShellQuote.escapeShellArg(tab.workingDir) + " 2>/dev/null; "
+                                    + tab.initialCommand + "; exec /system/bin/sh -i"};
                 } else {
                     shellArgs = new String[]{shellExecutable, "-i"};
                 }
             }
         }
 
-        Map<String, String> env = new HashMap<>(System.getenv());
-        env.put("TERM", "xterm-256color");
-        env.put("HOME", getFilesDir().getAbsolutePath());
-        env.put("TMPDIR", getCacheDir().getAbsolutePath());
-        if (!env.containsKey("LANG")) {
-            env.put("LANG", "C.UTF-8");
-        }
-        String basePath = System.getenv("PATH");
-        String extraPath = "/data/adb/magisk:/data/adb/ksu/bin:/data/adb/ap/bin:/system/bin:/system/xbin:/vendor/bin:/data/local/tmp";
-        env.put("PATH", (basePath != null && !basePath.isEmpty()) ? (basePath + ":" + extraPath) : extraPath);
-        if (scriptPath != null) {
-            env.put("MP_SCRIPT", scriptPath);
-        }
-
-        String[] envArray = new String[env.size()];
-        int idx = 0;
-        for (Map.Entry<String, String> entry : env.entrySet()) {
-            envArray[idx++] = entry.getKey() + "=" + entry.getValue();
-        }
-
-        String safeCwd = workingDir;
+        String[] envArray = buildEnvironment(tab);
+        String safeCwd = tab.workingDir;
         try {
-            File wd = new File(workingDir);
+            File wd = new File(safeCwd);
             if (!wd.isDirectory() || !wd.canRead()) {
                 safeCwd = getFilesDir().getAbsolutePath();
             }
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
             safeCwd = getFilesDir().getAbsolutePath();
         }
 
         try {
-            terminalSession = new TerminalSession(
-                    shellExecutable,
-                    safeCwd,
-                    shellArgs,
+            tab.session = new TerminalSession(
+                    shellExecutable, safeCwd, shellArgs, envArray, null, this);
+        } catch (Throwable t) {
+            MpFeedback.show(this, "Terminal launch failed: " + t.getMessage(), null);
+        }
+    }
+
+    private void startShizukuTab(SessionTab tab, @Nullable String execScriptPath) {
+        // Host PTY running a quiet holder so TerminalView renders ANSI colors natively.
+        String[] envArray = buildEnvironment(tab);
+        try {
+            tab.session = new TerminalSession(
+                    "/system/bin/sh",
+                    getFilesDir().getAbsolutePath(),
+                    new String[]{"/system/bin/sh", "-c", "stty -echo 2>/dev/null; while true; do sleep 3600; done"},
                     envArray,
                     null,
                     this
             );
-            if (isScriptMode) {
-                terminalSession.initializeEmulator(120, 40);
-            } else if (terminalView != null) {
-                terminalView.attachSession(terminalSession);
-            }
         } catch (Throwable t) {
-            io.github.abdurazaaqmohammed.ui.common.components.MpFeedback.show(this,
-                    "Terminal launch failed: " + t.getMessage(), null);
+            MpFeedback.show(this, "Shizuku terminal init failed: " + t.getMessage(), null);
+            return;
+        }
+
+        final String cmdToRun;
+        if (tab.isScript && execScriptPath != null) {
+            cmdToRun = buildScriptCommand(execScriptPath, tab);
+        } else if (!TextUtils.isEmpty(tab.initialCommand)) {
+            cmdToRun = "cd " + ShellQuote.escapeShellArg(tab.workingDir) + " 2>/dev/null; " + tab.initialCommand;
+        } else {
+            cmdToRun = "cd " + ShellQuote.escapeShellArg(tab.workingDir) + " 2>/dev/null; /system/bin/sh";
+        }
+
+        shizukuExecutor.execute(() -> {
+            int exit = -1;
+            try {
+                ShellSession shizuku = PrivilegeManager.shizukuExplicit();
+                Process proc = shizuku.startProcess(cmdToRun);
+                if (proc != null) {
+                    tab.shizukuProcess = proc;
+                    tab.shizukuStdin = proc.getOutputStream();
+                    Thread outPump = pumpStreamToEmulator(tab, proc.getInputStream());
+                    Thread errPump = pumpStreamToEmulator(tab, proc.getErrorStream());
+                    outPump.start();
+                    errPump.start();
+                    exit = proc.waitFor();
+                    try { outPump.join(1000); } catch (InterruptedException ignored) {}
+                    try { errPump.join(1000); } catch (InterruptedException ignored) {}
+                } else {
+                    ShellSession.Result res = shizuku.exec(cmdToRun, 300);
+                    if (res != null) {
+                        if (!TextUtils.isEmpty(res.stdout)) appendRawToEmulator(tab, res.stdout.replace("\n", "\r\n"));
+                        if (!TextUtils.isEmpty(res.stderr)) appendRawToEmulator(tab, "\u001B[31m" + res.stderr.replace("\n", "\r\n") + "\u001B[0m");
+                        exit = res.exitCode;
+                    }
+                }
+            } catch (Throwable e) {
+                appendRawToEmulator(tab, "\r\n\u001B[1;31m[Shizuku Error] " + e.getMessage() + "\u001B[0m\r\n");
+            } finally {
+                tab.shizukuProcess = null;
+                tab.shizukuStdin = null;
+                tab.finished = true;
+                tab.exitCode = exit;
+                tab.endTimeMs = System.currentTimeMillis();
+                final int finalExit = exit;
+                mainHandler.post(() -> {
+                    rebuildTabStrip();
+                    updateStatusStrip();
+                    if (activeTab() == tab && getSupportActionBar() != null) {
+                        getSupportActionBar().setSubtitle("Shizuku · " + TerminalKeyMapper.formatExitBadge(finalExit));
+                    }
+                });
+            }
+        });
+    }
+
+    private Thread pumpStreamToEmulator(SessionTab tab, InputStream is) {
+        return new Thread(() -> {
+            byte[] buf = new byte[4096];
+            try {
+                int n;
+                while ((n = is.read(buf)) != -1) {
+                    String s = new String(buf, 0, n, StandardCharsets.UTF_8).replace("\r\n", "\n").replace("\n", "\r\n");
+                    appendRawToEmulator(tab, s);
+                }
+            } catch (Throwable ignored) {}
+        }, "shizuku-pty-pump");
+    }
+
+    private void appendRawToEmulator(SessionTab tab, String text) {
+        if (text == null || text.isEmpty()) return;
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        mainHandler.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (tab.session != null && tab.session.getEmulator() != null) {
+                tab.session.getEmulator().append(bytes, bytes.length);
+                if (activeTab() == tab && terminalView != null) {
+                    terminalView.onScreenUpdated();
+                }
+            }
+        });
+    }
+
+    private String sanitizeScriptIfNeeded(String scriptPath) {
+        try {
+            File sf = new File(scriptPath);
+            if (!sf.exists() || !sf.canRead()) return scriptPath;
+            byte[] head = new byte[(int) Math.min(sf.length(), 65536)];
+            try (FileInputStream fis = new FileInputStream(sf)) {
+                int read = fis.read(head);
+                if (read <= 0) return scriptPath;
+                if (read >= 4 && head[0] == 0x7f && head[1] == 'E' && head[2] == 'L' && head[3] == 'F') {
+                    return scriptPath;
+                }
+                boolean hasBom = read >= 3 && (head[0] & 0xFF) == 0xEF && (head[1] & 0xFF) == 0xBB && (head[2] & 0xFF) == 0xBF;
+                boolean hasCr = false;
+                for (int i = 0; i < read; i++) {
+                    if (head[i] == 0) return scriptPath; // binary
+                    if (head[i] == '\r') hasCr = true;
+                }
+                if (hasCr || hasBom) {
+                    File sanitizedDir = new File(getCacheDir(), "sanitized_scripts");
+                    sanitizedDir.mkdirs();
+                    File sanitizedFile = new File(sanitizedDir, sf.getName());
+                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(sf), StandardCharsets.UTF_8));
+                         BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(sanitizedFile), StandardCharsets.UTF_8))) {
+                        String line;
+                        boolean first = true;
+                        while ((line = reader.readLine()) != null) {
+                            if (first && line.startsWith("\uFEFF")) {
+                                line = line.substring(1);
+                            }
+                            first = false;
+                            writer.write(line);
+                            writer.write('\n');
+                        }
+                    }
+                    sanitizedFile.setReadable(true, false);
+                    sanitizedFile.setExecutable(true, false);
+                    return sanitizedFile.getAbsolutePath();
+                }
+            }
+        } catch (Throwable ignored) {}
+        return scriptPath;
+    }
+
+    private String buildScriptCommand(String execScriptPath, SessionTab tab) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("if cd ").append(ShellQuote.escapeShellArg(tab.workingDir))
+                .append(" 2>/dev/null; then :; else cd /sdcard 2>/dev/null || cd /; fi; ");
+
+        // Inject custom env vars if provided
+        if (!TextUtils.isEmpty(tab.scriptEnv)) {
+            for (String rawLine : tab.scriptEnv.split("\\r?\\n")) {
+                String line = rawLine.trim();
+                int eq = line.indexOf('=');
+                if (eq > 0) {
+                    String k = line.substring(0, eq).trim();
+                    String v = line.substring(eq + 1);
+                    if (k.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                        sb.append("export ").append(k).append('=').append(ShellQuote.quoteForSh(v)).append("; ");
+                    }
+                }
+            }
+        }
+
+        String quotedScript = ShellQuote.escapeShellArg(execScriptPath);
+        String argsPart = TextUtils.isEmpty(tab.scriptArgs) ? "" : (" " + tab.scriptArgs);
+        sb.append("_s=").append(quotedScript).append("; ");
+        sb.append("printf '\\033[1;36m>>> %s%s\\033[0m\\n' ")
+                .append(ShellQuote.quoteForSh(tab.title))
+                .append(' ')
+                .append(ShellQuote.quoteForSh(argsPart))
+                .append("; ");
+
+        sb.append("if [ \"$(dd if=\"$_s\" bs=4 count=1 2>/dev/null)\" = \"$(printf '\\177ELF')\" ] || [ ")
+                .append(ShellQuote.quoteForSh(tab.interpreter)).append(" = \"direct\" ]; then ")
+                .append("chmod +x \"$_s\" 2>/dev/null; ")
+                .append("if [ -x \"$_s\" ]; then ( \"$_s\"").append(argsPart).append(" ); _ret=$?; else _ret=126; fi; ")
+                .append("if [ $_ret -eq 126 ]; then ")
+                .append("_tmp=\"/data/local/tmp/.mp_exec_$$\"; ")
+                .append("if cp \"$_s\" \"$_tmp\" 2>/dev/null && chmod 755 \"$_tmp\" 2>/dev/null; then ( \"$_tmp\"").append(argsPart).append(" ); _ret=$?; rm -f \"$_tmp\" 2>/dev/null; fi; ")
+                .append("fi; ")
+                .append("else ");
+
+        if (TerminalPrefs.INTERP_AUTO.equals(tab.interpreter)) {
+            sb.append("_sh=/system/bin/sh; ")
+                    .append("_sb=$(head -n 1 \"$_s\" 2>/dev/null); ")
+                    .append("case \"$_sb\" in ")
+                    .append("\\#*bash*) command -v bash >/dev/null 2>&1 && _sh=bash;; ")
+                    .append("\\#*zsh*) command -v zsh >/dev/null 2>&1 && _sh=zsh;; ")
+                    .append("\\#*ash*) command -v ash >/dev/null 2>&1 && _sh=ash;; ")
+                    .append("\\#*mksh*) command -v mksh >/dev/null 2>&1 && _sh=mksh;; ")
+                    .append("\\#*python3*) command -v python3 >/dev/null 2>&1 && _sh=python3;; ")
+                    .append("esac; ");
+        } else {
+            sb.append("_sh=").append(ShellQuote.quoteForSh(tab.interpreter)).append("; ")
+                    .append("if ! command -v \"$_sh\" >/dev/null 2>&1 && [ ! -x \"$_sh\" ]; then ")
+                    .append("printf '\\033[1;33m[Fallback] %s not found, using /system/bin/sh\\033[0m\\n' \"$_sh\"; _sh=/system/bin/sh; fi; ");
+        }
+
+        sb.append("( \"$_sh\" \"$_s\"").append(argsPart).append(" ); _ret=$?; ")
+                .append("fi; ");
+
+        sb.append("if [ $_ret -eq 0 ]; then ")
+                .append("printf '\\n\\033[1;32m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\033[0m\\n\\033[1;32m[✓ 进程已结束 · EXIT 0]\\033[0m\\n'; ")
+                .append("else ")
+                .append("printf '\\n\\033[1;31m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\033[0m\\n\\033[1;31m[✗ 进程异常退出 · EXIT %s]\\033[0m\\n' \"$_ret\"; ")
+                .append("fi; ");
+
+        if (tab.keepShell) {
+            sb.append("printf '\\033[0;36m[已保持交互 Shell · 输入 exit 退出]\\033[0m\\n'; exec /system/bin/sh -i");
+        } else {
+            sb.append("exit $_ret");
+        }
+        return sb.toString();
+    }
+
+    private static String wrapWithMountNamespace(String payload) {
+        String quoted = ShellQuote.quoteForSh(payload);
+        return "if command -v nsenter >/dev/null 2>&1 && nsenter --mount=/proc/1/ns/mnt -- /system/bin/true 2>/dev/null; then "
+                + "exec nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c " + quoted + "; "
+                + "elif command -v nsenter >/dev/null 2>&1 && nsenter -t 1 -m -- /system/bin/true 2>/dev/null; then "
+                + "exec nsenter -t 1 -m -- /system/bin/sh -c " + quoted + "; "
+                + "else exec /system/bin/sh -c " + quoted + "; fi";
+    }
+
+    private String[] buildEnvironment(SessionTab tab) {
+        Map<String, String> env = new HashMap<>(System.getenv());
+        env.put("TERM", "xterm-256color");
+        env.put("COLORTERM", "truecolor");
+        env.put("HOME", getFilesDir().getAbsolutePath());
+        env.put("TMPDIR", getCacheDir().getAbsolutePath());
+        if (!env.containsKey("LANG")) env.put("LANG", "C.UTF-8");
+        String basePath = System.getenv("PATH");
+        String extraPath = "/data/adb/magisk:/data/adb/ksu/bin:/data/adb/ap/bin:/system/bin:/system/xbin:/vendor/bin:/data/local/tmp";
+        env.put("PATH", !TextUtils.isEmpty(basePath) ? (basePath + ":" + extraPath) : extraPath);
+        if (tab.scriptPath != null) {
+            env.put("MP_SCRIPT", tab.scriptPath);
+        }
+        if (tab.workingDir != null) {
+            env.put("MP_ORIG_DIR", tab.workingDir);
+        }
+        if (!TextUtils.isEmpty(tab.scriptEnv)) {
+            for (String rawLine : tab.scriptEnv.split("\\r?\\n")) {
+                String line = rawLine.trim();
+                int eq = line.indexOf('=');
+                if (eq > 0) {
+                    String k = line.substring(0, eq).trim();
+                    String v = line.substring(eq + 1);
+                    if (k.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                        env.put(k, v);
+                    }
+                }
+            }
+        }
+        String[] arr = new String[env.size()];
+        int i = 0;
+        for (Map.Entry<String, String> e : env.entrySet()) {
+            arr[i++] = e.getKey() + "=" + e.getValue();
+        }
+        return arr;
+    }
+
+    private void selectTab(int index) {
+        if (index < 0 || index >= tabs.size()) return;
+        activeTabIndex = index;
+        SessionTab tab = tabs.get(index);
+        if (terminalView != null && tab.session != null) {
+            terminalView.attachSession(tab.session);
+            if (tab.session.getEmulator() != null) {
+                tab.session.getEmulator().mColors.reset();
+            }
+            terminalView.onScreenUpdated();
+        }
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().setTitle(tab.title);
+            getSupportActionBar().setSubtitle(tab.workingDir);
+        }
+        rebuildTabStrip();
+        updateStatusStrip();
+        invalidateOptionsMenu();
+    }
+
+    private void rebuildTabStrip() {
+        if (tabStripContainer == null || currentTheme == null) return;
+        tabStripContainer.removeAllViews();
+        float d = getResources().getDisplayMetrics().density;
+
+        for (int i = 0; i < tabs.size(); i++) {
+            final int idx = i;
+            SessionTab tab = tabs.get(i);
+            boolean selected = (i == activeTabIndex);
+
+            LinearLayout chip = new LinearLayout(this);
+            chip.setOrientation(LinearLayout.HORIZONTAL);
+            chip.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(16 * d);
+            bg.setColor(selected ? currentTheme.accent : currentTheme.surfaceVariant);
+            chip.setBackground(bg);
+            chip.setPadding((int) (10 * d), (int) (4 * d), (int) (6 * d), (int) (4 * d));
+
+            // Status dot
+            View dot = new View(this);
+            GradientDrawable dotBg = new GradientDrawable();
+            dotBg.setShape(GradientDrawable.OVAL);
+            int dotColor = !tab.finished ? 0xFF4ADE80 : (tab.exitCode == 0 ? 0xFF60A5FA : 0xFFF87171);
+            dotBg.setColor(dotColor);
+            dot.setBackground(dotBg);
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams((int) (7 * d), (int) (7 * d));
+            dotLp.setMarginEnd((int) (6 * d));
+            chip.addView(dot, dotLp);
+
+            TextView tv = new TextView(this);
+            tv.setText(tab.title);
+            tv.setTextSize(12f);
+            tv.setSingleLine(true);
+            tv.setMaxWidth((int) (140 * d));
+            tv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            tv.setTextColor(selected ? Color.WHITE : currentTheme.fg);
+            tv.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+            chip.addView(tv);
+
+            if (tabs.size() > 1) {
+                TextView closeBtn = new TextView(this);
+                closeBtn.setText(" \u00D7");
+                closeBtn.setTextSize(13f);
+                closeBtn.setTextColor(selected ? 0xDDFFFFFF : currentTheme.fgMuted);
+                closeBtn.setPadding((int) (4 * d), 0, (int) (4 * d), 0);
+                closeBtn.setOnClickListener(v -> closeTab(idx));
+                chip.addView(closeBtn);
+            }
+
+            chip.setOnClickListener(v -> selectTab(idx));
+            LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            chipLp.setMarginEnd((int) (6 * d));
+            tabStripContainer.addView(chip, chipLp);
+        }
+
+        // Add new session '+' chip
+        TextView addBtn = new TextView(this);
+        addBtn.setText("+");
+        addBtn.setTextSize(15f);
+        addBtn.setTypeface(null, Typeface.BOLD);
+        addBtn.setTextColor(currentTheme.fg);
+        addBtn.setGravity(Gravity.CENTER);
+        GradientDrawable addBg = new GradientDrawable();
+        addBg.setCornerRadius(16 * d);
+        addBg.setColor(currentTheme.surfaceVariant);
+        addBtn.setBackground(addBg);
+        addBtn.setPadding((int) (12 * d), (int) (3 * d), (int) (12 * d), (int) (3 * d));
+        addBtn.setOnClickListener(v -> showNewTabDialog());
+        tabStripContainer.addView(addBtn);
+    }
+
+    private void showNewTabDialog() {
+        boolean rootAvail = RootManager.getInstance(this).isRootAvailable();
+        List<String> items = new ArrayList<>();
+        items.add(getString(R.string.terminal_new_standard));
+        if (rootAvail) items.add(getString(R.string.terminal_new_root));
+        if (PrivilegeManager.Shizuku.ready()) items.add(getString(R.string.terminal_new_shizuku));
+
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
+                .setTitle(R.string.terminal_new_session)
+                .setItems(items.toArray(new String[0]), (d, which) -> {
+                    String picked = items.get(which);
+                    String mode = TerminalPrefs.MODE_STANDARD;
+                    if (picked.equals(getString(R.string.terminal_new_root))) mode = TerminalPrefs.MODE_ROOT;
+                    else if (picked.equals(getString(R.string.terminal_new_shizuku))) mode = TerminalPrefs.MODE_SHIZUKU;
+
+                    SessionTab cur = activeTab();
+                    String cwd = cur != null ? cur.workingDir : resolveWorkingDir(null, null);
+                    String title = (TerminalPrefs.MODE_ROOT.equals(mode) ? "Root" :
+                            TerminalPrefs.MODE_SHIZUKU.equals(mode) ? "Shizuku" : "Shell") + " #" + nextTabId;
+                    SessionTab tab = new SessionTab(
+                            nextTabId++, title, mode, false, null, null,
+                            cwd, null, TerminalPrefs.INTERP_AUTO, "", "", false
+                    );
+                    startSessionForTab(tab);
+                    tabs.add(tab);
+                    selectTab(tabs.size() - 1);
+                }));
+    }
+
+    private void closeTab(int index) {
+        if (index < 0 || index >= tabs.size()) return;
+        SessionTab tab = tabs.remove(index);
+        destroyTabSession(tab);
+        if (tabs.isEmpty()) {
+            finish();
+            return;
+        }
+        int nextIdx = Math.min(index, tabs.size() - 1);
+        selectTab(nextIdx);
+    }
+
+    private void destroyTabSession(SessionTab tab) {
+        if (tab.shizukuProcess != null) {
+            try { tab.shizukuProcess.destroy(); } catch (Throwable ignored) {}
+            tab.shizukuProcess = null;
+        }
+        if (tab.session != null) {
+            try { tab.session.finishIfRunning(); } catch (Throwable ignored) {}
         }
     }
 
+    private void rerunActiveTab() {
+        SessionTab tab = activeTab();
+        if (tab == null) return;
+        destroyTabSession(tab);
+        startSessionForTab(tab);
+        selectTab(activeTabIndex);
+        MpFeedback.show(this, getString(R.string.terminal_restarted), null);
+    }
+
+    private void updateStatusStrip() {
+        SessionTab tab = activeTab();
+        if (tab == null || currentTheme == null) return;
+        float d = getResources().getDisplayMetrics().density;
+
+        // Mode badge
+        String modeLabel;
+        int modeBg;
+        if (TerminalPrefs.MODE_ROOT.equals(tab.mode)) {
+            modeLabel = "ROOT";
+            modeBg = 0xFF991B1B;
+        } else if (TerminalPrefs.MODE_SHIZUKU.equals(tab.mode)) {
+            modeLabel = "SHIZUKU";
+            modeBg = 0xFF1D4ED8;
+        } else {
+            modeLabel = "SH";
+            modeBg = 0xFF374151;
+        }
+        modeBadgeTv.setText(modeLabel);
+        modeBadgeTv.setTextColor(Color.WHITE);
+        GradientDrawable mb = new GradientDrawable();
+        mb.setCornerRadius(6 * d);
+        mb.setColor(modeBg);
+        modeBadgeTv.setBackground(mb);
+
+        // Exit / Running badge
+        GradientDrawable eb = new GradientDrawable();
+        eb.setCornerRadius(6 * d);
+        if (!tab.finished) {
+            exitBadgeTv.setText(R.string.shell_exit_running);
+            exitBadgeTv.setTextColor(0xFF86EFAC);
+            eb.setColor(0xFF14532D);
+        } else if (tab.exitCode == 0) {
+            exitBadgeTv.setText("EXIT 0");
+            exitBadgeTv.setTextColor(0xFF93C5FD);
+            eb.setColor(0xFF1E3A8A);
+        } else {
+            exitBadgeTv.setText(TerminalKeyMapper.formatExitBadge(tab.exitCode));
+            exitBadgeTv.setTextColor(0xFFFCA5A5);
+            eb.setColor(0xFF7F1D1D);
+        }
+        exitBadgeTv.setBackground(eb);
+
+        // Elapsed timer
+        long end = tab.finished && tab.endTimeMs > 0 ? tab.endTimeMs : System.currentTimeMillis();
+        long elapsedSec = Math.max(0L, (end - tab.startTimeMs) / 1000L);
+        timerTv.setText(String.format(Locale.US, "%02d:%02d", elapsedSec / 60L, elapsedSec % 60L));
+
+        // Re-run button visibility
+        rerunBtn.setVisibility((tab.isScript || tab.finished) ? View.VISIBLE : View.GONE);
+    }
+
+    // --- Menus & Settings ---
+
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
-        MenuItem exitItem = menu.add(0, 5, 0, R.string.exit);
-        exitItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
-        menu.add(0, 1, 1, R.string.terminal_clear);
-        menu.add(0, 2, 2, R.string.terminal_copy_all);
-        menu.add(0, 3, 3, R.string.terminal_paste);
-        menu.add(0, 4, 4, R.string.terminal_toggle_ime);
+        SessionTab tab = activeTab();
+        if (tab != null && (tab.isScript || tab.finished)) {
+            MenuItem rerun = menu.add(0, MENU_RERUN, 0, R.string.terminal_rerun);
+            rerun.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        }
+        MenuItem newTab = menu.add(0, MENU_NEW_TAB, 1, R.string.terminal_new_session);
+        newTab.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+
+        menu.add(0, MENU_SETTINGS, 2, R.string.terminal_settings);
+        menu.add(0, MENU_SAVE_LOG, 3, R.string.terminal_save_log);
+        menu.add(0, MENU_COPY_ALL, 4, R.string.terminal_copy_all);
+        menu.add(0, MENU_PASTE, 5, R.string.terminal_paste);
+        menu.add(0, MENU_CLEAR, 6, R.string.terminal_clear);
+        menu.add(0, MENU_TOGGLE_IME, 7, R.string.terminal_toggle_ime);
+        menu.add(0, MENU_EXIT, 8, R.string.exit);
         return true;
     }
 
     @Override
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
         int id = item.getItemId();
-        if (id == android.R.id.home || id == 5) {
+        if (id == android.R.id.home) {
+            getOnBackPressedDispatcher().onBackPressed();
+            return true;
+        } else if (id == MENU_EXIT) {
             finish();
             return true;
-        } else if (id == 1) {
-            if (terminalSession != null) {
-                terminalSession.reset();
-            }
-            if (scriptOutputView != null) {
-                scriptOutputView.setText("");
+        } else if (id == MENU_RERUN) {
+            rerunActiveTab();
+            return true;
+        } else if (id == MENU_NEW_TAB) {
+            showNewTabDialog();
+            return true;
+        } else if (id == MENU_SETTINGS) {
+            showTerminalSettingsDialog();
+            return true;
+        } else if (id == MENU_SAVE_LOG) {
+            saveTranscriptLog();
+            return true;
+        } else if (id == MENU_CLEAR) {
+            SessionTab tab = activeTab();
+            if (tab != null && tab.session != null) {
+                tab.session.reset();
+                if (terminalView != null) terminalView.onScreenUpdated();
             }
             return true;
-        } else if (id == 2) {
+        } else if (id == MENU_COPY_ALL) {
             copyAllOutput();
             return true;
-        } else if (id == 3) {
-            onPasteTextFromClipboard(terminalSession);
+        } else if (id == MENU_PASTE) {
+            SessionTab tab = activeTab();
+            if (tab != null) onPasteTextFromClipboard(tab.session);
             return true;
-        } else if (id == 4) {
+        } else if (id == MENU_TOGGLE_IME) {
             toggleKeyboard();
             return true;
         }
         return super.onOptionsItemSelected(item);
     }
 
+    private void showTerminalSettingsDialog() {
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dc = builder.getContext();
+        float d = dc.getResources().getDisplayMetrics().density;
+        int pad = (int) (16 * d);
+
+        LinearLayout box = new LinearLayout(dc);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, (int) (10 * d), pad, (int) (6 * d));
+
+        // 1. Font size slider
+        TextView fontLabel = new TextView(dc);
+        fontLabel.setText(getString(R.string.terminal_font_size, currentTextSizeSp));
+        fontLabel.setTextSize(13f);
+        box.addView(fontLabel);
+
+        SeekBar fontSeek = new SeekBar(dc);
+        fontSeek.setMax(32); // 8.0 to 24.0 in 0.5sp steps
+        fontSeek.setProgress(Math.round((currentTextSizeSp - 8f) * 2f));
+        fontSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                currentTextSizeSp = 8f + (progress * 0.5f);
+                fontLabel.setText(getString(R.string.terminal_font_size, currentTextSizeSp));
+                TerminalPrefs.setFontSizeSp(TerminalActivity.this, currentTextSizeSp);
+                applyFontSize();
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+        box.addView(fontSeek);
+
+        // 2. Color Theme Selector Button
+        MaterialButton themeBtn = new MaterialButton(dc);
+        themeBtn.setText(getString(R.string.terminal_color_scheme, currentTheme.name));
+        themeBtn.setAllCaps(false);
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        btnLp.topMargin = (int) (10 * d);
+        themeBtn.setLayoutParams(btnLp);
+        themeBtn.setOnClickListener(v -> showThemePickerDialog(themeBtn));
+        box.addView(themeBtn);
+
+        // 3. Cursor style button
+        String[] cursorNames = new String[]{
+                getString(R.string.terminal_cursor_block),
+                getString(R.string.terminal_cursor_underline),
+                getString(R.string.terminal_cursor_bar)
+        };
+        MaterialButton cursorBtn = new MaterialButton(dc);
+        cursorBtn.setText(getString(R.string.terminal_cursor_style, cursorNames[currentCursorStyle]));
+        cursorBtn.setAllCaps(false);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cLp.topMargin = (int) (6 * d);
+        cursorBtn.setLayoutParams(cLp);
+        cursorBtn.setOnClickListener(v -> {
+            currentCursorStyle = (currentCursorStyle + 1) % 3;
+            TerminalPrefs.setCursorStyle(this, currentCursorStyle);
+            cursorBtn.setText(getString(R.string.terminal_cursor_style, cursorNames[currentCursorStyle]));
+            if (terminalView != null) terminalView.invalidate();
+        });
+        box.addView(cursorBtn);
+
+        // 4. Keep screen on
+        MaterialSwitch keepOnSwitch = new MaterialSwitch(dc);
+        keepOnSwitch.setText(R.string.terminal_keep_screen_on);
+        keepOnSwitch.setChecked(keepScreenOn);
+        keepOnSwitch.setOnCheckedChangeListener((b, checked) -> {
+            keepScreenOn = checked;
+            TerminalPrefs.setKeepScreenOn(this, checked);
+            applyKeepScreenOn();
+        });
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        swLp.topMargin = (int) (8 * d);
+        keepOnSwitch.setLayoutParams(swLp);
+        box.addView(keepOnSwitch);
+
+        // 5. Show Extra Keys
+        MaterialSwitch extraKeysSwitch = new MaterialSwitch(dc);
+        extraKeysSwitch.setText(R.string.terminal_show_extra_keys);
+        extraKeysSwitch.setChecked(showExtraKeys);
+        extraKeysSwitch.setOnCheckedChangeListener((b, checked) -> {
+            showExtraKeys = checked;
+            TerminalPrefs.setShowExtraKeys(this, checked);
+            applyBarVisibility();
+        });
+        box.addView(extraKeysSwitch);
+
+        // 6. Show Command Input Bar
+        MaterialSwitch inputBarSwitch = new MaterialSwitch(dc);
+        inputBarSwitch.setText(R.string.terminal_show_input_bar);
+        inputBarSwitch.setChecked(showInputBar);
+        inputBarSwitch.setOnCheckedChangeListener((b, checked) -> {
+            showInputBar = checked;
+            TerminalPrefs.setShowInputBarInTerminal(this, checked);
+            applyBarVisibility();
+        });
+        box.addView(inputBarSwitch);
+
+        DialogUtil.showHorizontal(builder
+                .setTitle(R.string.terminal_settings)
+                .setView(box)
+                .setPositiveButton(android.R.string.ok, null));
+    }
+
+    private void showThemePickerDialog(@Nullable MaterialButton labelBtn) {
+        String[] names = new String[TerminalPrefs.THEMES.length];
+        int checked = 0;
+        for (int i = 0; i < TerminalPrefs.THEMES.length; i++) {
+            names[i] = TerminalPrefs.THEMES[i].name;
+            if (TerminalPrefs.THEMES[i].id.equals(currentTheme.id)) checked = i;
+        }
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
+                .setTitle(R.string.terminal_choose_theme)
+                .setSingleChoiceItems(names, checked, (dialog, which) -> {
+                    currentTheme = TerminalPrefs.THEMES[which];
+                    TerminalPrefs.setThemeId(this, currentTheme.id);
+                    applyThemeChrome();
+                    if (labelBtn != null) {
+                        labelBtn.setText(getString(R.string.terminal_color_scheme, currentTheme.name));
+                    }
+                    dialog.dismiss();
+                }));
+    }
+
+    private void showContextQuickMenu() {
+        String[] actions = new String[]{
+                getString(R.string.terminal_copy_all),
+                getString(R.string.terminal_paste),
+                getString(R.string.terminal_clear),
+                getString(R.string.terminal_save_log),
+                getString(R.string.terminal_choose_theme),
+                getString(R.string.terminal_settings)
+        };
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
+                .setTitle(R.string.terminal_title)
+                .setItems(actions, (d, which) -> {
+                    switch (which) {
+                        case 0 -> copyAllOutput();
+                        case 1 -> {
+                            SessionTab tab = activeTab();
+                            if (tab != null) onPasteTextFromClipboard(tab.session);
+                        }
+                        case 2 -> {
+                            SessionTab tab = activeTab();
+                            if (tab != null && tab.session != null) {
+                                tab.session.reset();
+                                if (terminalView != null) terminalView.onScreenUpdated();
+                            }
+                        }
+                        case 3 -> saveTranscriptLog();
+                        case 4 -> showThemePickerDialog(null);
+                        case 5 -> showTerminalSettingsDialog();
+                    }
+                }));
+    }
+
     private void toggleKeyboard() {
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        View target = terminalView != null ? terminalView : cmdInput;
+        View target = (showInputBar && cmdInput != null && cmdInput.hasFocus()) ? cmdInput : terminalView;
         if (imm != null && target != null) {
             target.requestFocus();
             imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, InputMethodManager.HIDE_IMPLICIT_ONLY);
         }
     }
 
-    private void copyAllOutput() {
-        String fullText = null;
-        if (isScriptMode && scriptOutputView != null) {
-            fullText = scriptOutputView.getText().toString();
-        } else if (terminalSession != null && terminalSession.getEmulator() != null) {
-            fullText = terminalSession.getEmulator().getScreen().getTranscriptTextWithFullLinesJoined();
+    @Nullable
+    private String getActiveTranscriptText() {
+        SessionTab tab = activeTab();
+        if (tab != null && tab.session != null && tab.session.getEmulator() != null) {
+            return tab.session.getEmulator().getScreen().getTranscriptTextWithFullLinesJoined();
         }
+        return null;
+    }
+
+    private void copyAllOutput() {
+        String fullText = getActiveTranscriptText();
         if (fullText != null && !fullText.isEmpty()) {
             ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboard != null) {
                 clipboard.setPrimaryClip(ClipData.newPlainText("terminal", fullText));
-                io.github.abdurazaaqmohammed.ui.common.components.MpFeedback.show(this,
-                        getString(android.R.string.copy), null);
+                MpFeedback.show(this, getString(android.R.string.copy), null);
             }
+        }
+    }
+
+    private void saveTranscriptLog() {
+        String text = getActiveTranscriptText();
+        if (text == null || text.trim().isEmpty()) {
+            MpFeedback.show(this, getString(R.string.sh_no_output), null);
+            return;
+        }
+        try {
+            File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            if (dl == null || (!dl.exists() && !dl.mkdirs())) {
+                dl = getExternalFilesDir(null);
+            }
+            String ts = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+            SessionTab tab = activeTab();
+            String safePrefix = tab != null ? tab.title.replaceAll("[^A-Za-z0-9._-]", "_") : "terminal";
+            File out = new File(dl, "MPlite_" + safePrefix + "_" + ts + ".log");
+            try (FileOutputStream fos = new FileOutputStream(out)) {
+                fos.write(text.getBytes(StandardCharsets.UTF_8));
+            }
+            MpFeedback.show(this, getString(R.string.terminal_log_saved, out.getAbsolutePath()), null);
+        } catch (Throwable e) {
+            MpFeedback.show(this, getString(R.string.shell_log_save_failed, e.getMessage()), null);
         }
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (terminalSession != null) {
-            try {
-                terminalSession.finishIfRunning();
-            } catch (Throwable ignored) {
-            }
+        mainHandler.removeCallbacks(timerTickRunnable);
+        for (SessionTab tab : tabs) {
+            destroyTabSession(tab);
         }
+        tabs.clear();
+        shizukuExecutor.shutdownNow();
     }
 
     // --- TerminalSessionClient ---
+
     @Override
     public void onTextChanged(TerminalSession changedSession) {
-        if (terminalView != null) terminalView.onScreenUpdated();
-        if (isScriptMode && scriptOutputView != null && changedSession != null && changedSession.getEmulator() != null) {
-            final String text = changedSession.getEmulator().getScreen().getTranscriptTextWithFullLinesJoined();
-            mainHandler.post(() -> {
-                if (!isFinishing() && !isDestroyed() && scriptOutputView != null) {
-                    boolean hadInputFocus = cmdInput != null && cmdInput.hasFocus();
-                    scriptOutputView.setText(text != null ? text.replaceFirst("\\s+$", "") : "");
-                    scrollScriptToBottom();
-                    if (hadInputFocus && cmdInput != null && !cmdInput.hasFocus()) {
-                        cmdInput.requestFocus();
-                    }
-                }
-            });
+        SessionTab cur = activeTab();
+        if (cur != null && cur.session == changedSession && terminalView != null) {
+            terminalView.onScreenUpdated();
         }
     }
 
     @Override
     public void onTitleChanged(TerminalSession changedSession) {
-        if (changedSession != null && changedSession.getTitle() != null && getSupportActionBar() != null && !isScriptMode) {
-            getSupportActionBar().setTitle(changedSession.getTitle());
+        if (changedSession == null || TextUtils.isEmpty(changedSession.getTitle())) return;
+        for (SessionTab tab : tabs) {
+            if (tab.session == changedSession && !tab.isScript) {
+                tab.title = changedSession.getTitle();
+                mainHandler.post(() -> {
+                    rebuildTabStrip();
+                    if (activeTab() == tab && getSupportActionBar() != null) {
+                        getSupportActionBar().setTitle(tab.title);
+                    }
+                });
+                break;
+            }
         }
     }
 
     @Override
     public void onSessionFinished(TerminalSession finishedSession) {
         mainHandler.post(() -> {
-            if (!isFinishing() && !isDestroyed()) {
-                if (getSupportActionBar() != null) {
-                    String baseStatus = getString(isRootSession ? R.string.terminal_running_root : R.string.terminal_running_normal);
-                    getSupportActionBar().setSubtitle(baseStatus + " [" + getString(R.string.terminal_finished) + "]");
+            if (isFinishing() || isDestroyed()) return;
+            for (SessionTab tab : tabs) {
+                if (tab.session == finishedSession) {
+                    tab.finished = true;
+                    tab.exitCode = finishedSession.getExitStatus();
+                    tab.endTimeMs = System.currentTimeMillis();
+                    rebuildTabStrip();
+                    if (activeTab() == tab) {
+                        updateStatusStrip();
+                        invalidateOptionsMenu();
+                        if (getSupportActionBar() != null) {
+                            getSupportActionBar().setSubtitle(
+                                    tab.workingDir + " · " + TerminalKeyMapper.formatExitBadge(tab.exitCode));
+                        }
+                    }
+                    break;
                 }
-                io.github.abdurazaaqmohammed.ui.common.components.MpFeedback.show(this,
-                        getString(R.string.terminal_session_finished), null);
             }
+            MpFeedback.show(this, getString(R.string.terminal_session_finished), null);
         });
     }
 
@@ -783,8 +1782,7 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null && text != null) {
             clipboard.setPrimaryClip(ClipData.newPlainText("terminal", text));
-            io.github.abdurazaaqmohammed.ui.common.components.MpFeedback.show(this,
-                    getString(android.R.string.copy), null);
+            MpFeedback.show(this, getString(android.R.string.copy), null);
         }
     }
 
@@ -793,92 +1791,76 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null && clipboard.hasPrimaryClip() && clipboard.getPrimaryClip() != null) {
             CharSequence text = clipboard.getPrimaryClip().getItemAt(0).getText();
-            if (text != null && session != null) {
-                session.write(text.toString());
+            if (text != null) {
+                writeToActiveSession(text.toString());
             }
         }
     }
 
-    @Override
-    public void onBell(TerminalSession session) {}
-
-    @Override
-    public void onColorsChanged(TerminalSession session) {}
-
-    @Override
-    public void onTerminalCursorStateChange(boolean state) {}
+    @Override public void onBell(TerminalSession session) {}
+    @Override public void onColorsChanged(TerminalSession session) {}
+    @Override public void onTerminalCursorStateChange(boolean state) {}
 
     @Override
     public Integer getTerminalCursorStyle() {
-        return 0; // block cursor
+        return currentCursorStyle;
     }
 
-    @Override
-    public void logError(String tag, String message) {}
-    @Override
-    public void logWarn(String tag, String message) {}
-    @Override
-    public void logInfo(String tag, String message) {}
-    @Override
-    public void logDebug(String tag, String message) {}
-    @Override
-    public void logVerbose(String tag, String message) {}
-    @Override
-    public void logStackTraceWithMessage(String tag, String message, Exception e) {}
-    @Override
-    public void logStackTrace(String tag, Exception e) {}
+    @Override public void logError(String tag, String message) {}
+    @Override public void logWarn(String tag, String message) {}
+    @Override public void logInfo(String tag, String message) {}
+    @Override public void logDebug(String tag, String message) {}
+    @Override public void logVerbose(String tag, String message) {}
+    @Override public void logStackTraceWithMessage(String tag, String message, Exception e) {}
+    @Override public void logStackTrace(String tag, Exception e) {}
 
     // --- TerminalViewClient ---
+
     @Override
     public float onScale(float scale) {
         if (terminalView == null) return 1.0f;
-        currentTextSizeSp = Math.max(8.0f, Math.min(24.0f, currentTextSizeSp * scale));
-        int px = (int) (currentTextSizeSp * getResources().getDisplayMetrics().density);
-        terminalView.setTextSize(px);
-        return 1.0f;
+        if (scale < 0.9f || scale > 1.1f) {
+            boolean increase = scale > 1.0f;
+            currentTextSizeSp = TerminalKeyMapper.clampFontSizeSp(currentTextSizeSp + (increase ? 0.5f : -0.5f));
+            TerminalPrefs.setFontSizeSp(this, currentTextSizeSp);
+            applyFontSize();
+            return 1.0f;
+        }
+        return scale;
     }
 
     @Override
     public void onSingleTapUp(MotionEvent e) {
-        toggleKeyboard();
+        if (terminalView != null) {
+            terminalView.requestFocus();
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(terminalView, InputMethodManager.SHOW_IMPLICIT);
+            }
+        }
     }
 
-    @Override
-    public boolean shouldBackButtonBeMappedToEscape() {
-        return false;
-    }
-
-    @Override
-    public boolean shouldEnforceCharBasedInput() {
-        return false;
-    }
-
-    @Override
-    public boolean shouldUseCtrlSpaceWorkaround() {
-        return false;
-    }
-
-    @Override
-    public boolean isTerminalViewSelected() {
-        return true;
-    }
-
-    @Override
-    public void copyModeChanged(boolean copyMode) {}
+    @Override public boolean shouldBackButtonBeMappedToEscape() { return false; }
+    @Override public boolean shouldEnforceCharBasedInput() { return false; }
+    @Override public boolean shouldUseCtrlSpaceWorkaround() { return false; }
+    @Override public boolean isTerminalViewSelected() { return true; }
+    @Override public void copyModeChanged(boolean copyMode) {}
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent e, TerminalSession session) {
+        if (keyCode == KeyEvent.KEYCODE_ENTER && session != null && !session.isRunning()) {
+            rerunActiveTab();
+            return true;
+        }
         return false;
     }
 
-    @Override
-    public boolean onKeyUp(int keyCode, KeyEvent e) {
-        return false;
-    }
+    @Override public boolean onKeyUp(int keyCode, KeyEvent e) { return false; }
 
     @Override
     public boolean onLongPress(MotionEvent event) {
-        return false;
+        showContextQuickMenu();
+        return true;
     }
 
     @Override
@@ -901,21 +1883,31 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         return val;
     }
 
-    @Override
-    public boolean readShiftKey() {
-        return false;
-    }
-
-    @Override
-    public boolean readFnKey() {
-        return false;
-    }
+    @Override public boolean readShiftKey() { return false; }
+    @Override public boolean readFnKey() { return false; }
 
     @Override
     public boolean onCodePoint(int codePoint, boolean ctrlDown, TerminalSession session) {
+        SessionTab tab = activeTab();
+        if (tab != null && tab.shizukuProcess != null && tab.shizukuStdin != null) {
+            if (ctrlDown && codePoint >= 'a' && codePoint <= 'z') {
+                writeControlByte((byte) (codePoint - 'a' + 1));
+            } else {
+                writeToActiveSession(new String(Character.toChars(codePoint)));
+            }
+            return true;
+        }
         return false;
     }
 
     @Override
-    public void onEmulatorSet() {}
+    public void onEmulatorSet() {
+        SessionTab tab = activeTab();
+        if (tab != null && tab.session != null && tab.session.getEmulator() != null) {
+            tab.session.getEmulator().mColors.reset();
+        }
+        if (terminalView != null) {
+            terminalView.invalidate();
+        }
+    }
 }

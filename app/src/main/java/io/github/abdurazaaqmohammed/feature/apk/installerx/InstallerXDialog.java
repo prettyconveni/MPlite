@@ -617,13 +617,14 @@ public final class InstallerXDialog {
                     progressBar.setIndeterminate(false);
                     progressBar.setProgress(100);
                     progressLabel.setTextColor(colorPrimary(ctx));
-                    progressLabel.setText(R.string.installerx_install_success);
+                    String doneMsg = ctx.getString(R.string.installerx_silent_success, analysis.getAppLabel());
+                    progressLabel.setText(doneMsg);
                     installBtn.setVisibility(View.GONE);
                     cancelBtn.setText(android.R.string.ok);
                     if (activity.getPackageManager().getLaunchIntentForPackage(analysis.getPackageName()) != null) {
                         openBtn.setVisibility(View.VISIBLE);
                     }
-                    MpFeedback.show(activity, ctx.getString(R.string.installerx_install_success), null);
+                    SilentBackgroundInstaller.showInstallResultToast(activity, doneMsg);
                 }
 
                 @Override

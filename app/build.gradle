@@ -24,8 +24,8 @@ android {
         minSdk 23
         targetSdk 37
         multiDexEnabled true
-        versionCode 71
-        versionName "1.2.36"
+        versionCode 72
+        versionName "1.2.37"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // The Chinese resources compile straight from the translation
         // source directory. translations/zh-rCN/ holds valid aapt2 XML,

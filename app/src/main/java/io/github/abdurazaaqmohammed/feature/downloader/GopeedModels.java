@@ -8,6 +8,7 @@ import androidx.annotation.Nullable;
 
 import java.io.File;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -101,12 +102,48 @@ public final class GopeedModels {
             return progress != null ? Math.max(0L, progress.speed) : 0L;
         }
 
+        public long getUploadSpeed() {
+            return progress != null ? Math.max(0L, progress.uploadSpeed) : 0L;
+        }
+
+        public long getUploadedSize() {
+            return progress != null ? Math.max(0L, progress.uploaded) : 0L;
+        }
+
+        public long getUsedTimeMs() {
+            return progress != null ? Math.max(0L, progress.used) : 0L;
+        }
+
         public int getProgressPercent() {
             if (isDone()) return 100;
             long total = getTotalSize();
             if (total <= 0L) return -1;
             long dl = getDownloadedSize();
             return (int) Math.min(100L, Math.max(0L, (dl * 100L) / total));
+        }
+
+        public boolean isBitTorrent() {
+            if ("bt".equalsIgnoreCase(protocol)) return true;
+            String url = getUrl().toLowerCase(Locale.ROOT);
+            return url.startsWith("magnet:") || url.endsWith(".torrent");
+        }
+
+        public boolean isMultiFile() {
+            return meta != null && meta.res != null && meta.res.files != null && meta.res.files.size() > 1;
+        }
+
+        public int getTotalFileCount() {
+            if (meta != null && meta.res != null && meta.res.files != null) {
+                return meta.res.files.size();
+            }
+            return 1;
+        }
+
+        public int getSelectedFileCount() {
+            if (meta != null && meta.opts != null && meta.opts.selectFiles != null && !meta.opts.selectFiles.isEmpty()) {
+                return meta.opts.selectFiles.size();
+            }
+            return getTotalFileCount();
         }
 
         @Nullable
@@ -233,6 +270,8 @@ public final class GopeedModels {
         public long downloaded;
         public long uploadSpeed;
         public long uploaded;
+        public String extractStatus;
+        public int extractProgress;
     }
 
     public static final class TaskError {
@@ -253,9 +292,36 @@ public final class GopeedModels {
         public String error;
     }
 
+    /**
+     * Detailed task runtime stats returned by {@code GET /api/v1/tasks/{id}/stats}.
+     */
+    public static final class TaskStats {
+        public int activePeers;
+        public int connectedSeeders;
+        public int connectedLeechers;
+        public int totalPeers;
+        public int completedPieces;
+        public int pieceCount;
+        public long pieceSize;
+        public long downloadSpeed;
+        public long uploadSpeed;
+        public double seedRatio;
+        public int connections;
+    }
+
     @NonNull
     public static String guessNameFromUrl(@Nullable String url) {
         if (TextUtils.isEmpty(url)) return "download";
+        if (url.toLowerCase(Locale.ROOT).startsWith("magnet:")) {
+            int dnIdx = url.indexOf("dn=");
+            if (dnIdx >= 0) {
+                int end = url.indexOf('&', dnIdx + 3);
+                String raw = end > dnIdx ? url.substring(dnIdx + 3, end) : url.substring(dnIdx + 3);
+                String decoded = Uri.decode(raw).trim();
+                if (!decoded.isEmpty()) return decoded;
+            }
+            return "Magnet Download";
+        }
         String clean = url;
         int q = clean.indexOf('?');
         if (q >= 0) clean = clean.substring(0, q);

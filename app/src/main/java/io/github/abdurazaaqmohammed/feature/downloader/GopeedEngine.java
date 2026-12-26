@@ -8,6 +8,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
@@ -17,6 +18,7 @@ import com.gopeed.libgopeed.TaskEventListener;
 
 import java.io.File;
 import java.lang.reflect.Type;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -30,8 +32,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Singleton bridge to the embedded Go {@link Libgopeed} download engine.
- * Uses in-process {@code invokeAsync} and {@code subscribeTaskEvents} without
- * opening an external TCP port.
+ * Supports full Gopeed v2 REST capabilities via in-process {@code invokeAsync}
+ * and optional local HTTP API server toggle.
  */
 public final class GopeedEngine {
 
@@ -96,6 +98,59 @@ public final class GopeedEngine {
         return internal.getAbsolutePath();
     }
 
+    @NonNull
+    private static JsonObject buildDownloadConfig(@NonNull Context app, @NonNull String resolvedDir) {
+        JsonObject httpCfg = new JsonObject();
+        httpCfg.addProperty("connections", GopeedPrefs.getConnections(app));
+        httpCfg.addProperty("userAgent", GopeedPrefs.getUserAgent(app));
+        httpCfg.addProperty("maxRetries", GopeedPrefs.getMaxRetries(app));
+
+        JsonObject btCfg = new JsonObject();
+        btCfg.addProperty("listenPort", GopeedPrefs.getBtListenPort(app));
+        btCfg.addProperty("autoTorrent", GopeedPrefs.isBtAutoTorrent(app));
+        btCfg.addProperty("deleteTorrentAfterDownload", GopeedPrefs.isBtDeleteTorrentAfterDownload(app));
+        btCfg.addProperty("seedKeep", GopeedPrefs.isBtSeedKeep(app));
+        float seedRatio = GopeedPrefs.getBtSeedRatio(app);
+        if (seedRatio > 0f) {
+            btCfg.addProperty("seedRatio", seedRatio);
+        }
+        int seedTime = GopeedPrefs.getBtSeedTime(app);
+        if (seedTime > 0) {
+            btCfg.addProperty("seedTime", seedTime);
+        }
+        List<String> trackers = GopeedPrefs.getBtTrackersList(app);
+        if (!trackers.isEmpty()) {
+            btCfg.add("trackers", GSON.toJsonTree(trackers));
+            btCfg.add("customTrackers", GSON.toJsonTree(trackers));
+        }
+
+        JsonObject protocolCfg = new JsonObject();
+        protocolCfg.add("http", httpCfg);
+        protocolCfg.add("bt", btCfg);
+
+        JsonObject dlCfg = new JsonObject();
+        dlCfg.addProperty("downloadDir", resolvedDir);
+        dlCfg.addProperty("maxRunning", GopeedPrefs.getMaxRunning(app));
+        dlCfg.addProperty("autoStartTasks", GopeedPrefs.isAutoStartTasks(app));
+        dlCfg.addProperty("autoCategorize", GopeedPrefs.isAutoCategorize(app));
+        dlCfg.addProperty("autoExtract", GopeedPrefs.isAutoExtract(app));
+        dlCfg.addProperty("deleteAfterExtract", GopeedPrefs.isDeleteAfterExtract(app));
+        dlCfg.add("protocolConfig", protocolCfg);
+
+        JsonObject proxyCfg = new JsonObject();
+        boolean proxyOn = GopeedPrefs.isProxyEnabled(app) && !TextUtils.isEmpty(GopeedPrefs.getProxyHost(app));
+        proxyCfg.addProperty("enable", proxyOn);
+        proxyCfg.addProperty("scheme", GopeedPrefs.getProxyScheme(app));
+        proxyCfg.addProperty("host", GopeedPrefs.getProxyHost(app));
+        String usr = GopeedPrefs.getProxyUsr(app);
+        String pwd = GopeedPrefs.getProxyPwd(app);
+        if (!TextUtils.isEmpty(usr)) proxyCfg.addProperty("usr", usr);
+        if (!TextUtils.isEmpty(pwd)) proxyCfg.addProperty("pwd", pwd);
+        dlCfg.add("proxy", proxyCfg);
+
+        return dlCfg;
+    }
+
     public void ensureStarted(@NonNull Context context) throws Exception {
         Context app = context.getApplicationContext();
         this.appContext = app;
@@ -108,19 +163,7 @@ public final class GopeedEngine {
                 if (!tempDir.exists()) tempDir.mkdirs();
                 String downloadDir = resolveWritableDownloadDir(app, GopeedPrefs.getDownloadDir(app));
 
-                JsonObject httpCfg = new JsonObject();
-                httpCfg.addProperty("connections", GopeedPrefs.getConnections(app));
-                httpCfg.addProperty("userAgent", GopeedPrefs.getUserAgent(app));
-                httpCfg.addProperty("maxRetries", 5);
-
-                JsonObject protocolCfg = new JsonObject();
-                protocolCfg.add("http", httpCfg);
-
-                JsonObject dlCfg = new JsonObject();
-                dlCfg.addProperty("downloadDir", downloadDir);
-                dlCfg.addProperty("maxRunning", GopeedPrefs.getMaxRunning(app));
-                dlCfg.add("protocolConfig", protocolCfg);
-                dlCfg.addProperty("autoStartTasks", false);
+                JsonObject dlCfg = buildDownloadConfig(app, downloadDir);
 
                 JsonObject startCfg = new JsonObject();
                 startCfg.addProperty("network", "tcp");
@@ -206,9 +249,9 @@ public final class GopeedEngine {
     }
 
     @NonNull
-    public GopeedModels.ResolveResult resolve(@NonNull Context context, @NonNull String url,
-                                              @Nullable Map<String, String> headers,
-                                              boolean skipVerifyCert) throws Exception {
+    private static JsonObject buildRequestObject(@NonNull String url,
+                                                 @Nullable Map<String, String> headers,
+                                                 boolean skipVerifyCert) {
         JsonObject reqObj = new JsonObject();
         reqObj.addProperty("url", url);
         reqObj.addProperty("skipVerifyCert", skipVerifyCert);
@@ -223,8 +266,15 @@ public final class GopeedEngine {
             extra.add("header", headerObj);
             reqObj.add("extra", extra);
         }
+        return reqObj;
+    }
+
+    @NonNull
+    public GopeedModels.ResolveResult resolve(@NonNull Context context, @NonNull String url,
+                                              @Nullable Map<String, String> headers,
+                                              boolean skipVerifyCert) throws Exception {
         JsonObject body = new JsonObject();
-        body.add("req", reqObj);
+        body.add("req", buildRequestObject(url, headers, skipVerifyCert));
 
         String raw = invokeRaw(context, "POST", "/api/v1/resolve", "", GSON.toJson(body), 45L);
         Type type = new TypeToken<GopeedModels.ApiEnvelope<GopeedModels.ResolveResult>>() {}.getType();
@@ -244,7 +294,8 @@ public final class GopeedEngine {
                              @NonNull String saveDir,
                              int connections,
                              @Nullable List<Integer> selectFiles,
-                             boolean skipVerifyCert) throws Exception {
+                             boolean skipVerifyCert,
+                             boolean autoExtract) throws Exception {
         String resolvedSaveDir = resolveWritableDownloadDir(context, saveDir);
 
         JsonObject opts = new JsonObject();
@@ -252,7 +303,10 @@ public final class GopeedEngine {
             opts.addProperty("name", fileName.trim());
         }
         opts.addProperty("path", resolvedSaveDir);
-        opts.addProperty("skipAutoCategorize", true);
+        opts.addProperty("skipAutoCategorize", !GopeedPrefs.isAutoCategorize(context));
+        if (autoExtract) {
+            opts.addProperty("autoExtract", true);
+        }
         if (selectFiles != null && !selectFiles.isEmpty()) {
             opts.add("selectFiles", GSON.toJsonTree(selectFiles));
         }
@@ -264,21 +318,7 @@ public final class GopeedEngine {
         if (!TextUtils.isEmpty(rid)) {
             body.addProperty("rid", rid);
         } else {
-            JsonObject reqObj = new JsonObject();
-            reqObj.addProperty("url", url);
-            reqObj.addProperty("skipVerifyCert", skipVerifyCert);
-            if (headers != null && !headers.isEmpty()) {
-                JsonObject extra = new JsonObject();
-                JsonObject headerObj = new JsonObject();
-                for (Map.Entry<String, String> entry : headers.entrySet()) {
-                    if (!TextUtils.isEmpty(entry.getKey()) && !TextUtils.isEmpty(entry.getValue())) {
-                        headerObj.addProperty(entry.getKey(), entry.getValue());
-                    }
-                }
-                extra.add("header", headerObj);
-                reqObj.add("extra", extra);
-            }
-            body.add("req", reqObj);
+            body.add("req", buildRequestObject(url, headers, skipVerifyCert));
         }
         body.add("opts", opts);
 
@@ -292,6 +332,72 @@ public final class GopeedEngine {
         return env.data;
     }
 
+    public int createBatchTasks(@NonNull Context context,
+                                @NonNull List<String> urls,
+                                @Nullable Map<String, String> headers,
+                                @NonNull String saveDir,
+                                int connections,
+                                boolean skipVerifyCert,
+                                boolean autoExtract) throws Exception {
+        String resolvedSaveDir = resolveWritableDownloadDir(context, saveDir);
+        List<String> validUrls = new ArrayList<>();
+        for (String u : urls) {
+            if (!TextUtils.isEmpty(u) && !u.trim().isEmpty()) {
+                validUrls.add(u.trim());
+            }
+        }
+        if (validUrls.isEmpty()) {
+            throw new IllegalArgumentException("No valid URLs");
+        }
+
+        // Try native /api/v1/tasks/batch first
+        try {
+            JsonObject opts = new JsonObject();
+            opts.addProperty("path", resolvedSaveDir);
+            opts.addProperty("skipAutoCategorize", !GopeedPrefs.isAutoCategorize(context));
+            if (autoExtract) opts.addProperty("autoExtract", true);
+            JsonObject optsExtra = new JsonObject();
+            optsExtra.addProperty("connections", Math.max(1, Math.min(256, connections)));
+            opts.add("extra", optsExtra);
+
+            JsonArray reqsArr = new JsonArray();
+            for (String url : validUrls) {
+                JsonObject item = new JsonObject();
+                item.add("req", buildRequestObject(url, headers, skipVerifyCert));
+                item.add("opts", opts.deepCopy());
+                reqsArr.add(item);
+            }
+            JsonObject batchBody = new JsonObject();
+            batchBody.add("reqs", reqsArr);
+
+            String raw = invokeRaw(context, "POST", "/api/v1/tasks/batch", "", GSON.toJson(batchBody), 30L);
+            Type type = new TypeToken<GopeedModels.ApiEnvelope<List<String>>>() {}.getType();
+            GopeedModels.ApiEnvelope<List<String>> env = GSON.fromJson(raw, type);
+            if (env != null && env.isOk() && env.data != null && !env.data.isEmpty()) {
+                GopeedDownloadService.ensureRunning(context);
+                return env.data.size();
+            }
+        } catch (Throwable ignored) {
+            // Fall through to sequential creation
+        }
+
+        int created = 0;
+        Exception lastErr = null;
+        for (String url : validUrls) {
+            try {
+                createTask(context, null, url, headers, null, resolvedSaveDir,
+                        connections, null, skipVerifyCert, autoExtract);
+                created++;
+            } catch (Exception e) {
+                lastErr = e;
+            }
+        }
+        if (created == 0 && lastErr != null) {
+            throw lastErr;
+        }
+        return created;
+    }
+
     @NonNull
     public List<GopeedModels.TaskItem> getTasks(@NonNull Context context) throws Exception {
         String raw = invokeRaw(context, "GET", "/api/v1/tasks", "", "", 15L);
@@ -301,6 +407,21 @@ public final class GopeedEngine {
             throw new Exception(env != null && !TextUtils.isEmpty(env.msg) ? env.msg : "List tasks failed");
         }
         return env.data != null ? env.data : Collections.emptyList();
+    }
+
+    @Nullable
+    public GopeedModels.TaskStats getTaskStats(@NonNull Context context, @NonNull String taskId) {
+        if (TextUtils.isEmpty(taskId)) return null;
+        try {
+            String raw = invokeRaw(context, "GET", "/api/v1/tasks/" + taskId + "/stats", "", "", 8L);
+            Type type = new TypeToken<GopeedModels.ApiEnvelope<GopeedModels.TaskStats>>() {}.getType();
+            GopeedModels.ApiEnvelope<GopeedModels.TaskStats> env = GSON.fromJson(raw, type);
+            if (env != null && env.isOk()) {
+                return env.data;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     public void pauseTask(@NonNull Context context, @NonNull String taskId) throws Exception {
@@ -340,29 +461,55 @@ public final class GopeedEngine {
         checkOk(raw, "Delete failed");
     }
 
-    public void applySettings(@NonNull Context context, @NonNull String downloadDir,
-                              int maxRunning, int connections, @NonNull String userAgent) throws Exception {
-        String resolvedDir = resolveWritableDownloadDir(context, downloadDir);
-        GopeedPrefs.setDownloadDir(context, resolvedDir);
-        GopeedPrefs.setMaxRunning(context, maxRunning);
-        GopeedPrefs.setConnections(context, connections);
-        GopeedPrefs.setUserAgent(context, userAgent);
+    public void deleteTasksBatch(@NonNull Context context, @NonNull List<String> taskIds, boolean forceDeleteFiles) throws Exception {
+        for (String id : taskIds) {
+            if (!TextUtils.isEmpty(id)) {
+                deleteTask(context, id, forceDeleteFiles);
+            }
+        }
+    }
 
-        JsonObject httpCfg = new JsonObject();
-        httpCfg.addProperty("connections", GopeedPrefs.getConnections(context));
-        httpCfg.addProperty("userAgent", GopeedPrefs.getUserAgent(context));
-        httpCfg.addProperty("maxRetries", 5);
+    @NonNull
+    public String redownloadTask(@NonNull Context context, @NonNull GopeedModels.TaskItem item) throws Exception {
+        String url = item.getUrl();
+        if (TextUtils.isEmpty(url)) {
+            throw new IllegalArgumentException("Task URL is empty");
+        }
+        String dir = !TextUtils.isEmpty(item.getSaveDir()) ? item.getSaveDir() : GopeedPrefs.getDownloadDir(context);
+        String name = (item.meta != null && item.meta.opts != null) ? item.meta.opts.name : null;
+        boolean skipCert = item.meta != null && item.meta.req != null && item.meta.req.skipVerifyCert;
+        return createTask(context, null, url, null, name, dir,
+                GopeedPrefs.getConnections(context), null, skipCert, GopeedPrefs.isAutoExtract(context));
+    }
 
-        JsonObject protocolCfg = new JsonObject();
-        protocolCfg.add("http", httpCfg);
-
-        JsonObject cfg = new JsonObject();
-        cfg.addProperty("downloadDir", GopeedPrefs.getDownloadDir(context));
-        cfg.addProperty("maxRunning", GopeedPrefs.getMaxRunning(context));
-        cfg.add("protocolConfig", protocolCfg);
-
-        String raw = invokeRaw(context, "PUT", "/api/v1/config", "", GSON.toJson(cfg), 15L);
+    public void syncConfig(@NonNull Context context) throws Exception {
+        Context app = context.getApplicationContext();
+        String resolvedDir = resolveWritableDownloadDir(app, GopeedPrefs.getDownloadDir(app));
+        GopeedPrefs.setDownloadDir(app, resolvedDir);
+        JsonObject cfg = buildDownloadConfig(app, resolvedDir);
+        String raw = invokeRaw(app, "PUT", "/api/v1/config", "", GSON.toJson(cfg), 15L);
         checkOk(raw, "Update config failed");
+    }
+
+    @NonNull
+    public String getApiServerState(@NonNull Context context) throws Exception {
+        ensureStarted(context);
+        String state = Libgopeed.getAPIServerState();
+        return state != null ? state : "";
+    }
+
+    @NonNull
+    public String startApiServer(@NonNull Context context) throws Exception {
+        ensureStarted(context);
+        String res = Libgopeed.startAPIServer();
+        return res != null ? res : "";
+    }
+
+    @NonNull
+    public String stopApiServer(@NonNull Context context) throws Exception {
+        ensureStarted(context);
+        String res = Libgopeed.stopAPIServer();
+        return res != null ? res : "";
     }
 
     private static void checkOk(@NonNull String raw, @NonNull String fallback) throws Exception {

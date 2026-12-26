@@ -2281,86 +2281,9 @@ public class FileOpener {
     }
 
     public void showShellScriptDialog(File readable, File original, String fileName) {
-        boolean rootAvailable = false;
-        try {
-            rootAvailable = PrivilegeManager.Root.isRootMode(context)
-                    || PrivilegeManager.Root.isRootAvailable(context);
-        } catch (Exception ignored) {
-        }
-        MaterialAlertDialogBuilder builder = dialogUtil.getDialogBuilder();
-        Context dialogContext = builder.getContext();
-        LinearLayout root = new LinearLayout(dialogContext);
-        root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (16 * dialogContext.getResources().getDisplayMetrics().density + 0.5f);
-        root.setPadding(pad, pad, pad, pad);
-
-        TextView warning = new TextView(dialogContext);
-        warning.setText(context.getString(R.string.sh_warning));
-        warning.setTextColor(ThemeRegistry.onSurfaceColor(dialogContext,
-                ThemeRegistry.elevatedSurfaceColor(dialogContext)));
-        AppFont.applyTo(warning);
-        root.addView(warning);
-
-        MaterialCheckBox rootBox = null;
-        if (rootAvailable) {
-            rootBox = MpFields.checkBox(dialogContext,
-                    context.getString(R.string.sh_run_as_root), false, null);
-            try {
-                rootBox.setChecked(RootManager.getInstance(context).isRootMode());
-            } catch (Exception ignored) {}
-            root.addView(rootBox);
-        }
-        final MaterialCheckBox runAsRootBox = rootBox;
-
-        dialogUtil.styleAlertDialog(builder
-                .setTitle(context.getString(R.string.sh_select_action) + ": " + fileName)
-                .setView(root)
-                .setNegativeButton(R.string.edit, (dialog, which) ->
-                        openTextEditorWithOriginal(readable, original))
-                .setPositiveButton(R.string.command_shell, (dialog, which) -> {
-                    boolean runAsRoot = runAsRootBox != null && runAsRootBox.isChecked();
-                    Intent intent = new Intent(context, CommandShellActivity.class);
-                    intent.putExtra("script_path", readable.getAbsolutePath());
-                    intent.putExtra("run_as_root", runAsRoot);
-                    context.startActivity(intent);
-                })
-                .setPositiveButton(R.string.sh_execute, (dialog, which) -> executeShellScript(
-                        readable, original, fileName, runAsRootBox != null && runAsRootBox.isChecked()))
-                .create());
-    }
-
-    private void executeShellScript(File readable, File original, String fileName, boolean asRoot) {
-        boolean rootAvailable = false;
-        try {
-            rootAvailable = PrivilegeManager.Root.isRootMode(context)
-                    || PrivilegeManager.Root.isRootAvailable(context);
-        } catch (Exception ignored) {
-        }
-        if (asRoot && !rootAvailable) {
-            feedback(R.string.sh_root_unavailable);
-            return;
-        }
-
-        File targetScript = original;
-        if (targetScript == null || (!asRoot && !targetScript.canRead() && readable != null)) {
-            targetScript = readable;
-        }
-
-        String workingDir = null;
-        if (original != null && original.getParentFile() != null) {
-            workingDir = original.getParent();
-        } else if (readable != null && readable.getParentFile() != null) {
-            workingDir = readable.getParent();
-        }
-
-        Intent intent = new Intent(context, io.github.abdurazaaqmohammed.feature.system.TerminalActivity.class);
-        intent.putExtra(io.github.abdurazaaqmohammed.feature.system.TerminalActivity.EXTRA_SCRIPT_PATH, targetScript.getAbsolutePath());
-        intent.putExtra(io.github.abdurazaaqmohammed.feature.system.TerminalActivity.EXTRA_SCRIPT_NAME, fileName != null ? fileName : targetScript.getName());
-        if (workingDir != null) {
-            intent.putExtra(io.github.abdurazaaqmohammed.feature.system.TerminalActivity.EXTRA_WORKING_DIR, workingDir);
-        }
-        intent.putExtra(io.github.abdurazaaqmohammed.feature.system.TerminalActivity.EXTRA_RUN_AS_ROOT, asRoot);
-        context.startActivity(intent);
+        io.github.abdurazaaqmohammed.feature.system.ShellScriptLaunchDialog.show(
+                context, readable, original, fileName,
+                (r, orig) -> openTextEditorWithOriginal(r, orig));
     }
 
     private void showShellOutputDialog(int exitCode, String stdout, String stderr) {

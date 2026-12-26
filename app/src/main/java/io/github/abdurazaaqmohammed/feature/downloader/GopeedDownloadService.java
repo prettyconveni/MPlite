@@ -40,6 +40,7 @@ import io.github.abdurazaaqmohammed.util.misc.ForegroundServices;
 public final class GopeedDownloadService extends Service {
 
     private static final String TAG = "GopeedDownloadService";
+    public static final String ACTION_PAUSE_ALL = "io.github.abdurazaaqmohammed.feature.downloader.ACTION_PAUSE_ALL";
     private static final String CHANNEL_PROGRESS = "mplite_gopeed_progress";
     private static final String CHANNEL_RESULT = "mplite_gopeed_result";
     private static final int FOREGROUND_ID = 42100;
@@ -132,6 +133,20 @@ public final class GopeedDownloadService extends Service {
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_PAUSE_ALL.equals(intent.getAction())) {
+            try {
+                pollExecutor.execute(() -> {
+                    try {
+                        GopeedEngine.get().pauseAll(this);
+                    } catch (Throwable ignored) {
+                    }
+                    mainHandler.post(this::stopSelfSafely);
+                });
+            } catch (RejectedExecutionException ignored) {
+                stopSelfSafely();
+            }
+            return START_NOT_STICKY;
+        }
         startingOrRunning.set(true);
         lastStartId = startId;
         idleTicks = 0;
@@ -153,6 +168,7 @@ public final class GopeedDownloadService extends Service {
             consecutiveErrors = 0;
             int activeCount = 0;
             long totalSpeed = 0L;
+            long totalUploadSpeed = 0L;
             long totalSize = 0L;
             long totalDownloaded = 0L;
             String primaryName = null;
@@ -161,6 +177,7 @@ public final class GopeedDownloadService extends Service {
                 if (task != null && task.isActive()) {
                     activeCount++;
                     totalSpeed += task.getSpeed();
+                    totalUploadSpeed += task.getUploadSpeed();
                     totalSize += task.getTotalSize();
                     totalDownloaded += task.getDownloadedSize();
                     if (primaryName == null) {
@@ -179,7 +196,10 @@ public final class GopeedDownloadService extends Service {
             idleTicks = 0;
             renewWakeLock(false);
 
-            String speedStr = Formatter.formatShortFileSize(this, totalSpeed) + "/s";
+            String speedStr = "↓ " + Formatter.formatShortFileSize(this, totalSpeed) + "/s";
+            if (totalUploadSpeed > 0L) {
+                speedStr += " · ↑ " + Formatter.formatShortFileSize(this, totalUploadSpeed) + "/s";
+            }
             String title = activeCount == 1 && primaryName != null
                     ? primaryName
                     : getString(R.string.gopeed_notif_running_title, activeCount);
@@ -206,6 +226,13 @@ public final class GopeedDownloadService extends Service {
 
     private Notification buildProgressNotification(@NonNull String title, @NonNull String text,
                                                    int percent, boolean indeterminate) {
+        Intent pauseIntent = new Intent(this, GopeedDownloadService.class);
+        pauseIntent.setAction(ACTION_PAUSE_ALL);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent pausePending = PendingIntent.getService(this, 42101, pauseIntent, flags);
         return new NotificationCompat.Builder(this, CHANNEL_PROGRESS)
                 .setSmallIcon(R.drawable.cloud_download_24px)
                 .setContentTitle(title)
@@ -214,6 +241,7 @@ public final class GopeedDownloadService extends Service {
                 .setOnlyAlertOnce(true)
                 .setProgress(100, percent, indeterminate)
                 .setContentIntent(createOpenIntent(this))
+                .addAction(R.drawable.pause_24px, getString(R.string.gopeed_action_pause_all), pausePending)
                 .build();
     }
 

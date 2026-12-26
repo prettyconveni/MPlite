@@ -2,6 +2,7 @@
 package io.github.abdurazaaqmohammed.feature.apk.installerx;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -9,10 +10,19 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.format.Formatter;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -46,11 +56,14 @@ public final class SilentBackgroundInstaller {
 
     static final String CHANNEL_ID = "mplite_silent_install";
     static final String RESULT_CHANNEL_ID = "mplite_silent_install_result";
-    private static final long TOAST_KEEPALIVE_MS = 4500L;
+    private static final long TOAST_KEEPALIVE_MS = 5000L;
+    private static final long OVERLAY_DURATION_MS = 3500L;
     private static final AtomicInteger NEXT_NOTIFICATION_ID = new AtomicInteger(42000);
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     @Nullable
-    private static Toast sLastToast;
+    private static View sOverlayToastView;
+    @Nullable
+    private static Runnable sOverlayDismissTask;
 
     private SilentBackgroundInstaller() {
     }
@@ -249,11 +262,11 @@ public final class SilentBackgroundInstaller {
                         released = true;
                         return;
                     }
-                    String displayLabel = (installed != null && installed.versionName != null
+                    String msg = appContext.getString(R.string.installerx_silent_success, label);
+                    String notifMsg = (installed != null && installed.versionName != null
                             && !installed.versionName.isEmpty())
-                            ? label + " (" + installed.versionName + ")"
-                            : label;
-                    String msg = appContext.getString(R.string.installerx_silent_success, displayLabel);
+                            ? msg + " (" + installed.versionName + ")"
+                            : msg;
                     Intent launch = appContext.getPackageManager().getLaunchIntentForPackage(analysis.getPackageName());
                     PendingIntent pi = null;
                     if (launch != null) {
@@ -264,7 +277,7 @@ public final class SilentBackgroundInstaller {
                         }
                         pi = PendingIntent.getActivity(appContext, notifId, launch, flags);
                     }
-                    postResultNotification(appContext, notifId, label, msg, pi);
+                    postResultNotification(appContext, notifId, label, notifMsg, pi);
                     finishWithToast(appContext, msg);
                     released = true;
                 } finally {
@@ -301,10 +314,13 @@ public final class SilentBackgroundInstaller {
         });
     }
 
+    public static void showInstallResultToast(@NonNull Context context, @NonNull String message) {
+        showToast(context.getApplicationContext(), message, Toast.LENGTH_LONG, null);
+    }
+
     private static void finishWithToast(@NonNull Context appContext, @NonNull String message) {
         SilentInstallService.releaseDelayed(appContext, TOAST_KEEPALIVE_MS);
-        showToast(appContext, message, Toast.LENGTH_LONG,
-                () -> SilentInstallService.releaseNowIfIdle(appContext));
+        showToast(appContext, message, Toast.LENGTH_LONG, null);
     }
 
     private static void showToast(@NonNull Context appContext,
@@ -312,11 +328,10 @@ public final class SilentBackgroundInstaller {
                                   int duration,
                                   @Nullable Runnable onHidden) {
         Runnable task = () -> {
+            if (!isAppInForeground(appContext) && showOverlayToastIfPermitted(appContext, message, duration, onHidden)) {
+                return;
+            }
             try {
-                if (sLastToast != null) {
-                    sLastToast.cancel();
-                    sLastToast = null;
-                }
                 Context ctx = SilentInstallService.toastContext(appContext);
                 Toast toast = Toast.makeText(ctx, message, duration);
                 if (onHidden != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -327,7 +342,6 @@ public final class SilentBackgroundInstaller {
                         }
                     });
                 }
-                sLastToast = toast;
                 toast.show();
             } catch (Throwable ignored) {
                 if (onHidden != null) {
@@ -339,6 +353,101 @@ public final class SilentBackgroundInstaller {
             task.run();
         } else {
             MAIN_HANDLER.post(task);
+        }
+    }
+
+    private static boolean isAppInForeground(@NonNull Context appContext) {
+        try {
+            ActivityManager.RunningAppProcessInfo info = new ActivityManager.RunningAppProcessInfo();
+            ActivityManager.getMyMemoryState(info);
+            return info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean showOverlayToastIfPermitted(@NonNull Context appContext,
+                                                       @NonNull String message,
+                                                       int duration,
+                                                       @Nullable Runnable onHidden) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(appContext)) {
+            return false;
+        }
+        WindowManager wm = (WindowManager) appContext.getSystemService(Context.WINDOW_SERVICE);
+        if (wm == null) return false;
+        try {
+            removeOverlayToast(wm);
+
+            float density = appContext.getResources().getDisplayMetrics().density;
+            TextView tv = new TextView(appContext);
+            tv.setText(message);
+            tv.setTextColor(Color.WHITE);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            tv.setGravity(Gravity.CENTER);
+            int padH = Math.round(20 * density);
+            int padV = Math.round(11 * density);
+            tv.setPadding(padH, padV, padH, padV);
+            tv.setMaxWidth(Math.round(320 * density));
+
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xE6222428);
+            bg.setCornerRadius(24 * density);
+            tv.setBackground(bg);
+            tv.setElevation(6 * density);
+
+            int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    : WindowManager.LayoutParams.TYPE_PHONE;
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    type,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+            );
+            lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            lp.y = Math.round(76 * density);
+
+            tv.setAlpha(0f);
+            wm.addView(tv, lp);
+            sOverlayToastView = tv;
+            tv.animate().alpha(1f).setDuration(180L).start();
+
+            long showMs = duration == Toast.LENGTH_LONG ? OVERLAY_DURATION_MS : 2000L;
+            Runnable dismiss = () -> {
+                sOverlayDismissTask = null;
+                View current = sOverlayToastView;
+                if (current == tv) {
+                    tv.animate().alpha(0f).setDuration(220L).withEndAction(() -> {
+                        removeOverlayToast(wm);
+                        if (onHidden != null) onHidden.run();
+                    }).start();
+                } else if (onHidden != null) {
+                    onHidden.run();
+                }
+            };
+            sOverlayDismissTask = dismiss;
+            MAIN_HANDLER.postDelayed(dismiss, showMs);
+            return true;
+        } catch (Throwable ignored) {
+            removeOverlayToast(wm);
+            return false;
+        }
+    }
+
+    private static void removeOverlayToast(@NonNull WindowManager wm) {
+        if (sOverlayDismissTask != null) {
+            MAIN_HANDLER.removeCallbacks(sOverlayDismissTask);
+            sOverlayDismissTask = null;
+        }
+        if (sOverlayToastView != null) {
+            try {
+                wm.removeViewImmediate(sOverlayToastView);
+            } catch (Throwable ignored) {
+            }
+            sOverlayToastView = null;
         }
     }
 
