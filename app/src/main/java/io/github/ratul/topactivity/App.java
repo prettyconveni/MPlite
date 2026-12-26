@@ -139,7 +139,7 @@ public class App extends Application {
                 // Accent colors come from static M3 overlays selected in
                 // ColorSchemeDialog, not from bundled local theme packs.
                 PackManager.loadInstalledPacks(this);
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
             }
         });
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() ->

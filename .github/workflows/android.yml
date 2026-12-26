@@ -66,7 +66,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Per-ABI Release APKs
-        run: ./gradlew :app:assembleFullRelease -Pmp.abiSplits=true -Pmp.abis=arm64-v8a,armeabi-v7a,x86_64 -Pmp.universalApk=false -Pmp.r8Optimize=true
+        run: ./gradlew :app:assembleFullRelease -Pmp.abiSplits=true -Pmp.abis=arm64-v8a,armeabi-v7a,x86_64 -Pmp.universalApk=false
 
       - name: Prepare Release APKs
         id: prep

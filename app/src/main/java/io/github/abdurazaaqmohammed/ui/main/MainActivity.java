@@ -1545,6 +1545,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(this);
         PrivilegeManager.Shizuku.init(this);
         DirSizeCache.init(this);
+        network.cleanupStaleStagingFolders();
         // Logcat capture is opt-in at app start; opening the Logcat screen
         // always starts it regardless of this preference.
         if (PreferenceManager.getDefaultSharedPreferences(this)

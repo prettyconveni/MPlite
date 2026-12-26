@@ -101,23 +101,31 @@ public final class NetworkController {
                 }
             });
         });
-        cleanupStaleStagingFolders(activity.getCacheDir());
+    }
+
+    public void cleanupStaleStagingFolders() {
+        if (activity == null || activity.getBaseContext() == null) return;
+        File cacheDir = activity.getCacheDir();
+        if (cacheDir != null) cleanupStaleStagingFolders(cacheDir);
     }
 
     private static void cleanupStaleStagingFolders(File cacheDir) {
         if (cacheDir == null) return;
-        AppExecutors.io().execute(() -> {
-            File[] children = cacheDir.listFiles();
-            if (children == null) return;
-            long cutoff = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(24);
-            for (File child : children) {
-                if (child == null || !child.getName().startsWith("network_")) continue;
-                long modified = child.lastModified();
-                if (modified > 0L && modified < cutoff) {
-                    try { FileUtils.deleteTree(child, null); } catch (Exception ignored) {}
-                }
+        AppExecutors.io().execute(() -> deleteStaleStagingFoldersSync(cacheDir));
+    }
+
+    private static void deleteStaleStagingFoldersSync(File cacheDir) {
+        if (cacheDir == null) return;
+        File[] children = cacheDir.listFiles();
+        if (children == null) return;
+        long cutoff = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(24);
+        for (File child : children) {
+            if (child == null || !child.getName().startsWith("network_")) continue;
+            long modified = child.lastModified();
+            if (modified > 0L && modified < cutoff) {
+                try { FileUtils.deleteTree(child, null); } catch (Exception ignored) {}
             }
-        });
+        }
     }
 
     private void feedback(CharSequence message) {
@@ -832,26 +840,15 @@ public final class NetworkController {
         activeTransferQueue = null;
         if (queue != null) queue.cancelAndDismiss();
         workers.shutdownNow();
-        File cacheDir = activity.getCacheDir();
+        File cacheDir = (activity != null && activity.getBaseContext() != null)
+                ? activity.getCacheDir() : null;
         // Socket/logoff teardown must not block Android's UI thread.
         AppExecutors.io().execute(() -> {
             synchronized (clients) {
                 for (RemoteClient client : clients) try { client.close(); } catch (Exception ignored) {}
                 clients.clear();
             }
-            if (cacheDir != null) {
-                File[] children = cacheDir.listFiles();
-                if (children != null) {
-                    long cutoff = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(24);
-                    for (File child : children) {
-                        if (child == null || !child.getName().startsWith("network_")) continue;
-                        long modified = child.lastModified();
-                        if (modified > 0L && modified < cutoff) {
-                            try { FileUtils.deleteTree(child, null); } catch (Exception ignored) {}
-                        }
-                    }
-                }
-            }
+            deleteStaleStagingFoldersSync(cacheDir);
         });
     }
 }
