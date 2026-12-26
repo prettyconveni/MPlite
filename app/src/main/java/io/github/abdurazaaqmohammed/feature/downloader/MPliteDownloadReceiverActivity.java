@@ -4,10 +4,13 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
 import android.text.TextUtils;
 import android.util.Base64;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -23,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
@@ -41,6 +45,7 @@ public final class MPliteDownloadReceiverActivity extends AppCompatActivity {
             "(?i)((?:https?|ftp|magnet|thunder|ed2k|gopeed):[^\\s<>\"'\\u4e00-\\u9fa5]+)");
 
     private static final long TORRENT_CACHE_TTL_MS = TimeUnit.DAYS.toMillis(7);
+    private static final long MAX_TORRENT_BYTES = 32L * 1024L * 1024L;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -71,8 +76,16 @@ public final class MPliteDownloadReceiverActivity extends AppCompatActivity {
             AppExecutors.io().execute(() -> {
                 String staged = stageTorrentContentUri(contentUri);
                 String fallbackUrl = TextUtils.isEmpty(staged) ? extractTextOrDirectUrl(intent) : staged;
+                boolean rejectedTorrent = TextUtils.isEmpty(staged) && TextUtils.isEmpty(fallbackUrl);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
+                    if (rejectedTorrent) {
+                        Toast.makeText(this,
+                                getString(R.string.gopeed_resolve_failed, "Invalid .torrent (<=32MB)"),
+                                Toast.LENGTH_LONG).show();
+                        finish();
+                        return;
+                    }
                     launchDownloader(fallbackUrl, fileName, headers);
                     finish();
                 });
@@ -195,22 +208,76 @@ public final class MPliteDownloadReceiverActivity extends AppCompatActivity {
 
     @Nullable
     private String stageTorrentContentUri(@NonNull Uri uri) {
+        File out = null;
         try {
+            String mime = getContentResolver().getType(uri);
+            boolean mimeOk = mime != null && "application/x-bittorrent".equalsIgnoreCase(mime.trim());
+            String displayName = null;
+            long reportedSize = -1L;
+            try (Cursor cursor = getContentResolver().query(
+                    uri,
+                    new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE},
+                    null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                        displayName = cursor.getString(nameIdx);
+                    }
+                    int sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE);
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                        reportedSize = cursor.getLong(sizeIdx);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            if (TextUtils.isEmpty(displayName)) {
+                displayName = uri.getLastPathSegment();
+            }
+            boolean extOk = displayName != null
+                    && displayName.trim().toLowerCase(Locale.ROOT).endsWith(".torrent");
+            if (!mimeOk && !extOk) {
+                return null;
+            }
+            if (reportedSize > MAX_TORRENT_BYTES) {
+                return null;
+            }
+
             File dir = new File(getCacheDir(), "gopeed_torrents");
             if (!dir.exists()) dir.mkdirs();
             cleanupOldTorrents(dir);
-            File out = new File(dir, "incoming_" + System.currentTimeMillis() + ".torrent");
-            try (InputStream in = getContentResolver().openInputStream(uri);
-                 FileOutputStream fos = new FileOutputStream(out)) {
+            out = new File(dir, "incoming_" + System.currentTimeMillis() + ".torrent");
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
                 if (in == null) return null;
                 byte[] buf = new byte[16384];
-                int n;
-                while ((n = in.read(buf)) > 0) {
-                    fos.write(buf, 0, n);
+                int firstRead = in.read(buf);
+                if (firstRead <= 0 || buf[0] != 'd') {
+                    return null;
+                }
+                long total = firstRead;
+                if (total > MAX_TORRENT_BYTES) {
+                    return null;
+                }
+                try (FileOutputStream fos = new FileOutputStream(out)) {
+                    fos.write(buf, 0, firstRead);
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        total += n;
+                        if (total > MAX_TORRENT_BYTES) {
+                            fos.close();
+                            //noinspection ResultOfMethodCallIgnored
+                            out.delete();
+                            return null;
+                        }
+                        fos.write(buf, 0, n);
+                    }
                 }
             }
             return out.getAbsolutePath();
         } catch (Throwable ignored) {
+            if (out != null && out.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                out.delete();
+            }
             return null;
         }
     }
@@ -278,19 +345,26 @@ public final class MPliteDownloadReceiverActivity extends AppCompatActivity {
     }
 
     @Nullable
-    public static String readClipboardUrl(@NonNull Context context) {
+    public static String readClipboardRawText(@NonNull Context context) {
         try {
             ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm == null || !cm.hasPrimaryClip()) return null;
             ClipData clip = cm.getPrimaryClip();
             if (clip == null || clip.getItemCount() == 0) return null;
             CharSequence cs = clip.getItemAt(0).coerceToText(context);
-            if (cs == null) return null;
-            Matcher m = URL_PATTERN.matcher(cs.toString());
-            if (m.find()) {
-                return normalizeSpecialScheme(m.group(1).trim());
-            }
+            return cs != null ? cs.toString() : null;
         } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    @Nullable
+    public static String readClipboardUrl(@NonNull Context context) {
+        String text = readClipboardRawText(context);
+        if (TextUtils.isEmpty(text)) return null;
+        Matcher m = URL_PATTERN.matcher(text);
+        if (m.find()) {
+            return normalizeSpecialScheme(m.group(1).trim());
         }
         return null;
     }

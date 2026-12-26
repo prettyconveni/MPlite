@@ -120,7 +120,7 @@ public class SharedEntryActivity extends BaseActivity {
     private Future<?> resolveJob;
     private volatile boolean cancelled;
     /** Increments for each loaded intent. Old resolver work must stop when it changes. */
-    private int loadGeneration;
+    private volatile int loadGeneration;
 
     private ImageView iconView;
     private TextView nameView;
@@ -1413,6 +1413,7 @@ public class SharedEntryActivity extends BaseActivity {
                 .show();
         Uri uri = item.uri;
         Future<?> future = AppExecutors.io().submit(() -> {
+            cleanupStaleSharedEntryDirs();
             File staged = null;
             try {
                 File base = getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir();
@@ -1473,8 +1474,45 @@ public class SharedEntryActivity extends BaseActivity {
         pm.bindFuture(future);
     }
 
+    private void cleanupStaleSharedEntryDirs() {
+        long cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L;
+        File[] roots = new File[] { getCacheDir(), getExternalCacheDir() };
+        for (File root : roots) {
+            if (root == null || !root.isDirectory()) continue;
+            File[] kids = root.listFiles();
+            if (kids == null) continue;
+            for (File child : kids) {
+                if (child.getName().startsWith("shared_entry_") && child.lastModified() < cutoff) {
+                    deleteRecursivelyQuiet(child);
+                }
+            }
+        }
+    }
+
+    private static void deleteRecursivelyQuiet(File file) {
+        if (file == null) return;
+        try {
+            if (file.isDirectory()) {
+                File[] kids = file.listFiles();
+                if (kids != null) {
+                    for (File k : kids) {
+                        deleteRecursivelyQuiet(k);
+                    }
+                }
+            }
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+        } catch (Exception ignored) {
+        }
+    }
+
     private void saveToDownloads() {
         if (uris.isEmpty() && (sharedText == null || sharedText.isEmpty())) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                && !android.os.Environment.isExternalStorageManager()) {
+            saveToDownloadsViaMediaStore();
+            return;
+        }
         File downloadDir = android.os.Environment.getExternalStoragePublicDirectory(
                 android.os.Environment.DIRECTORY_DOWNLOADS);
         if (downloadDir == null) {
@@ -1486,6 +1524,133 @@ public class SharedEntryActivity extends BaseActivity {
             return;
         }
         saveToFolder(downloadDir);
+    }
+
+    @androidx.annotation.RequiresApi(api = Build.VERSION_CODES.Q)
+    private void saveToDownloadsViaMediaStore() {
+        List<Uri> copy = new ArrayList<>(uris);
+        String text = sharedText;
+        ProgressManager pm = new ProgressManager(this, false)
+                .setOperation(R.string.saving)
+                .setText(getString(R.string.saving))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        Future<?> future = AppExecutors.io().submit(() -> {
+            int done = 0;
+            int total = copy.size() + ((text != null && !text.isEmpty() && copy.isEmpty()) ? 1 : 0);
+            try {
+                pm.setProgress(0, Math.max(total, 1));
+                pm.setItems(0, Math.max(total, 1));
+                int n = 0;
+                for (Uri uri : copy) {
+                    if (cancelled || pm.isCancelling() || Thread.currentThread().isInterrupted()) break;
+                    n++;
+                    Uri destUri = null;
+                    boolean aborted = false;
+                    boolean succeeded = false;
+                    try (InputStream in = getContentResolver().openInputStream(uri)) {
+                        if (in == null) continue;
+                        String rawName = displayName(uri, n).replaceAll("[\\\\/:*?\"<>|]", "_");
+                        String name = io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper
+                                .stripObfuscatedPackageSuffix(rawName);
+                        android.content.ContentValues cv = new android.content.ContentValues();
+                        cv.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name);
+                        String mime = getContentResolver().getType(uri);
+                        if (mime != null && !mime.isEmpty()) {
+                            cv.put(android.provider.MediaStore.Downloads.MIME_TYPE, mime);
+                        }
+                        cv.put(android.provider.MediaStore.Downloads.IS_PENDING, 1);
+                        destUri = getContentResolver().insert(
+                                android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                        if (destUri == null) continue;
+                        try (OutputStream os = getContentResolver().openOutputStream(destUri)) {
+                            if (os == null) continue;
+                            byte[] buf = new byte[65536];
+                            int read;
+                            while ((read = in.read(buf)) != -1) {
+                                if (cancelled || pm.isCancelling() || Thread.currentThread().isInterrupted()) {
+                                    aborted = true;
+                                    break;
+                                }
+                                os.write(buf, 0, read);
+                            }
+                        }
+                        if (!aborted) {
+                            android.content.ContentValues doneCv = new android.content.ContentValues();
+                            doneCv.put(android.provider.MediaStore.Downloads.IS_PENDING, 0);
+                            getContentResolver().update(destUri, doneCv, null, null);
+                            succeeded = true;
+                            done++;
+                        }
+                    } catch (Exception ignored) {
+                    } finally {
+                        if (!succeeded && destUri != null) {
+                            try {
+                                getContentResolver().delete(destUri, null, null);
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    }
+                    if (aborted) break;
+                    pm.setProgress(n, Math.max(total, 1));
+                    pm.setItems(n, Math.max(total, 1));
+                }
+                if (!cancelled && !pm.isCancelling() && !Thread.currentThread().isInterrupted()
+                        && copy.isEmpty() && text != null && !text.isEmpty()) {
+                    Uri destUri = null;
+                    boolean succeeded = false;
+                    try {
+                        android.content.ContentValues cv = new android.content.ContentValues();
+                        cv.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "shared_text.txt");
+                        cv.put(android.provider.MediaStore.Downloads.MIME_TYPE, "text/plain");
+                        cv.put(android.provider.MediaStore.Downloads.IS_PENDING, 1);
+                        destUri = getContentResolver().insert(
+                                android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                        if (destUri != null) {
+                            try (OutputStream os = getContentResolver().openOutputStream(destUri)) {
+                                if (os != null) {
+                                    os.write(text.getBytes(StandardCharsets.UTF_8));
+                                    android.content.ContentValues doneCv = new android.content.ContentValues();
+                                    doneCv.put(android.provider.MediaStore.Downloads.IS_PENDING, 0);
+                                    getContentResolver().update(destUri, doneCv, null, null);
+                                    succeeded = true;
+                                    done++;
+                                    pm.setProgress(1, 1);
+                                    pm.setItems(1, 1);
+                                }
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    } finally {
+                        if (!succeeded && destUri != null) {
+                            try {
+                                getContentResolver().delete(destUri, null, null);
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    }
+                }
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
+            }
+            int doneCount = done;
+            int totalCount = Math.max(total, 1);
+            AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
+                if (cancelled) return;
+                if (pm.isCancelling()) {
+                    feedback(getString(R.string.op_cancelled));
+                    return;
+                }
+                feedback(getString(R.string.saved_i_of_i_to_x, doneCount, totalCount,
+                        android.os.Environment.DIRECTORY_DOWNLOADS));
+                if (doneCount > 0) {
+                    finish();
+                }
+            });
+        });
+        pm.bindFuture(future);
     }
 
     private void pickSaveFolder() {
@@ -1531,14 +1696,14 @@ public class SharedEntryActivity extends BaseActivity {
                     n++;
                     File dest = null;
                     boolean aborted = false;
-                    try {
+                    boolean succeeded = false;
+                    try (InputStream in = getContentResolver().openInputStream(uri)) {
+                        if (in == null) continue;
                         String rawName = displayName(uri, n).replaceAll("[\\\\/:*?\"<>|]", "_");
                         String name = io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper
                                 .stripObfuscatedPackageSuffix(rawName);
                         dest = uniqueDest(dir, name);
-                        try (InputStream in = getContentResolver().openInputStream(uri);
-                             OutputStream os = new FileOutputStream(dest)) {
-                            if (in == null) continue;
+                        try (OutputStream os = new FileOutputStream(dest)) {
                             byte[] buf = new byte[65536];
                             int read;
                             while ((read = in.read(buf)) != -1) {
@@ -1549,30 +1714,40 @@ public class SharedEntryActivity extends BaseActivity {
                                 os.write(buf, 0, read);
                             }
                         }
-                        if (aborted) {
-                            if (dest.exists()) dest.delete();
-                            break;
+                        if (!aborted) {
+                            succeeded = true;
+                            done++;
                         }
-                        done++;
                     } catch (Exception ignored) {
-                        if (dest != null && dest.exists() && (aborted || pm.isCancelling() || Thread.currentThread().isInterrupted())) {
+                    } finally {
+                        if (!succeeded && dest != null && dest.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
                             dest.delete();
                         }
                     }
+                    if (aborted) break;
                     pm.setProgress(n, Math.max(total, 1));
                     pm.setItems(n, Math.max(total, 1));
                 }
                 if (!cancelled && !pm.isCancelling() && !Thread.currentThread().isInterrupted()
                         && copy.isEmpty() && text != null && !text.isEmpty()) {
+                    File dest = null;
+                    boolean succeeded = false;
                     try {
-                        File dest = uniqueDest(dir, "shared_text.txt");
+                        dest = uniqueDest(dir, "shared_text.txt");
                         try (OutputStream os = new FileOutputStream(dest)) {
                             os.write(text.getBytes(StandardCharsets.UTF_8));
                         }
+                        succeeded = true;
                         done++;
                         pm.setProgress(1, 1);
                         pm.setItems(1, 1);
                     } catch (Exception ignored) {
+                    } finally {
+                        if (!succeeded && dest != null && dest.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            dest.delete();
+                        }
                     }
                 }
             } finally {
@@ -1588,7 +1763,9 @@ public class SharedEntryActivity extends BaseActivity {
                     return;
                 }
                 feedback(getString(R.string.saved_i_of_i_to_x, doneCount, totalCount, dir.getName()));
-                finish();
+                if (doneCount > 0) {
+                    finish();
+                }
             });
         });
         pm.bindFuture(future);

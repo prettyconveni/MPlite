@@ -8,6 +8,11 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -23,7 +28,10 @@ import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -31,6 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ForegroundServices;
 
 /**
@@ -41,6 +50,7 @@ public final class GopeedDownloadService extends Service {
 
     private static final String TAG = "GopeedDownloadService";
     public static final String ACTION_PAUSE_ALL = "io.github.abdurazaaqmohammed.feature.downloader.ACTION_PAUSE_ALL";
+    public static final String ACTION_EVALUATE_NETWORK = "io.github.abdurazaaqmohammed.feature.downloader.ACTION_EVALUATE_NETWORK";
     private static final String CHANNEL_PROGRESS = "mplite_gopeed_progress";
     private static final String CHANNEL_RESULT = "mplite_gopeed_result";
     private static final int FOREGROUND_ID = 42100;
@@ -48,21 +58,33 @@ public final class GopeedDownloadService extends Service {
     private static final long WAKELOCK_RENEW_INTERVAL_MS = 5 * 60 * 1000L;
     private static final int MAX_CONSECUTIVE_ERRORS = 5;
     private static final AtomicInteger RESULT_NOTIF_SEQ = new AtomicInteger(42110);
+    private static final Object INSTANCE_LOCK = new Object();
     private static final AtomicBoolean startingOrRunning = new AtomicBoolean(false);
+    @Nullable
+    private static volatile GopeedDownloadService activeInstance;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService pollExecutor = Executors.newSingleThreadExecutor();
+    private final Object lockGuard = new Object();
     @Nullable
     private PowerManager.WakeLock wakeLock;
+    @Nullable
+    private WifiManager.WifiLock wifiLock;
+    @Nullable
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private final Set<String> pausedByWifiPolicy = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private volatile boolean networkWasLost = false;
+    private volatile boolean inForeground = false;
+    private volatile boolean waitingWifiNotifShown = false;
     private volatile int lastStartId = -1;
-    private long lastWakeLockRenewMs = 0L;
-    private int idleTicks = 0;
-    private int consecutiveErrors = 0;
+    private volatile long lastWakeLockRenewMs = 0L;
+    private final AtomicInteger idleTicks = new AtomicInteger(0);
+    private final AtomicInteger consecutiveErrors = new AtomicInteger(0);
 
     private final Runnable pollTick = new Runnable() {
         @Override
         public void run() {
-            if (!startingOrRunning.get() || pollExecutor.isShutdown()) return;
+            if (activeInstance != GopeedDownloadService.this || !startingOrRunning.get() || pollExecutor.isShutdown()) return;
             try {
                 pollExecutor.execute(GopeedDownloadService.this::refreshProgressNotification);
             } catch (RejectedExecutionException ignored) {
@@ -79,8 +101,32 @@ public final class GopeedDownloadService extends Service {
         try {
             ContextCompat.startForegroundService(app, intent);
         } catch (Throwable t) {
-            startingOrRunning.set(false);
+            synchronized (INSTANCE_LOCK) {
+                if (activeInstance == null) {
+                    startingOrRunning.set(false);
+                }
+            }
             Log.w(TAG, "Failed to start foreground service", t);
+        }
+    }
+
+    /**
+     * Re-evaluates Wi-Fi-only / auto-resume network policy immediately against the active default network.
+     */
+    public static void evaluateNetworkPolicy(@NonNull Context context) {
+        GopeedDownloadService inst = activeInstance;
+        if (inst != null) {
+            inst.evaluateActiveNetworkPolicy();
+            return;
+        }
+        if (startingOrRunning.get()) {
+            Context app = context.getApplicationContext();
+            Intent intent = new Intent(app, GopeedDownloadService.class);
+            intent.setAction(ACTION_EVALUATE_NETWORK);
+            try {
+                app.startService(intent);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -127,17 +173,37 @@ public final class GopeedDownloadService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        synchronized (INSTANCE_LOCK) {
+            activeInstance = this;
+        }
         ensureChannels(this);
         acquireWakeLock();
+        acquireWifiLock();
+        registerNetworkCallback();
     }
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_PAUSE_ALL.equals(intent.getAction())) {
+        String action = intent != null ? intent.getAction() : null;
+        if (ACTION_PAUSE_ALL.equals(action)) {
+            pausedByWifiPolicy.clear();
+            waitingWifiNotifShown = false;
+            mainHandler.removeCallbacks(pollTick);
+            if (!inForeground) {
+                // Started via plain startService before foreground promotion; pause asynchronously and exit safely.
+                AppExecutors.io().execute(() -> {
+                    try {
+                        GopeedEngine.get().pauseAll(getApplicationContext());
+                    } catch (Throwable ignored) {
+                    }
+                    mainHandler.post(this::stopSelfSafely);
+                });
+                return START_NOT_STICKY;
+            }
             try {
                 pollExecutor.execute(() -> {
                     try {
-                        GopeedEngine.get().pauseAll(this);
+                        GopeedEngine.get().pauseAll(getApplicationContext());
                     } catch (Throwable ignored) {
                     }
                     mainHandler.post(this::stopSelfSafely);
@@ -147,25 +213,62 @@ public final class GopeedDownloadService extends Service {
             }
             return START_NOT_STICKY;
         }
-        startingOrRunning.set(true);
+        if (ACTION_EVALUATE_NETWORK.equals(action)) {
+            if (inForeground) {
+                evaluateActiveNetworkPolicy();
+            } else {
+                AppExecutors.io().execute(() -> {
+                    try {
+                        evaluateActiveNetworkPolicySync();
+                    } catch (Throwable ignored) {
+                    }
+                    mainHandler.post(this::stopSelfSafely);
+                });
+            }
+            return START_NOT_STICKY;
+        }
+        synchronized (INSTANCE_LOCK) {
+            activeInstance = this;
+            startingOrRunning.set(true);
+        }
         lastStartId = startId;
-        idleTicks = 0;
-        consecutiveErrors = 0;
+        idleTicks.set(0);
+        consecutiveErrors.set(0);
+        waitingWifiNotifShown = false;
+        acquireWifiLock();
         renewWakeLock(true);
         Notification initial = buildProgressNotification(
                 getString(R.string.mplite_download_label),
                 getString(R.string.gopeed_status_downloading),
                 0, true);
         ForegroundServices.start(this, FOREGROUND_ID, initial, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        inForeground = true;
+        evaluateActiveNetworkPolicy();
         mainHandler.removeCallbacks(pollTick);
         mainHandler.postDelayed(pollTick, 600L);
         return START_NOT_STICKY;
     }
 
+    @Override
+    public void onTimeout(int startId, int fgsType) {
+        Log.w(TAG, "Foreground service dataSync timeout reached (startId=" + startId + "), pausing and stopping safely");
+        pausedByWifiPolicy.clear();
+        waitingWifiNotifShown = false;
+        mainHandler.removeCallbacks(pollTick);
+        final Context app = getApplicationContext();
+        AppExecutors.io().execute(() -> {
+            try {
+                GopeedEngine.get().pauseAll(app);
+            } catch (Throwable ignored) {
+            }
+        });
+        stopSelfSafely();
+    }
+
     private void refreshProgressNotification() {
         try {
             List<GopeedModels.TaskItem> tasks = GopeedEngine.get().getTasks(this);
-            consecutiveErrors = 0;
+            consecutiveErrors.set(0);
             int activeCount = 0;
             long totalSpeed = 0L;
             long totalUploadSpeed = 0L;
@@ -186,14 +289,33 @@ public final class GopeedDownloadService extends Service {
                 }
             }
 
-            if (activeCount == 0) {
-                idleTicks++;
-                if (idleTicks >= 2) {
+            if (activeCount == 0 && pausedByWifiPolicy.isEmpty()) {
+                waitingWifiNotifShown = false;
+                if (idleTicks.incrementAndGet() >= 2) {
                     mainHandler.post(this::stopSelfSafely);
                 }
                 return;
             }
-            idleTicks = 0;
+            if (activeCount == 0 && !pausedByWifiPolicy.isEmpty()) {
+                // Keep service alive while waiting for Wi-Fi, release locks to save power, and deduplicate notification updates.
+                releaseWakeLock();
+                releaseWifiLock();
+                if (!waitingWifiNotifShown) {
+                    waitingWifiNotifShown = true;
+                    Notification waitingNotif = buildProgressNotification(
+                            getString(R.string.mplite_download_label),
+                            getString(R.string.gopeed_wifi_only_waiting),
+                            0, false);
+                    NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                    if (nm != null) {
+                        nm.notify(FOREGROUND_ID, waitingNotif);
+                    }
+                }
+                return;
+            }
+            idleTicks.set(0);
+            waitingWifiNotifShown = false;
+            acquireWifiLock();
             renewWakeLock(false);
 
             String speedStr = "↓ " + Formatter.formatShortFileSize(this, totalSpeed) + "/s";
@@ -216,7 +338,7 @@ public final class GopeedDownloadService extends Service {
                 nm.notify(FOREGROUND_ID, notif);
             }
         } catch (Throwable t) {
-            int errs = ++consecutiveErrors;
+            int errs = consecutiveErrors.incrementAndGet();
             if (errs >= MAX_CONSECUTIVE_ERRORS) {
                 Log.e(TAG, "Polling Gopeed tasks failed " + errs + " consecutive times, stopping service", t);
                 mainHandler.post(this::stopSelfSafely);
@@ -252,7 +374,14 @@ public final class GopeedDownloadService extends Service {
             stopSelf();
         }
         if (stopped) {
-            startingOrRunning.set(false);
+            synchronized (INSTANCE_LOCK) {
+                if (activeInstance == this) {
+                    startingOrRunning.set(false);
+                    activeInstance = null;
+                }
+            }
+            inForeground = false;
+            waitingWifiNotifShown = false;
             mainHandler.removeCallbacks(pollTick);
             try {
                 stopForeground(STOP_FOREGROUND_REMOVE);
@@ -263,9 +392,18 @@ public final class GopeedDownloadService extends Service {
 
     @Override
     public void onDestroy() {
-        startingOrRunning.set(false);
+        synchronized (INSTANCE_LOCK) {
+            if (activeInstance == this) {
+                startingOrRunning.set(false);
+                activeInstance = null;
+            }
+        }
+        inForeground = false;
+        waitingWifiNotifShown = false;
         mainHandler.removeCallbacksAndMessages(null);
+        unregisterNetworkCallback();
         pollExecutor.shutdownNow();
+        releaseWifiLock();
         releaseWakeLock();
         super.onDestroy();
     }
@@ -277,15 +415,17 @@ public final class GopeedDownloadService extends Service {
     }
 
     private void acquireWakeLock() {
-        try {
-            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-            if (pm != null && wakeLock == null) {
-                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MPlite:GopeedDownload");
-                wakeLock.setReferenceCounted(false);
-                wakeLock.acquire(WAKELOCK_TIMEOUT_MS);
-                lastWakeLockRenewMs = SystemClock.elapsedRealtime();
+        synchronized (lockGuard) {
+            try {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null && wakeLock == null) {
+                    wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MPlite:GopeedDownload");
+                    wakeLock.setReferenceCounted(false);
+                    wakeLock.acquire(WAKELOCK_TIMEOUT_MS);
+                    lastWakeLockRenewMs = SystemClock.elapsedRealtime();
+                }
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {
         }
     }
 
@@ -294,25 +434,167 @@ public final class GopeedDownloadService extends Service {
         if (!force && (now - lastWakeLockRenewMs) < WAKELOCK_RENEW_INTERVAL_MS) {
             return;
         }
+        synchronized (lockGuard) {
+            try {
+                if (wakeLock == null) {
+                    acquireWakeLock();
+                } else {
+                    wakeLock.acquire(WAKELOCK_TIMEOUT_MS);
+                    lastWakeLockRenewMs = now;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void releaseWakeLock() {
+        synchronized (lockGuard) {
+            try {
+                if (wakeLock != null && wakeLock.isHeld()) {
+                    wakeLock.release();
+                }
+            } catch (Throwable ignored) {
+            }
+            wakeLock = null;
+            lastWakeLockRenewMs = 0L;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void acquireWifiLock() {
+        synchronized (lockGuard) {
+            try {
+                WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                if (wm != null && wifiLock == null) {
+                    int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                            ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                            : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                    wifiLock = wm.createWifiLock(mode, "MPlite:GopeedWifi");
+                    wifiLock.setReferenceCounted(false);
+                    wifiLock.acquire();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void releaseWifiLock() {
+        synchronized (lockGuard) {
+            try {
+                if (wifiLock != null && wifiLock.isHeld()) {
+                    wifiLock.release();
+                }
+            } catch (Throwable ignored) {
+            }
+            wifiLock = null;
+        }
+    }
+
+    private boolean isWifiOrEthernet(@Nullable NetworkCapabilities caps) {
+        if (caps == null) return false;
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+    }
+
+    private void registerNetworkCallback() {
         try {
-            if (wakeLock == null) {
-                acquireWakeLock();
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null || networkCallback != null) return;
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(@NonNull Network network) {
+                    evaluateActiveNetworkPolicy();
+                }
+
+                @Override
+                public void onCapabilitiesChanged(@NonNull Network network, @NonNull NetworkCapabilities caps) {
+                    evaluateActiveNetworkPolicy();
+                }
+
+                @Override
+                public void onLost(@NonNull Network network) {
+                    networkWasLost = true;
+                    evaluateActiveNetworkPolicy();
+                }
+            };
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                cm.registerDefaultNetworkCallback(networkCallback);
             } else {
-                wakeLock.acquire(WAKELOCK_TIMEOUT_MS);
-                lastWakeLockRenewMs = now;
+                NetworkRequest req = new NetworkRequest.Builder()
+                        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        .build();
+                cm.registerNetworkCallback(req, networkCallback);
             }
         } catch (Throwable ignored) {
         }
     }
 
-    private void releaseWakeLock() {
+    private void unregisterNetworkCallback() {
         try {
-            if (wakeLock != null && wakeLock.isHeld()) {
-                wakeLock.release();
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null && networkCallback != null) {
+                cm.unregisterNetworkCallback(networkCallback);
             }
         } catch (Throwable ignored) {
         }
-        wakeLock = null;
+        networkCallback = null;
+    }
+
+    private void evaluateActiveNetworkPolicy() {
+        if (pollExecutor.isShutdown()) return;
+        try {
+            pollExecutor.execute(this::evaluateActiveNetworkPolicySync);
+        } catch (RejectedExecutionException ignored) {
+        }
+    }
+
+    private void evaluateActiveNetworkPolicySync() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network active = cm != null ? cm.getActiveNetwork() : null;
+            NetworkCapabilities caps = (cm != null && active != null) ? cm.getNetworkCapabilities(active) : null;
+            boolean hasInternet = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+            boolean wifi = isWifiOrEthernet(caps);
+            boolean wifiOnly = GopeedPrefs.isWifiOnly(this);
+            boolean autoResume = GopeedPrefs.isAutoResumeNetwork(this);
+
+            if (wifiOnly && !wifi) {
+                List<GopeedModels.TaskItem> tasks = GopeedEngine.get().getTasks(this);
+                for (GopeedModels.TaskItem t : tasks) {
+                    if (t != null && t.isActive() && !TextUtils.isEmpty(t.id)) {
+                        pausedByWifiPolicy.add(t.id);
+                        try {
+                            GopeedEngine.get().pauseTask(this, t.id);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            } else if ((!wifiOnly || wifi) && !pausedByWifiPolicy.isEmpty()) {
+                List<String> toResume = new java.util.ArrayList<>(pausedByWifiPolicy);
+                pausedByWifiPolicy.clear();
+                waitingWifiNotifShown = false;
+                for (String id : toResume) {
+                    try {
+                        GopeedEngine.get().continueTask(this, id);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+
+            if (hasInternet && networkWasLost && autoResume && (!wifiOnly || wifi)) {
+                networkWasLost = false;
+                List<GopeedModels.TaskItem> tasks = GopeedEngine.get().getTasks(this);
+                for (GopeedModels.TaskItem t : tasks) {
+                    if (t != null && t.isError() && !TextUtils.isEmpty(t.id)) {
+                        try {
+                            GopeedEngine.get().continueTask(this, t.id);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private static PendingIntent createOpenIntent(@NonNull Context context) {

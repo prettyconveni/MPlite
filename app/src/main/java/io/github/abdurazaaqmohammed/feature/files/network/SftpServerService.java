@@ -200,17 +200,26 @@ public final class SftpServerService extends Service {
             if (owner == this && !"error".equals(state)) state = "stopping";
         }
         STARTER.execute(() -> {
-            SftpServer server = activeServer;
-            activeServer = null;
-            if (server != null) {
-                try { server.close(); }
-                catch (Exception e) {
-                    if (owner == this)
-                        lastError = Exceptions.briefMessage(e);
-                }
-            }
+            SftpServer server;
             synchronized (SERVER_LOCK) {
-                if (owner == this && !"error".equals(state)) state = "stopped";
+                server = activeServer;
+                activeServer = null;
+            }
+            try {
+                if (server != null) {
+                    try { server.close(); }
+                    catch (Exception e) {
+                        if (owner == this)
+                            lastError = Exceptions.briefMessage(e);
+                    }
+                }
+            } finally {
+                synchronized (SERVER_LOCK) {
+                    if (owner == this) {
+                        if (!"error".equals(state)) state = "stopped";
+                        owner = null;
+                    }
+                }
             }
         });
     }
@@ -258,12 +267,6 @@ public final class SftpServerService extends Service {
     @Override
     public void onDestroy() {
         stopServer();
-        synchronized (SERVER_LOCK) {
-            if (owner == this) {
-                owner = null;
-                if (!"error".equals(state)) state = "stopped";
-            }
-        }
         super.onDestroy();
     }
 

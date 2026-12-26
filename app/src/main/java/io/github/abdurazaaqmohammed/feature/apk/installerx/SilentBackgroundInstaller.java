@@ -13,12 +13,14 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.format.Formatter;
 import android.util.TypedValue;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -62,6 +64,8 @@ public final class SilentBackgroundInstaller {
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     @Nullable
     private static View sOverlayToastView;
+    @Nullable
+    private static WindowManager sOverlayWm;
     @Nullable
     private static Runnable sOverlayDismissTask;
 
@@ -373,13 +377,31 @@ public final class SilentBackgroundInstaller {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(appContext)) {
             return false;
         }
-        WindowManager wm = (WindowManager) appContext.getSystemService(Context.WINDOW_SERVICE);
+        Context overlayContext = appContext;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                DisplayManager dm = (DisplayManager) appContext.getSystemService(Context.DISPLAY_SERVICE);
+                Display display = dm != null ? dm.getDisplay(Display.DEFAULT_DISPLAY) : null;
+                if (display != null) {
+                    overlayContext = appContext.createDisplayContext(display)
+                            .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
+                }
+            } catch (Throwable ignored) {
+                overlayContext = appContext;
+            }
+        }
+        WindowManager wm = (WindowManager) overlayContext.getSystemService(Context.WINDOW_SERVICE);
+        if (wm == null && overlayContext != appContext) {
+            overlayContext = appContext;
+            wm = (WindowManager) appContext.getSystemService(Context.WINDOW_SERVICE);
+        }
         if (wm == null) return false;
+        final WindowManager finalWm = wm;
         try {
-            removeOverlayToast(wm);
+            removeOverlayToast(finalWm);
 
-            float density = appContext.getResources().getDisplayMetrics().density;
-            TextView tv = new TextView(appContext);
+            float density = overlayContext.getResources().getDisplayMetrics().density;
+            TextView tv = new TextView(overlayContext);
             tv.setText(message);
             tv.setTextColor(Color.WHITE);
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -411,8 +433,9 @@ public final class SilentBackgroundInstaller {
             lp.y = Math.round(76 * density);
 
             tv.setAlpha(0f);
-            wm.addView(tv, lp);
+            finalWm.addView(tv, lp);
             sOverlayToastView = tv;
+            sOverlayWm = finalWm;
             tv.animate().alpha(1f).setDuration(180L).start();
 
             long showMs = duration == Toast.LENGTH_LONG ? OVERLAY_DURATION_MS : 2000L;
@@ -421,7 +444,9 @@ public final class SilentBackgroundInstaller {
                 View current = sOverlayToastView;
                 if (current == tv) {
                     tv.animate().alpha(0f).setDuration(220L).withEndAction(() -> {
-                        removeOverlayToast(wm);
+                        if (sOverlayToastView == tv) {
+                            removeOverlayToast(finalWm);
+                        }
                         if (onHidden != null) onHidden.run();
                     }).start();
                 } else if (onHidden != null) {
@@ -432,7 +457,7 @@ public final class SilentBackgroundInstaller {
             MAIN_HANDLER.postDelayed(dismiss, showMs);
             return true;
         } catch (Throwable ignored) {
-            removeOverlayToast(wm);
+            removeOverlayToast(finalWm);
             return false;
         }
     }
@@ -443,11 +468,13 @@ public final class SilentBackgroundInstaller {
             sOverlayDismissTask = null;
         }
         if (sOverlayToastView != null) {
+            WindowManager ownerWm = sOverlayWm != null ? sOverlayWm : wm;
             try {
-                wm.removeViewImmediate(sOverlayToastView);
+                ownerWm.removeViewImmediate(sOverlayToastView);
             } catch (Throwable ignored) {
             }
             sOverlayToastView = null;
+            sOverlayWm = null;
         }
     }
 

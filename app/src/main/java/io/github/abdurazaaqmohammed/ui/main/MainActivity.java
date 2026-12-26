@@ -928,8 +928,17 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
     private void checkStoragePerm() {
         if (doesNotHaveStoragePerm(this)) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        Uri.parse("package:" + getPackageName())), 0);
+                try {
+                    startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:" + getPackageName())), 0);
+                } catch (android.content.ActivityNotFoundException e) {
+                    try {
+                        startActivityForResult(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), 0);
+                    } catch (android.content.ActivityNotFoundException e2) {
+                        startActivityForResult(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName())), 0);
+                    }
+                }
             } else if (Build.VERSION.SDK_INT > 22) requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 0);
         }
     }
@@ -967,7 +976,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         }
         else {
             boolean pane1 = lastPaneSelected == 1;
-            if (requestCode == 11 && resultCode == RESULT_OK) {
+            if (requestCode == 11 && resultCode == RESULT_OK && data != null) {
                 String dirToLoad = data.getStringExtra("dirToLoad");
                 if (dirToLoad == null && data.getData() != null) {
                     dirToLoad = data.getData().toString();
@@ -986,7 +995,9 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 if (zipFilePath != null || zipEntryPath != null) {
                     handleModifiedFileResult(data.getData(), zipEntryPath, zipFilePath);
                 } else {
-                    File modified = new File(data.getData().getPath());
+                    String p = data.getData().getPath();
+                    if (p == null) return;
+                    File modified = new File(p);
                     // An editor that returns nothing but the staged file (the
                     // dex editor among them) still has to offer the
                     // "update the archive?" prompt. Resolve the archive from the
@@ -6444,7 +6455,9 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     for (File k : kids) {
                         String name = k.getName();
                         if ("root_staging".equals(name)
+                                || "installerx_probe".equals(name)
                                 || (ArchiveStagingStore.STAGING_DIR_NAME.equals(name) && keepArchiveStaging)
+                                || name.startsWith("ix_write_")
                                 || name.startsWith("saf_extract")
                                 || name.startsWith("elevated_extract")
                                 || name.startsWith("shared_entry_")) {

@@ -3238,6 +3238,11 @@ public class FileOperationsHelper {
                             // succeeds or the user cancels. On a retry the previous
                             // password was wrong - say so.
                             if (!ArchiveUtil.isPasswordError(e)) throw e;
+                            if (context.isFinishing() || context.isDestroyed()) {
+                                FileUtils.deleteTree(destDir, null);
+                                cancelled = true;
+                                break;
+                            }
                             password = ArchivePasswordPrompt.prompt(context, password != null);
                             if (password == null) {
                                 FileUtils.deleteTree(destDir, null);
@@ -3296,7 +3301,10 @@ public class FileOperationsHelper {
                         });
                         break;
                     } else {
-                        context.handler.post(() -> new ErrorUtil(context).showError(e));
+                        context.handler.post(() -> {
+                            if (context.isFinishing() || context.isDestroyed()) return;
+                            new ErrorUtil(context).showError(e);
+                        });
                     }
                 } finally {
                     if (pm != null) {

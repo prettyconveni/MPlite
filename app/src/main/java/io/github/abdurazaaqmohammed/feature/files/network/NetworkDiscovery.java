@@ -42,6 +42,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -57,6 +58,7 @@ public final class NetworkDiscovery implements Closeable {
     private final NsdManager nsd;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final AtomicBoolean closed = new AtomicBoolean();
+    private final AtomicBoolean started = new AtomicBoolean();
     private final AtomicBoolean scanning = new AtomicBoolean();
     private final ExecutorService probes = Executors.newFixedThreadPool(8);
     private final ExecutorService announcements = Executors.newSingleThreadExecutor();
@@ -75,7 +77,7 @@ public final class NetworkDiscovery implements Closeable {
     }
 
     public void start() {
-        if (closed.get()) return;
+        if (closed.get() || !started.compareAndSet(false, true)) return;
         try {
             WifiManager wifi = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
             if (wifi != null) {
@@ -172,21 +174,35 @@ public final class NetworkDiscovery implements Closeable {
         }
         listener.status(context.getString(R.string.network_discovery_scanning));
         List<String> targets = DiscoverySubnet.hosts(lan.address.getAddress(), lan.address.getPrefixLength());
-        announcements.submit(() -> scanWindows(lan));
+        if (targets.isEmpty()) {
+            scanning.set(false);
+            listener.status(context.getString(R.string.network_discovery_finished));
+            return;
+        }
+        try {
+            announcements.submit(() -> scanWindows(lan));
+        } catch (RejectedExecutionException e) {
+            scanning.set(false);
+            return;
+        }
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
         AtomicInteger remaining = new AtomicInteger(targets.size());
-        for (String host : targets) probes.submit(() -> {
-            try {
-                if (closed.get() || System.nanoTime() > deadline) return;
-                probeSmb(lan, host);
-            } catch (Exception ignored) { /* Offline hosts and non-SMB ports are expected. */ }
-            finally {
-                if (remaining.decrementAndGet() == 0) post(() -> {
-                    scanning.set(false);
-                    listener.status(context.getString(R.string.network_discovery_finished));
-                });
-            }
-        });
+        try {
+            for (String host : targets) probes.submit(() -> {
+                try {
+                    if (closed.get() || System.nanoTime() > deadline) return;
+                    probeSmb(lan, host);
+                } catch (Exception ignored) { /* Offline hosts and non-SMB ports are expected. */ }
+                finally {
+                    if (remaining.decrementAndGet() == 0) post(() -> {
+                        scanning.set(false);
+                        listener.status(context.getString(R.string.network_discovery_finished));
+                    });
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            scanning.set(false);
+        }
     }
 
     private record Lan(Network network, LinkAddress address, LinkProperties properties) {}

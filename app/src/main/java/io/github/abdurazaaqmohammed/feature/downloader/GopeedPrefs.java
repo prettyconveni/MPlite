@@ -27,6 +27,10 @@ public final class GopeedPrefs {
     private static final String KEY_AUTO_CATEGORIZE = "auto_categorize";
     private static final String KEY_AUTO_EXTRACT = "auto_extract";
     private static final String KEY_DELETE_AFTER_EXTRACT = "delete_after_extract";
+    private static final String KEY_USE_SERVER_CTIME = "use_server_ctime";
+    private static final String KEY_SMART_CONNECTIONS = "smart_connections";
+    private static final String KEY_WIFI_ONLY = "wifi_only";
+    private static final String KEY_AUTO_RESUME_NETWORK = "auto_resume_network";
 
     // Proxy
     private static final String KEY_PROXY_ENABLE = "proxy_enable";
@@ -47,9 +51,9 @@ public final class GopeedPrefs {
     // UI state
     private static final String KEY_SORT_MODE = "ui_sort_mode";
 
-    public static final int DEFAULT_CONNECTIONS = 16;
+    public static final int DEFAULT_CONNECTIONS = 32;
     public static final int DEFAULT_MAX_RUNNING = 5;
-    public static final int DEFAULT_MAX_RETRIES = 5;
+    public static final int DEFAULT_MAX_RETRIES = 8;
     public static final String DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
@@ -169,6 +173,59 @@ public final class GopeedPrefs {
 
     public static void setDeleteAfterExtract(@NonNull Context context, boolean enabled) {
         prefs(context).edit().putBoolean(KEY_DELETE_AFTER_EXTRACT, enabled).apply();
+    }
+
+    public static boolean isUseServerCtime(@NonNull Context context) {
+        return prefs(context).getBoolean(KEY_USE_SERVER_CTIME, false);
+    }
+
+    public static void setUseServerCtime(@NonNull Context context, boolean enabled) {
+        prefs(context).edit().putBoolean(KEY_USE_SERVER_CTIME, enabled).apply();
+    }
+
+    public static boolean isSmartConnections(@NonNull Context context) {
+        return prefs(context).getBoolean(KEY_SMART_CONNECTIONS, true);
+    }
+
+    public static void setSmartConnections(@NonNull Context context, boolean enabled) {
+        prefs(context).edit().putBoolean(KEY_SMART_CONNECTIONS, enabled).apply();
+    }
+
+    public static boolean isWifiOnly(@NonNull Context context) {
+        return prefs(context).getBoolean(KEY_WIFI_ONLY, false);
+    }
+
+    public static void setWifiOnly(@NonNull Context context, boolean enabled) {
+        prefs(context).edit().putBoolean(KEY_WIFI_ONLY, enabled).apply();
+    }
+
+    public static boolean isAutoResumeNetwork(@NonNull Context context) {
+        return prefs(context).getBoolean(KEY_AUTO_RESUME_NETWORK, true);
+    }
+
+    public static void setAutoResumeNetwork(@NonNull Context context, boolean enabled) {
+        prefs(context).edit().putBoolean(KEY_AUTO_RESUME_NETWORK, enabled).apply();
+    }
+
+    /**
+     * Recommends an optimal thread count based on file size and Range support.
+     * Avoids connection handshake overhead on tiny files and avoids server 429s
+     * when HTTP Range is unsupported.
+     */
+    public static int recommendConnections(long fileSizeBytes, boolean rangeSupported, int userDefault) {
+        if (!rangeSupported) return 1;
+        int base = Math.max(1, Math.min(256, userDefault));
+        if (fileSizeBytes <= 0L) return base;
+        if (fileSizeBytes < 2L * 1024L * 1024L) {
+            return Math.min(base, 4);
+        }
+        if (fileSizeBytes < 32L * 1024L * 1024L) {
+            return Math.min(base, 16);
+        }
+        if (fileSizeBytes < 256L * 1024L * 1024L) {
+            return Math.min(base, 32);
+        }
+        return base;
     }
 
     // --- Proxy ---

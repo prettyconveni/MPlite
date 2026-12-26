@@ -3,6 +3,7 @@ package io.github.abdurazaaqmohammed.feature.downloader;
 import android.content.Context;
 import android.os.Environment;
 import android.text.TextUtils;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -19,10 +20,13 @@ import com.gopeed.libgopeed.TaskEventListener;
 import java.io.File;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -40,6 +44,14 @@ public final class GopeedEngine {
     public interface EventObserver {
         void onTaskEvent(@NonNull GopeedModels.TaskEvent event);
     }
+
+    private static final String TAG = "GopeedEngine";
+    private static final Set<String> CURL_SKIP_VALUE_OPTS = new HashSet<>(Arrays.asList(
+            "-x", "--proxy", "--doh-url", "-o", "--output",
+            "-X", "--request", "-d", "--data", "--data-raw",
+            "--data-binary", "--data-urlencode", "-u", "--user",
+            "-m", "--max-time", "--connect-timeout"
+    ));
 
     private static final GopeedEngine INSTANCE = new GopeedEngine();
     private static final Gson GSON = new Gson();
@@ -103,7 +115,10 @@ public final class GopeedEngine {
         JsonObject httpCfg = new JsonObject();
         httpCfg.addProperty("connections", GopeedPrefs.getConnections(app));
         httpCfg.addProperty("userAgent", GopeedPrefs.getUserAgent(app));
-        httpCfg.addProperty("maxRetries", GopeedPrefs.getMaxRetries(app));
+        int retries = GopeedPrefs.getMaxRetries(app);
+        httpCfg.addProperty("maxRetries", retries);
+        httpCfg.addProperty("retryTimes", retries);
+        httpCfg.addProperty("useServerCtime", GopeedPrefs.isUseServerCtime(app));
 
         JsonObject btCfg = new JsonObject();
         btCfg.addProperty("listenPort", GopeedPrefs.getBtListenPort(app));
@@ -462,24 +477,47 @@ public final class GopeedEngine {
     }
 
     public void deleteTasksBatch(@NonNull Context context, @NonNull List<String> taskIds, boolean forceDeleteFiles) throws Exception {
+        Exception firstError = null;
         for (String id : taskIds) {
             if (!TextUtils.isEmpty(id)) {
-                deleteTask(context, id, forceDeleteFiles);
+                try {
+                    deleteTask(context, id, forceDeleteFiles);
+                } catch (Exception e) {
+                    Log.w(TAG, "Failed to delete task " + id + " in batch", e);
+                    if (firstError == null) {
+                        firstError = e;
+                    }
+                }
             }
+        }
+        if (firstError != null) {
+            throw firstError;
         }
     }
 
     @NonNull
     public String redownloadTask(@NonNull Context context, @NonNull GopeedModels.TaskItem item) throws Exception {
-        String url = item.getUrl();
+        int conn = item.getConfiguredConnections();
+        if (conn <= 0) conn = GopeedPrefs.getConnections(context);
+        return redownloadTask(context, item, null, conn);
+    }
+
+    @NonNull
+    public String redownloadTask(@NonNull Context context,
+                                 @NonNull GopeedModels.TaskItem item,
+                                 @Nullable String urlOverride,
+                                 int connectionsOverride) throws Exception {
+        String url = !TextUtils.isEmpty(urlOverride) ? urlOverride.trim() : item.getUrl();
         if (TextUtils.isEmpty(url)) {
             throw new IllegalArgumentException("Task URL is empty");
         }
         String dir = !TextUtils.isEmpty(item.getSaveDir()) ? item.getSaveDir() : GopeedPrefs.getDownloadDir(context);
         String name = (item.meta != null && item.meta.opts != null) ? item.meta.opts.name : null;
         boolean skipCert = item.meta != null && item.meta.req != null && item.meta.req.skipVerifyCert;
-        return createTask(context, null, url, null, name, dir,
-                GopeedPrefs.getConnections(context), null, skipCert, GopeedPrefs.isAutoExtract(context));
+        Map<String, String> preservedHeaders = item.getRequestHeaders();
+        int conn = Math.max(1, Math.min(256, connectionsOverride > 0 ? connectionsOverride : GopeedPrefs.getConnections(context)));
+        return createTask(context, null, url, preservedHeaders.isEmpty() ? null : preservedHeaders,
+                name, dir, conn, null, skipCert, GopeedPrefs.isAutoExtract(context));
     }
 
     public void syncConfig(@NonNull Context context) throws Exception {
@@ -525,10 +563,252 @@ public final class GopeedEngine {
     public static Map<String, String> buildHeaders(@Nullable String referer,
                                                    @Nullable String cookie,
                                                    @Nullable String userAgent) {
-        Map<String, String> map = new HashMap<>();
+        return buildHeaders(referer, cookie, userAgent, null);
+    }
+
+    @NonNull
+    public static Map<String, String> buildHeaders(@Nullable String referer,
+                                                   @Nullable String cookie,
+                                                   @Nullable String userAgent,
+                                                   @Nullable String extraHeadersRaw) {
+        Map<String, String> map = new java.util.LinkedHashMap<>();
+        if (!TextUtils.isEmpty(extraHeadersRaw)) {
+            for (String line : extraHeadersRaw.split("[\\r\\n]+")) {
+                int colon = line.indexOf(':');
+                if (colon > 0) {
+                    String k = line.substring(0, colon).trim();
+                    String v = line.substring(colon + 1).trim();
+                    if (!k.isEmpty() && !v.isEmpty()) {
+                        map.put(k, v);
+                    }
+                }
+            }
+        }
         if (!TextUtils.isEmpty(referer)) map.put("Referer", referer.trim());
         if (!TextUtils.isEmpty(cookie)) map.put("Cookie", cookie.trim());
         if (!TextUtils.isEmpty(userAgent)) map.put("User-Agent", userAgent.trim());
         return map;
+    }
+
+    public static final class ParsedCurl {
+        @NonNull public final String url;
+        @Nullable public final String referer;
+        @Nullable public final String cookie;
+        @Nullable public final String userAgent;
+        @NonNull public final String extraHeaders;
+        public final boolean skipVerifyCert;
+
+        ParsedCurl(@NonNull String url,
+                   @Nullable String referer,
+                   @Nullable String cookie,
+                   @Nullable String userAgent,
+                   @NonNull String extraHeaders,
+                   boolean skipVerifyCert) {
+            this.url = url;
+            this.referer = referer;
+            this.cookie = cookie;
+            this.userAgent = userAgent;
+            this.extraHeaders = extraHeaders;
+            this.skipVerifyCert = skipVerifyCert;
+        }
+    }
+
+    /**
+     * Parses a copied {@code curl ...} command from browser DevTools or CLI into URL + HTTP headers.
+     * Returns {@code null} if input does not look like a curl command with a valid URL.
+     */
+    @Nullable
+    public static ParsedCurl parseCurlCommand(@Nullable String raw) {
+        if (TextUtils.isEmpty(raw)) return null;
+        String trimmed = raw.trim();
+        if (!trimmed.regionMatches(true, 0, "curl ", 0, 5)
+                && !trimmed.regionMatches(true, 0, "curl\t", 0, 5)
+                && !trimmed.regionMatches(true, 0, "curl\n", 0, 5)
+                && !trimmed.regionMatches(true, 0, "curl\r", 0, 5)) {
+            return null;
+        }
+        String normalized = trimmed.replace("\\\r\n", " ").replace("\\\n", " ").replace("^\r\n", " ").replace("^\n", " ");
+        List<String> tokens = tokenizeShell(normalized);
+        String url = null;
+        String referer = null;
+        String cookie = null;
+        String userAgent = null;
+        boolean skipCert = false;
+        StringBuilder extraSb = new StringBuilder();
+
+        for (int i = 1; i < tokens.size(); i++) {
+            String tok = tokens.get(i);
+            if (tok.isEmpty()) continue;
+
+            // Handle --opt=val syntax
+            if (tok.startsWith("--")) {
+                int eq = tok.indexOf('=');
+                if (eq > 2) {
+                    String opt = tok.substring(0, eq);
+                    String val = tok.substring(eq + 1);
+                    if ("--header".equals(opt)) {
+                        String[] res = applyCurlHeader(val, referer, cookie, userAgent, extraSb);
+                        referer = res[0];
+                        cookie = res[1];
+                        userAgent = res[2];
+                    } else if ("--user-agent".equals(opt)) {
+                        userAgent = val;
+                    } else if ("--referer".equals(opt)) {
+                        referer = val;
+                    } else if ("--cookie".equals(opt)) {
+                        cookie = appendCookie(cookie, val);
+                    } else if ("--url".equals(opt)) {
+                        url = val;
+                    }
+                    // Skip inline-valued options (including CURL_SKIP_VALUE_OPTS) without consuming next token.
+                    continue;
+                }
+            }
+
+            if ("-H".equals(tok) || "--header".equals(tok)) {
+                if (i + 1 < tokens.size()) {
+                    String[] res = applyCurlHeader(tokens.get(++i), referer, cookie, userAgent, extraSb);
+                    referer = res[0];
+                    cookie = res[1];
+                    userAgent = res[2];
+                }
+            } else if ("-A".equals(tok) || "--user-agent".equals(tok)) {
+                if (i + 1 < tokens.size()) userAgent = tokens.get(++i);
+            } else if ("-e".equals(tok) || "--referer".equals(tok)) {
+                if (i + 1 < tokens.size()) referer = tokens.get(++i);
+            } else if ("-b".equals(tok) || "--cookie".equals(tok)) {
+                if (i + 1 < tokens.size()) cookie = appendCookie(cookie, tokens.get(++i));
+            } else if ("-k".equals(tok) || "--insecure".equals(tok)) {
+                skipCert = true;
+            } else if ("--url".equals(tok)) {
+                if (i + 1 < tokens.size()) url = tokens.get(++i);
+            } else if (CURL_SKIP_VALUE_OPTS.contains(tok)) {
+                if (i + 1 < tokens.size()) i++;
+            } else if (tok.startsWith("-") && !tok.startsWith("--") && tok.length() > 2) {
+                // Combined short flags such as -kL, -sSLk, -Lk
+                char first = tok.charAt(1);
+                if (first != 'H' && first != 'A' && first != 'e' && first != 'b'
+                        && first != 'x' && first != 'o' && first != 'X'
+                        && first != 'd' && first != 'u' && first != 'm') {
+                    if (tok.indexOf('k', 1) > 0) {
+                        skipCert = true;
+                    }
+                }
+            } else if (!tok.startsWith("-")) {
+                String lower = tok.toLowerCase(java.util.Locale.ROOT);
+                if (url == null && (lower.startsWith("http://") || lower.startsWith("https://")
+                        || lower.startsWith("ftp://") || lower.startsWith("magnet:"))) {
+                    url = tok;
+                }
+            }
+        }
+        if (TextUtils.isEmpty(url)) return null;
+        return new ParsedCurl(url, referer, cookie, userAgent, extraSb.toString(), skipCert);
+    }
+
+    @NonNull
+    private static String[] applyCurlHeader(@NonNull String hdr,
+                                            @Nullable String referer,
+                                            @Nullable String cookie,
+                                            @Nullable String userAgent,
+                                            @NonNull StringBuilder extraSb) {
+        int colon = hdr.indexOf(':');
+        if (colon > 0) {
+            String k = hdr.substring(0, colon).trim();
+            String v = hdr.substring(colon + 1).trim();
+            if ("referer".equalsIgnoreCase(k)) {
+                referer = v;
+            } else if ("cookie".equalsIgnoreCase(k)) {
+                cookie = appendCookie(cookie, v);
+            } else if ("user-agent".equalsIgnoreCase(k)) {
+                userAgent = v;
+            } else if (!k.isEmpty() && !v.isEmpty()) {
+                if (extraSb.length() > 0) extraSb.append('\n');
+                extraSb.append(k).append(": ").append(v);
+            }
+        }
+        return new String[]{referer, cookie, userAgent};
+    }
+
+    @Nullable
+    private static String appendCookie(@Nullable String existing, @Nullable String addition) {
+        if (TextUtils.isEmpty(addition)) return existing;
+        String add = addition.trim();
+        if (add.isEmpty()) return existing;
+        if (TextUtils.isEmpty(existing)) return add;
+        return existing + "; " + add;
+    }
+
+    @NonNull
+    private static List<String> tokenizeShell(@NonNull String input) {
+        List<String> out = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        char quote = 0;
+        boolean ansiC = false;
+        boolean escaping = false;
+        int len = input.length();
+        for (int i = 0; i < len; i++) {
+            char c = input.charAt(i);
+            if (escaping) {
+                if (ansiC) {
+                    switch (c) {
+                        case 'n': cur.append('\n'); break;
+                        case 'r': cur.append('\r'); break;
+                        case 't': cur.append('\t'); break;
+                        case '\'': cur.append('\''); break;
+                        case '"': cur.append('"'); break;
+                        case '\\': cur.append('\\'); break;
+                        default: cur.append(c); break;
+                    }
+                } else {
+                    cur.append(c);
+                }
+                escaping = false;
+                continue;
+            }
+            if (c == '\\' && (quote != '\'' || ansiC)) {
+                escaping = true;
+                continue;
+            }
+            // Windows CMD caret escaping (^", ^&, ^^, ^|, ^<, ^>, ^%)
+            if (c == '^' && quote != '\'' && i + 1 < len) {
+                char next = input.charAt(i + 1);
+                if (quote == 0 || next == '"' || next == '^' || next == '&'
+                        || next == '|' || next == '<' || next == '>' || next == '%') {
+                    cur.append(next);
+                    i++;
+                    continue;
+                }
+            }
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                    ansiC = false;
+                } else {
+                    cur.append(c);
+                }
+                continue;
+            }
+            // ANSI-C quoting: $'...'
+            if (c == '$' && i + 1 < len && input.charAt(i + 1) == '\'') {
+                quote = '\'';
+                ansiC = true;
+                i++;
+                continue;
+            }
+            if (c == '\'' || c == '"') {
+                quote = c;
+                ansiC = false;
+            } else if (Character.isWhitespace(c)) {
+                if (cur.length() > 0) {
+                    out.add(cur.toString());
+                    cur.setLength(0);
+                }
+            } else {
+                cur.append(c);
+            }
+        }
+        if (cur.length() > 0) out.add(cur.toString());
+        return out;
     }
 }

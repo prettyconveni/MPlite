@@ -114,6 +114,48 @@ public final class GopeedModels {
             return progress != null ? Math.max(0L, progress.used) : 0L;
         }
 
+        public long getAverageSpeed() {
+            long usedMs = getUsedTimeMs();
+            long dl = getDownloadedSize();
+            if (usedMs <= 0L || dl <= 0L) return 0L;
+            return (dl * 1000L) / usedMs;
+        }
+
+        public boolean isRangeSupported() {
+            return meta != null && meta.res != null && meta.res.range;
+        }
+
+        public int getConfiguredConnections() {
+            if (meta != null && meta.opts != null && meta.opts.extra instanceof Map) {
+                Object val = ((Map<?, ?>) meta.opts.extra).get("connections");
+                if (val instanceof Number) {
+                    int n = ((Number) val).intValue();
+                    if (n > 0) return n;
+                }
+            }
+            return 0;
+        }
+
+        @NonNull
+        public Map<String, String> getRequestHeaders() {
+            Map<String, String> result = new java.util.LinkedHashMap<>();
+            if (meta != null && meta.req != null && meta.req.extra instanceof Map) {
+                Object headerObj = ((Map<?, ?>) meta.req.extra).get("header");
+                if (headerObj instanceof Map) {
+                    for (Map.Entry<?, ?> e : ((Map<?, ?>) headerObj).entrySet()) {
+                        if (e.getKey() != null && e.getValue() != null) {
+                            String k = String.valueOf(e.getKey()).trim();
+                            String v = String.valueOf(e.getValue()).trim();
+                            if (!k.isEmpty() && !v.isEmpty()) {
+                                result.put(k, v);
+                            }
+                        }
+                    }
+                }
+            }
+            return result;
+        }
+
         public int getProgressPercent() {
             if (isDone()) return 100;
             long total = getTotalSize();

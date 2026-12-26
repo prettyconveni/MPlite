@@ -76,6 +76,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -342,7 +343,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
         return position == 0;
     }
 
-    private static final int GREEN_NAME = 0xFF7ED957;
+    private final int highlightFileNameColor;
 
     public int findPositionByName(String name) {
         if (name == null) return -1;
@@ -562,6 +563,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
             this.archiveMutable = false;
         }
         this.rowStyle = new FileRowStyle(context);
+        this.highlightFileNameColor = ContextCompat.getColor(context, R.color.highlight_file_name);
         this.selectedBgColor = MaterialColors.getColor(context,
                 com.google.android.material.R.attr.colorSecondaryContainer, Color.TRANSPARENT);
         dialogUtil = context.dialogUtil;
@@ -584,7 +586,8 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
                     public List<File> selectedImages() {
                         List<File> out = new ArrayList<>();
                         for (int p : selectedPositions) {
-                             Object o = MainFilesArrayAdapter.this.values[p];
+                            if (p < 0 || p >= MainFilesArrayAdapter.this.values.length) continue;
+                            Object o = MainFilesArrayAdapter.this.values[p];
                             if (o instanceof File f) {
                                 if (f.isFile() && FileUtils.isImageFile(f.getName())) out.add(f);
                             }
@@ -925,7 +928,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
             if (diffColor != null) {
                 holder.fileNameView.setTextColor(diffColor);
             } else if (context.isGreen(pane1, fileName)) {
-                holder.fileNameView.setTextColor(GREEN_NAME);
+                holder.fileNameView.setTextColor(highlightFileNameColor);
             } else {
                 holder.fileNameView.setTextColor(holder.defaultNameColor);
             }

@@ -3,6 +3,11 @@
 package com.mplite.installerx.executor
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -33,6 +38,8 @@ import com.mplite.installerx.reflect.HiddenApiHelper.installFlagsCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
@@ -56,6 +63,8 @@ import kotlin.coroutines.coroutineContext
 object BinderPackageInstaller {
     private const val TAG = "InstallerX.Executor"
     private const val DELETE_KEEP_DATA = 0x00000001
+    private const val CONFIRM_CHANNEL_ID = "installerx_confirm"
+    private const val CONFIRM_NOTIF_BASE_ID = 0x51A0
     const val ERROR_SYSTEM_CONFIRM_HIJACKED = "SYSTEM_CONFIRM_HIJACKED"
 
     fun isShizukuReady(): Boolean {
@@ -650,7 +659,12 @@ object BinderPackageInstaller {
                             "System install confirmation resolves to MPlite itself. Switch installer backend to Root or Shizuku.",
                         )
 
-                    context.startActivity(safeAction.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    val launchIntent = safeAction.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (isAppInForeground(context)) {
+                        context.startActivity(launchIntent)
+                    } else {
+                        postConfirmationNotification(context, sessionId, launchIntent, isUninstall)
+                    }
                     continue
                 }
 
@@ -666,9 +680,84 @@ object BinderPackageInstaller {
                 throw InstallerXException(legacyStatus, code, detail)
             }
         } finally {
+            cancelConfirmationNotification(context, sessionId)
             if (sessionId >= 0) {
                 ActiveSessionRegistry.unregister(sessionId)
             }
+        }
+    }
+
+    private fun isAppInForeground(context: Context): Boolean {
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                ?: return false
+            val myPid = Process.myPid()
+            am.runningAppProcesses?.any { proc ->
+                proc.pid == myPid &&
+                    proc.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+            } == true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun postConfirmationNotification(
+        context: Context,
+        sessionId: Int,
+        confirmIntent: Intent,
+        isUninstall: Boolean,
+    ) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: run {
+                context.startActivity(confirmIntent)
+                return
+            }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val existing = nm.getNotificationChannel(CONFIRM_CHANNEL_ID)
+            if (existing == null) {
+                val ch = NotificationChannel(
+                    CONFIRM_CHANNEL_ID,
+                    "Install confirmation",
+                    NotificationManager.IMPORTANCE_HIGH,
+                )
+                nm.createNotificationChannel(ch)
+            }
+        }
+        val notifId = CONFIRM_NOTIF_BASE_ID + (if (sessionId >= 0) sessionId and 0x0FFF else 0)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pi = PendingIntent.getActivity(context, notifId, confirmIntent, flags)
+        val smallIcon = context.applicationInfo.icon.takeIf { it != 0 }
+            ?: android.R.drawable.stat_sys_download_done
+        val title = if (isUninstall) "Uninstall confirmation required" else "Install confirmation required"
+        val text = "Tap to confirm in system installer"
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(context, CONFIRM_CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH)
+        }
+        val notification = builder
+            .setSmallIcon(smallIcon)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .build()
+        try {
+            nm.notify(notifId, notification)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to post confirmation notification, falling back to startActivity", t)
+            context.startActivity(confirmIntent)
+        }
+    }
+
+    private fun cancelConfirmationNotification(context: Context, sessionId: Int) {
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val notifId = CONFIRM_NOTIF_BASE_ID + (if (sessionId >= 0) sessionId and 0x0FFF else 0)
+            nm.cancel(notifId)
+        } catch (_: Throwable) {
         }
     }
 
@@ -810,36 +899,41 @@ object BinderPackageInstaller {
                         .redirectErrorStream(true)
                         .start()
                     try {
-                        input.use { stream ->
-                            proc.outputStream.use { out ->
-                                val buf = ByteArray(65536)
-                                var n: Int
-                                while (stream.read(buf).also { n = it } != -1) {
-                                    coroutineContext.ensureActive()
-                                    out.write(buf, 0, n)
-                                    writtenTotal += n
-                                    val now = System.currentTimeMillis()
-                                    if (now - lastEmitTime >= 80L) {
-                                        lastEmitTime = now
-                                        val frac = if (totalBytes > 0L) (writtenTotal.toFloat() / totalBytes).coerceIn(0f, 0.94f) else 0f
-                                        onProgress(
-                                            InstallProgress(
-                                                phase = InstallPhase.WRITING,
-                                                bytesWritten = writtenTotal,
-                                                totalBytes = totalBytes,
-                                                fraction = frac,
-                                                currentPackageName = pkg.packageName,
-                                                currentEntryName = entry.fileName,
-                                                packageIndex = idx,
-                                                packageCount = packages.size,
-                                            ),
-                                        )
-                                    }
-                                }
-                                out.flush()
+                        val writeOut = coroutineScope {
+                            val readerJob = async(Dispatchers.IO) {
+                                proc.inputStream.bufferedReader().use { it.readText() }
                             }
+                            input.use { stream ->
+                                proc.outputStream.use { out ->
+                                    val buf = ByteArray(65536)
+                                    var n: Int
+                                    while (stream.read(buf).also { n = it } != -1) {
+                                        coroutineContext.ensureActive()
+                                        out.write(buf, 0, n)
+                                        writtenTotal += n
+                                        val now = System.currentTimeMillis()
+                                        if (now - lastEmitTime >= 80L) {
+                                            lastEmitTime = now
+                                            val frac = if (totalBytes > 0L) (writtenTotal.toFloat() / totalBytes).coerceIn(0f, 0.94f) else 0f
+                                            onProgress(
+                                                InstallProgress(
+                                                    phase = InstallPhase.WRITING,
+                                                    bytesWritten = writtenTotal,
+                                                    totalBytes = totalBytes,
+                                                    fraction = frac,
+                                                    currentPackageName = pkg.packageName,
+                                                    currentEntryName = entry.fileName,
+                                                    packageIndex = idx,
+                                                    packageCount = packages.size,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    out.flush()
+                                }
+                            }
+                            readerJob.await()
                         }
-                        val writeOut = proc.inputStream.bufferedReader().use { it.readText() }
                         val writeExit = proc.waitFor()
                         if (writeExit != 0 || !writeOut.contains("Success", ignoreCase = true)) {
                             throw InstallerXException(
@@ -935,9 +1029,13 @@ object BinderPackageInstaller {
         val proc = ProcessBuilder("su", "-c", command)
             .redirectErrorStream(true)
             .start()
-        val output = proc.inputStream.bufferedReader().use { it.readText() }
-        val exit = proc.waitFor()
-        return exit to output
+        return try {
+            val output = proc.inputStream.bufferedReader().use { it.readText() }
+            val exit = proc.waitFor()
+            exit to output
+        } finally {
+            proc.destroy()
+        }
     }
 
     private fun shellQuote(value: String): String =

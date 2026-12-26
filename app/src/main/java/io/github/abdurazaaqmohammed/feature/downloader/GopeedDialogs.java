@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.StatFs;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -36,11 +37,16 @@ import com.google.android.material.textfield.TextInputLayout;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge;
@@ -57,6 +63,9 @@ import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
  * </ul>
  */
 final class GopeedDialogs {
+
+    private static final Pattern BATCH_URL_PATTERN = Pattern.compile(
+            "(?i)(?:https?|ftp|magnet|ed2k):[^\\s<>\"'\\u4e00-\\u9fa5]+");
 
     interface Host {
         @NonNull
@@ -233,7 +242,46 @@ final class GopeedDialogs {
         dirRow.addView(browseDirBtn, browseLp);
         root.addView(dirRow);
 
-        browseDirBtn.setOnClickListener(v -> showDirectoryPicker(ctx, textOf(dirInput), dirInput::setText));
+        TextView freeSpaceTv = new TextView(ctx);
+        freeSpaceTv.setPadding(dp(ctx, 4), dp(ctx, 4), 0, 0);
+        freeSpaceTv.setTextSize(12f);
+        freeSpaceTv.setTextColor(MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant, 0));
+        root.addView(freeSpaceTv);
+
+        AtomicReference<String> pendingSpacePath = new AtomicReference<>("");
+        Runnable updateFreeSpace = () -> {
+            String rawDir = textOf(dirInput);
+            if (TextUtils.isEmpty(rawDir)) rawDir = GopeedPrefs.getDownloadDir(ctx);
+            final String targetPath = rawDir;
+            pendingSpacePath.set(targetPath);
+            host.submitIo(() -> {
+                long avail = queryAvailableBytes(targetPath);
+                mainHandler.post(() -> {
+                    if (host.isUiDead() || !Objects.equals(pendingSpacePath.get(), targetPath)) return;
+                    if (avail >= 0L) {
+                        freeSpaceTv.setVisibility(View.VISIBLE);
+                        freeSpaceTv.setText(Formatter.formatShortFileSize(ctx, avail) + " free");
+                    } else {
+                        freeSpaceTv.setVisibility(View.GONE);
+                    }
+                });
+            });
+        };
+        dirInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override
+            public void afterTextChanged(Editable s) {
+                mainHandler.removeCallbacks(updateFreeSpace);
+                mainHandler.postDelayed(updateFreeSpace, 200L);
+            }
+        });
+        updateFreeSpace.run();
+
+        browseDirBtn.setOnClickListener(v -> showDirectoryPicker(ctx, textOf(dirInput), selected -> {
+            dirInput.setText(selected);
+            updateFreeSpace.run();
+        }));
 
         // Connections preset chips
         TextView connLabel = new TextView(ctx);
@@ -244,24 +292,81 @@ final class GopeedDialogs {
 
         ChipGroup connGroup = new ChipGroup(ctx);
         connGroup.setSingleSelection(true);
-        connGroup.setSelectionRequired(true);
-        int[] presets = {1, 8, 16, 32, 64, 128};
+        connGroup.setSelectionRequired(false);
+        int[] presets = {1, 8, 16, 32, 64, 128, 256};
         int savedConn = GopeedPrefs.getConnections(ctx);
+        List<Chip> connChips = new ArrayList<>();
         int selectedChipId = View.NO_ID;
         for (int p : presets) {
             Chip chip = new Chip(ctx);
             chip.setId(View.generateViewId());
-            chip.setText(String.valueOf(p));
+            chip.setText(p + "T");
             chip.setTag(p);
             chip.setCheckable(true);
             connGroup.addView(chip);
+            connChips.add(chip);
             if (p == savedConn) selectedChipId = chip.getId();
         }
-        if (selectedChipId == View.NO_ID) {
-            selectedChipId = connGroup.getChildAt(2).getId();
+        if (selectedChipId != View.NO_ID) {
+            connGroup.check(selectedChipId);
         }
-        connGroup.check(selectedChipId);
         root.addView(connGroup);
+
+        TextInputLayout customConnLayout = createInputLayout(ctx, ctx.getString(R.string.gopeed_hint_custom_connections));
+        TextInputEditText customConnInput = new TextInputEditText(customConnLayout.getContext());
+        customConnInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        customConnInput.setText(String.valueOf(savedConn));
+        customConnLayout.addView(customConnInput);
+        root.addView(customConnLayout);
+
+        AtomicBoolean syncingConn = new AtomicBoolean(false);
+        java.util.function.IntConsumer selectConnections = target -> {
+            int clamped = Math.max(1, Math.min(256, target));
+            syncingConn.set(true);
+            customConnInput.setText(String.valueOf(clamped));
+            int matchId = View.NO_ID;
+            for (Chip c : connChips) {
+                if (c.getTag() instanceof Integer && (Integer) c.getTag() == clamped) {
+                    matchId = c.getId();
+                    break;
+                }
+            }
+            if (matchId != View.NO_ID) {
+                connGroup.check(matchId);
+            } else {
+                connGroup.clearCheck();
+            }
+            syncingConn.set(false);
+        };
+        connGroup.setOnCheckedStateChangeListener((group, checkedIds) -> {
+            if (syncingConn.get() || checkedIds.isEmpty()) return;
+            View c = group.findViewById(checkedIds.get(0));
+            if (c != null && c.getTag() instanceof Integer) {
+                syncingConn.set(true);
+                customConnInput.setText(String.valueOf(c.getTag()));
+                syncingConn.set(false);
+            }
+        });
+        customConnInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (syncingConn.get()) return;
+                int v = parseIntSafe(s != null ? s.toString() : "", -1);
+                syncingConn.set(true);
+                int matchId = View.NO_ID;
+                for (Chip c : connChips) {
+                    if (c.getTag() instanceof Integer && (Integer) c.getTag() == v) {
+                        matchId = c.getId();
+                        break;
+                    }
+                }
+                if (matchId != View.NO_ID) connGroup.check(matchId);
+                else connGroup.clearCheck();
+                syncingConn.set(false);
+            }
+        });
 
         // Quick option: Auto extract archive
         MaterialCheckBox autoExtractCheck = new MaterialCheckBox(ctx);
@@ -321,6 +426,25 @@ final class GopeedDialogs {
         uaLayout.addView(uaInput);
         advancedContainer.addView(uaLayout);
 
+        TextInputLayout extraHeadersLayout = createInputLayout(ctx, ctx.getString(R.string.gopeed_hint_extra_headers));
+        TextInputEditText extraHeadersInput = new TextInputEditText(extraHeadersLayout.getContext());
+        extraHeadersInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        extraHeadersInput.setMinLines(2);
+        extraHeadersInput.setMaxLines(4);
+        if (initialHeaders != null && !initialHeaders.isEmpty()) {
+            StringBuilder ex = new StringBuilder();
+            for (Map.Entry<String, String> e : initialHeaders.entrySet()) {
+                String k = e.getKey();
+                if (k == null || "Referer".equalsIgnoreCase(k) || "Cookie".equalsIgnoreCase(k)
+                        || "User-Agent".equalsIgnoreCase(k)) continue;
+                if (ex.length() > 0) ex.append('\n');
+                ex.append(k).append(": ").append(e.getValue());
+            }
+            if (ex.length() > 0) extraHeadersInput.setText(ex.toString());
+        }
+        extraHeadersLayout.addView(extraHeadersInput);
+        advancedContainer.addView(extraHeadersLayout);
+
         MaterialCheckBox skipCertCheck = new MaterialCheckBox(ctx);
         skipCertCheck.setText(R.string.gopeed_skip_verify_cert);
         advancedContainer.addView(skipCertCheck);
@@ -362,10 +486,38 @@ final class GopeedDialogs {
         refInput.addTextChangedListener(invalidateResolveWatcher);
         cookieInput.addTextChangedListener(invalidateResolveWatcher);
         uaInput.addTextChangedListener(invalidateResolveWatcher);
+        extraHeadersInput.addTextChangedListener(invalidateResolveWatcher);
         skipCertCheck.setOnCheckedChangeListener((b, c) -> resolvedIdRef.set(null));
+
+        java.util.function.Function<String, Boolean> applyCurlIfDetected = rawText -> {
+            GopeedEngine.ParsedCurl parsed = GopeedEngine.parseCurlCommand(rawText);
+            if (parsed == null) return false;
+            urlInput.setText(parsed.url);
+            refInput.setText("");
+            cookieInput.setText("");
+            uaInput.setText("");
+            extraHeadersInput.setText("");
+            skipCertCheck.setChecked(false);
+            if (!TextUtils.isEmpty(parsed.referer)) refInput.setText(parsed.referer);
+            if (!TextUtils.isEmpty(parsed.cookie)) cookieInput.setText(parsed.cookie);
+            if (!TextUtils.isEmpty(parsed.userAgent)) uaInput.setText(parsed.userAgent);
+            if (!TextUtils.isEmpty(parsed.extraHeaders)) extraHeadersInput.setText(parsed.extraHeaders);
+            if (parsed.skipVerifyCert) skipCertCheck.setChecked(true);
+            if (!TextUtils.isEmpty(parsed.referer) || !TextUtils.isEmpty(parsed.cookie)
+                    || !TextUtils.isEmpty(parsed.userAgent) || !TextUtils.isEmpty(parsed.extraHeaders)
+                    || parsed.skipVerifyCert) {
+                advancedContainer.setVisibility(View.VISIBLE);
+                updateAdvancedLabel.run();
+            }
+            host.showToast(ctx.getString(R.string.gopeed_curl_imported));
+            return true;
+        };
 
         Runnable doResolve = () -> {
             String rawUrl = textOf(urlInput);
+            if (applyCurlIfDetected.apply(rawUrl)) {
+                rawUrl = textOf(urlInput);
+            }
             if (TextUtils.isEmpty(rawUrl)) {
                 host.showToast(ctx.getString(R.string.gopeed_err_empty_url));
                 return;
@@ -374,11 +526,12 @@ final class GopeedDialogs {
             resolveStatus.setVisibility(View.VISIBLE);
             resolveStatus.setText(R.string.gopeed_resolving);
             Map<String, String> headers = GopeedEngine.buildHeaders(
-                    textOf(refInput), textOf(cookieInput), textOf(uaInput));
+                    textOf(refInput), textOf(cookieInput), textOf(uaInput), textOf(extraHeadersInput));
             boolean skipCert = skipCertCheck.isChecked();
+            final String resolveTarget = rawUrl;
             boolean submitted = host.submitIo(() -> {
                 try {
-                    GopeedModels.ResolveResult res = GopeedEngine.get().resolve(ctx, rawUrl, headers, skipCert);
+                    GopeedModels.ResolveResult res = GopeedEngine.get().resolve(ctx, resolveTarget, headers, skipCert);
                     mainHandler.post(() -> {
                         if (host.isUiDead()) return;
                         resolveBtn.setEnabled(true);
@@ -393,7 +546,14 @@ final class GopeedDialogs {
                             String rangeTag = res.res.range
                                     ? ctx.getString(R.string.gopeed_range_supported)
                                     : ctx.getString(R.string.gopeed_range_unsupported);
-                            resolveStatus.setText(sizeText + " · " + rangeTag);
+                            String smartHint = "";
+                            if (GopeedPrefs.isSmartConnections(ctx) || !res.res.range) {
+                                int rec = GopeedPrefs.recommendConnections(
+                                        res.res.size, res.res.range, GopeedPrefs.getConnections(ctx));
+                                selectConnections.accept(rec);
+                                smartHint = " · " + ctx.getString(R.string.gopeed_smart_conn_applied, rec);
+                            }
+                            resolveStatus.setText(sizeText + " · " + rangeTag + smartHint);
 
                             if (TextUtils.isEmpty(textOf(nameInput))) {
                                 if (!TextUtils.isEmpty(res.res.name)) {
@@ -428,11 +588,14 @@ final class GopeedDialogs {
                                 Runnable updateSummary = () -> {
                                     int count = 0;
                                     long totalBytes = 0L;
-                                    for (int i = 0; i < fileCheckBoxes.size(); i++) {
-                                        if (fileCheckBoxes.get(i).isChecked()) {
+                                    for (CheckBox cb : fileCheckBoxes) {
+                                        if (cb.isChecked()) {
                                             count++;
-                                            if (i < resolvedFiles.size() && resolvedFiles.get(i) != null) {
-                                                totalBytes += Math.max(0L, resolvedFiles.get(i).size);
+                                            if (cb.getTag() instanceof Integer) {
+                                                int idx = (Integer) cb.getTag();
+                                                if (idx >= 0 && idx < resolvedFiles.size() && resolvedFiles.get(idx) != null) {
+                                                    totalBytes += Math.max(0L, resolvedFiles.get(idx).size);
+                                                }
                                             }
                                         }
                                     }
@@ -497,6 +660,10 @@ final class GopeedDialogs {
 
         resolveBtn.setOnClickListener(v -> doResolve.run());
         pasteBtn.setOnClickListener(v -> {
+            String rawClip = MPliteDownloadReceiverActivity.readClipboardRawText(ctx);
+            if (applyCurlIfDetected.apply(rawClip)) {
+                return;
+            }
             String clip = MPliteDownloadReceiverActivity.readClipboardUrl(ctx);
             if (!TextUtils.isEmpty(clip)) {
                 urlInput.setText(clip);
@@ -521,6 +688,9 @@ final class GopeedDialogs {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                 boolean isBatch = modeGroup.getCheckedChipId() == batchChip.getId();
                 String rawUrlText = textOf(urlInput);
+                if (!isBatch && applyCurlIfDetected.apply(rawUrlText)) {
+                    rawUrlText = textOf(urlInput);
+                }
                 if (TextUtils.isEmpty(rawUrlText)) {
                     host.showToast(ctx.getString(R.string.gopeed_err_empty_url));
                     return;
@@ -529,13 +699,10 @@ final class GopeedDialogs {
                 if (TextUtils.isEmpty(saveDir)) {
                     saveDir = GopeedPrefs.getDownloadDir(ctx);
                 }
-                int connections = GopeedPrefs.getConnections(ctx);
-                View checkedChip = connGroup.findViewById(connGroup.getCheckedChipId());
-                if (checkedChip != null && checkedChip.getTag() instanceof Integer) {
-                    connections = (Integer) checkedChip.getTag();
-                }
+                int connections = Math.max(1, Math.min(256,
+                        parseIntSafe(textOf(customConnInput), GopeedPrefs.getConnections(ctx))));
                 Map<String, String> headers = GopeedEngine.buildHeaders(
-                        textOf(refInput), textOf(cookieInput), textOf(uaInput));
+                        textOf(refInput), textOf(cookieInput), textOf(uaInput), textOf(extraHeadersInput));
                 boolean skipCert = skipCertCheck.isChecked();
                 boolean autoExtract = autoExtractCheck.isChecked();
 
@@ -543,11 +710,7 @@ final class GopeedDialogs {
                 final int finalConnections = connections;
 
                 if (isBatch) {
-                    List<String> urls = new ArrayList<>();
-                    for (String line : rawUrlText.split("[\\r\\n]+")) {
-                        String u = line.trim();
-                        if (!u.isEmpty()) urls.add(u);
-                    }
+                    List<String> urls = extractBatchUrls(rawUrlText);
                     if (urls.isEmpty()) {
                         host.showToast(ctx.getString(R.string.gopeed_err_empty_url));
                         return;
@@ -593,14 +756,15 @@ final class GopeedDialogs {
                         return;
                     }
                 }
-                String rid = resolvedIdRef.get();
+                final String rid = resolvedIdRef.get();
+                final String finalRawUrl = rawUrlText;
                 final List<Integer> finalSelected = selectedFiles;
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
 
                 boolean submitted = host.submitIo(() -> {
                     try {
                         GopeedEngine.get().createTask(
-                                ctx, rid, rawUrlText, headers, fileName,
+                                ctx, rid, finalRawUrl, headers, fileName,
                                 finalSaveDir, finalConnections, finalSelected, skipCert, autoExtract);
                         mainHandler.post(() -> {
                             if (host.isUiDead()) return;
@@ -660,6 +824,13 @@ final class GopeedDialogs {
         pbLp.topMargin = dp(ctx, 10);
         progBox.addView(progressBar, pbLp);
 
+        SpeedSparklineView sparkline = new SpeedSparklineView(ctx);
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 56));
+        spLp.topMargin = dp(ctx, 10);
+        sparkline.setVisibility(View.GONE);
+        progBox.addView(sparkline, spLp);
+
         TextView metricsText = new TextView(ctx);
         metricsText.setPadding(0, dp(ctx, 10), 0, 0);
         metricsText.setTextColor(MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorOnSurface, 0));
@@ -675,13 +846,23 @@ final class GopeedDialogs {
 
         root.addView(progCard);
 
-        // Error card (visible only on error)
+        // Error card (visible only on error, tap or button copies full error)
         MaterialCardView errCard = createSectionCard(ctx);
         errCard.setCardBackgroundColor(MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorErrorContainer, 0));
+        LinearLayout errBox = new LinearLayout(ctx);
+        errBox.setOrientation(LinearLayout.VERTICAL);
+        errBox.setPadding(dp(ctx, 14), dp(ctx, 12), dp(ctx, 14), dp(ctx, 10));
         TextView errText = new TextView(ctx);
-        errText.setPadding(dp(ctx, 14), dp(ctx, 12), dp(ctx, 14), dp(ctx, 12));
         errText.setTextColor(MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorOnErrorContainer, 0));
-        errCard.addView(errText);
+        errBox.addView(errText);
+        MaterialButton btnCopyError = new MaterialButton(ctx, null, com.google.android.material.R.attr.borderlessButtonStyle);
+        btnCopyError.setText(android.R.string.copy);
+        btnCopyError.setTextColor(MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorOnErrorContainer, 0));
+        LinearLayout.LayoutParams copyErrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        copyErrLp.gravity = Gravity.END;
+        errBox.addView(btnCopyError, copyErrLp);
+        errCard.addView(errBox);
         errCard.setVisibility(View.GONE);
         root.addView(errCard);
 
@@ -748,31 +929,37 @@ final class GopeedDialogs {
 
         LinearLayout secondaryRow1 = new LinearLayout(ctx);
         secondaryRow1.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams rowLp1 = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.topMargin = dp(ctx, 6);
-        actionBox.addView(secondaryRow1, rowLp);
+        rowLp1.topMargin = dp(ctx, 6);
+        actionBox.addView(secondaryRow1, rowLp1);
 
         MaterialButton btnOpenOrLocate = new MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        LinearLayout.LayoutParams halfLp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        secondaryRow1.addView(btnOpenOrLocate, halfLp1);
+        LinearLayout.LayoutParams row1Lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        secondaryRow1.addView(btnOpenOrLocate, row1Lp1);
 
         MaterialButton btnShareOrDir = new MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        LinearLayout.LayoutParams halfLp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        halfLp2.setMarginStart(dp(ctx, 8));
-        secondaryRow1.addView(btnShareOrDir, halfLp2);
+        LinearLayout.LayoutParams row1Lp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        row1Lp2.setMarginStart(dp(ctx, 8));
+        secondaryRow1.addView(btnShareOrDir, row1Lp2);
 
         LinearLayout secondaryRow2 = new LinearLayout(ctx);
         secondaryRow2.setOrientation(LinearLayout.HORIZONTAL);
-        actionBox.addView(secondaryRow2, rowLp);
+        LinearLayout.LayoutParams rowLp2 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp2.topMargin = dp(ctx, 6);
+        actionBox.addView(secondaryRow2, rowLp2);
 
         MaterialButton btnCopyUrl = new MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
         btnCopyUrl.setText(R.string.gopeed_action_copy_url);
-        secondaryRow2.addView(btnCopyUrl, halfLp1);
+        LinearLayout.LayoutParams row2Lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        secondaryRow2.addView(btnCopyUrl, row2Lp1);
 
         MaterialButton btnRedownload = new MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
         btnRedownload.setText(R.string.gopeed_action_redownload);
-        secondaryRow2.addView(btnRedownload, halfLp2);
+        LinearLayout.LayoutParams row2Lp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        row2Lp2.setMarginStart(dp(ctx, 8));
+        secondaryRow2.addView(btnRedownload, row2Lp2);
 
         AlertDialog dialog = BaseDialog.builder(ctx)
                 .setTitle(initialItem.getDisplayName())
@@ -780,6 +967,11 @@ final class GopeedDialogs {
                 .setNegativeButton(R.string.gopeed_action_delete, (d, w) -> host.showDeleteConfirmDialog(currentRef.get()))
                 .setPositiveButton(android.R.string.ok, null)
                 .create();
+
+        AtomicReference<String> cachedResolvedPath = new AtomicReference<>(null);
+        AtomicBoolean cachedIsFile = new AtomicBoolean(false);
+        AtomicReference<String> lastFileCheckKey = new AtomicReference<>(null);
+        AtomicReference<Runnable> bindUiRef = new AtomicReference<>(null);
 
         Runnable bindUi = () -> {
             GopeedModels.TaskItem item = currentRef.get();
@@ -793,15 +985,19 @@ final class GopeedDialogs {
             else stateStr = ctx.getString(R.string.gopeed_status_waiting);
 
             int pct = item.getProgressPercent();
-            statusHeader.setText(proto + " · " + stateStr + (pct >= 0 ? (" · " + pct + "%") : ""));
+            int cfgConn = item.getConfiguredConnections();
+            String connSuffix = (!item.isBitTorrent() && cfgConn > 0) ? (" · " + cfgConn + "T") : "";
+            statusHeader.setText(proto + connSuffix + " · " + stateStr + (pct >= 0 ? (" · " + pct + "%") : ""));
 
             if (pct >= 0) {
-                progressBar.setIndeterminate(false);
                 progressBar.setProgressCompat(pct, false);
             } else if (item.isRunning()) {
-                progressBar.setIndeterminate(true);
+                if (!progressBar.isIndeterminate()) {
+                    progressBar.setVisibility(View.INVISIBLE);
+                    progressBar.setIndeterminate(true);
+                    progressBar.setVisibility(View.VISIBLE);
+                }
             } else {
-                progressBar.setIndeterminate(false);
                 progressBar.setProgressCompat(0, false);
             }
 
@@ -809,17 +1005,42 @@ final class GopeedDialogs {
             long dl = item.getDownloadedSize();
             long speed = item.getSpeed();
             long ulSpeed = item.getUploadSpeed();
+            long avgSpeed = item.getAverageSpeed();
+            long usedMs = item.getUsedTimeMs();
+            if (item.isRunning() || speed > 0L) {
+                sparkline.setVisibility(View.VISIBLE);
+                sparkline.addSample(speed);
+            }
             String dlStr = Formatter.formatShortFileSize(ctx, dl);
             String totalStr = total > 0 ? Formatter.formatShortFileSize(ctx, total) : ctx.getString(R.string.gopeed_unknown_size);
             StringBuilder mb = new StringBuilder();
             mb.append(ctx.getString(R.string.gopeed_detail_progress_line, dlStr, totalStr));
+            if (!item.isBitTorrent()) {
+                String rangeBadge = item.isRangeSupported()
+                        ? ctx.getString(R.string.gopeed_range_supported)
+                        : ctx.getString(R.string.gopeed_range_unsupported);
+                mb.append("\n").append(rangeBadge);
+                if (cfgConn > 0) {
+                    mb.append(" · ").append(ctx.getString(R.string.gopeed_detail_threads_badge, cfgConn));
+                }
+            }
             if (item.isRunning()) {
                 mb.append("\n").append(ctx.getString(R.string.gopeed_detail_speed_line,
                         Formatter.formatShortFileSize(ctx, speed) + "/s"));
+                long peak = sparkline.getPeakBytesPerSec();
+                if (peak > 0L) {
+                    mb.append(" · ").append(ctx.getString(R.string.gopeed_detail_peak_speed,
+                            Formatter.formatShortFileSize(ctx, peak) + "/s"));
+                }
                 String eta = GopeedDownloaderActivity.formatEtaStatic(Math.max(0L, total - dl), speed);
                 if (!TextUtils.isEmpty(eta)) {
                     mb.append(" · ").append(ctx.getString(R.string.gopeed_status_eta, eta));
                 }
+            }
+            if (avgSpeed > 0L || usedMs >= 1000L) {
+                String avgStr = Formatter.formatShortFileSize(ctx, avgSpeed) + "/s";
+                String elapsedStr = formatDuration(usedMs);
+                mb.append("\n").append(ctx.getString(R.string.gopeed_detail_avg_elapsed, avgStr, elapsedStr));
             }
             if (ulSpeed > 0L || item.getUploadedSize() > 0L) {
                 mb.append("\n").append(ctx.getString(R.string.gopeed_detail_upload_line,
@@ -832,11 +1053,34 @@ final class GopeedDialogs {
             if (item.isError() && !TextUtils.isEmpty(errMsg)) {
                 errCard.setVisibility(View.VISIBLE);
                 errText.setText(errMsg);
+                View.OnClickListener copyErrListener = v -> host.copyToClipboard(errMsg);
+                errCard.setOnClickListener(copyErrListener);
+                errText.setOnClickListener(copyErrListener);
+                btnCopyError.setOnClickListener(copyErrListener);
             } else {
                 errCard.setVisibility(View.GONE);
             }
 
-            String resolvedPath = item.getResolvedFilePath();
+            // Avoid disk I/O on every 1s UI refresh; resolve file path / existence asynchronously only on state change.
+            String checkKey = item.status + "|" + item.getSaveDir() + "|" + item.getDisplayName();
+            if (!Objects.equals(lastFileCheckKey.get(), checkKey)) {
+                lastFileCheckKey.set(checkKey);
+                final GopeedModels.TaskItem snapshot = item;
+                host.submitIo(() -> {
+                    String rp = snapshot.getResolvedFilePath();
+                    boolean existsFile = !TextUtils.isEmpty(rp) && new File(rp).isFile();
+                    cachedResolvedPath.set(rp);
+                    cachedIsFile.set(existsFile);
+                    mainHandler.post(() -> {
+                        if (!dialogAlive.get() || host.isUiDead() || !dialog.isShowing()) return;
+                        Runnable r = bindUiRef.get();
+                        if (r != null) r.run();
+                    });
+                });
+            }
+
+            String resolvedPath = cachedResolvedPath.get();
+            boolean isFile = cachedIsFile.get();
             String savePath = !TextUtils.isEmpty(resolvedPath) ? resolvedPath
                     : (!TextUtils.isEmpty(item.getSaveDir()) ? item.getSaveDir() : "-");
             infoPath.setText(savePath);
@@ -857,8 +1101,7 @@ final class GopeedDialogs {
             // Action buttons
             if (item.isDone()) {
                 File f = !TextUtils.isEmpty(resolvedPath) ? new File(resolvedPath) : null;
-                boolean isFile = f != null && f.isFile();
-                if (isFile && GopeedDownloaderActivity.isApkLike(f.getName())) {
+                if (isFile && f != null && GopeedDownloaderActivity.isApkLike(f.getName())) {
                     btnToggle.setText(R.string.gopeed_action_install_apk);
                     btnToggle.setOnClickListener(v -> {
                         dialog.dismiss();
@@ -868,7 +1111,7 @@ final class GopeedDialogs {
                             host.openFileExternally(f);
                         }
                     });
-                } else if (isFile) {
+                } else if (isFile && f != null) {
                     btnToggle.setText(R.string.gopeed_action_open_file);
                     btnToggle.setOnClickListener(v -> {
                         dialog.dismiss();
@@ -886,10 +1129,11 @@ final class GopeedDialogs {
                     dialog.dismiss();
                     if (!"-".equals(savePath)) host.locateInFileManager(savePath);
                 });
+                btnShareOrDir.setVisibility(View.VISIBLE);
                 btnShareOrDir.setText(R.string.gopeed_action_share);
-                btnShareOrDir.setEnabled(isFile);
+                btnShareOrDir.setEnabled(isFile && f != null);
                 btnShareOrDir.setOnClickListener(v -> {
-                    if (isFile) {
+                    if (isFile && f != null) {
                         dialog.dismiss();
                         host.shareFileExternally(f);
                     }
@@ -920,10 +1164,10 @@ final class GopeedDialogs {
             btnRedownload.setEnabled(!TextUtils.isEmpty(url));
             btnRedownload.setOnClickListener(v -> {
                 dialog.dismiss();
-                host.runAction(() -> GopeedEngine.get().redownloadTask(ctx, item),
-                        ctx.getString(R.string.gopeed_task_started));
+                showTuneRedownloadDialog(host, item);
             });
         };
+        bindUiRef.set(bindUi);
 
         Runnable statsPoller = new Runnable() {
             @Override
@@ -1027,11 +1271,38 @@ final class GopeedDialogs {
         pickDirBtn.setOnClickListener(v -> showDirectoryPicker(ctx, textOf(dirInput), dirInput::setText));
         tabGeneral.addView(dirRow);
 
+        ChipGroup settingsConnChips = new ChipGroup(ctx);
+        settingsConnChips.setSingleSelection(true);
+        int[] presetConns = {8, 16, 32, 64, 128, 256};
+        int curConn = GopeedPrefs.getConnections(ctx);
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scLp.topMargin = dp(ctx, 8);
+        settingsConnChips.setLayoutParams(scLp);
+
         TextInputLayout connLayout = createInputLayout(ctx, ctx.getString(R.string.gopeed_settings_connections));
         TextInputEditText connInput = new TextInputEditText(connLayout.getContext());
         connInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        connInput.setText(String.valueOf(GopeedPrefs.getConnections(ctx)));
+        connInput.setText(String.valueOf(curConn));
         connLayout.addView(connInput);
+        for (int p : presetConns) {
+            Chip chip = new Chip(ctx);
+            chip.setId(View.generateViewId());
+            chip.setText(p + "T");
+            chip.setTag(p);
+            chip.setCheckable(true);
+            settingsConnChips.addView(chip);
+            if (p == curConn) settingsConnChips.check(chip.getId());
+        }
+        settingsConnChips.setOnCheckedStateChangeListener((g, ids) -> {
+            if (!ids.isEmpty()) {
+                View c = g.findViewById(ids.get(0));
+                if (c != null && c.getTag() instanceof Integer) {
+                    connInput.setText(String.valueOf(c.getTag()));
+                }
+            }
+        });
+        tabGeneral.addView(settingsConnChips);
         tabGeneral.addView(connLayout);
 
         TextInputLayout maxRunLayout = createInputLayout(ctx, ctx.getString(R.string.gopeed_settings_max_running));
@@ -1054,6 +1325,14 @@ final class GopeedDialogs {
         uaLayout.addView(uaInput);
         tabGeneral.addView(uaLayout);
 
+        MaterialSwitch swSmartConn = addSwitchRow(ctx, tabGeneral,
+                ctx.getString(R.string.gopeed_settings_smart_connections), GopeedPrefs.isSmartConnections(ctx));
+        MaterialSwitch swWifiOnly = addSwitchRow(ctx, tabGeneral,
+                ctx.getString(R.string.gopeed_settings_wifi_only), GopeedPrefs.isWifiOnly(ctx));
+        MaterialSwitch swAutoResumeNet = addSwitchRow(ctx, tabGeneral,
+                ctx.getString(R.string.gopeed_settings_auto_resume_network), GopeedPrefs.isAutoResumeNetwork(ctx));
+        MaterialSwitch swServerCtime = addSwitchRow(ctx, tabGeneral,
+                ctx.getString(R.string.gopeed_settings_use_server_ctime), GopeedPrefs.isUseServerCtime(ctx));
         MaterialSwitch swAutoStart = addSwitchRow(ctx, tabGeneral,
                 ctx.getString(R.string.gopeed_settings_auto_start), GopeedPrefs.isAutoStartTasks(ctx));
         MaterialSwitch swAutoCategorize = addSwitchRow(ctx, tabGeneral,
@@ -1266,6 +1545,11 @@ final class GopeedDialogs {
                     GopeedPrefs.setMaxRunning(ctx, parseIntSafe(textOf(maxRunInput), GopeedPrefs.DEFAULT_MAX_RUNNING));
                     GopeedPrefs.setMaxRetries(ctx, parseIntSafe(textOf(retriesInput), GopeedPrefs.DEFAULT_MAX_RETRIES));
                     GopeedPrefs.setUserAgent(ctx, textOf(uaInput));
+                    GopeedPrefs.setSmartConnections(ctx, swSmartConn.isChecked());
+                    GopeedPrefs.setWifiOnly(ctx, swWifiOnly.isChecked());
+                    GopeedPrefs.setAutoResumeNetwork(ctx, swAutoResumeNet.isChecked());
+                    GopeedDownloadService.evaluateNetworkPolicy(ctx);
+                    GopeedPrefs.setUseServerCtime(ctx, swServerCtime.isChecked());
                     GopeedPrefs.setAutoStartTasks(ctx, swAutoStart.isChecked());
                     GopeedPrefs.setAutoCategorize(ctx, swAutoCategorize.isChecked());
                     GopeedPrefs.setAutoExtract(ctx, swAutoExtract.isChecked());
@@ -1296,6 +1580,85 @@ final class GopeedDialogs {
                 .create();
         dialog.setOnShowListener(d -> DialogUtil.keepButtonsHorizontal(dialog));
         dialog.show();
+    }
+
+    static void showTuneRedownloadDialog(@NonNull Host host, @NonNull GopeedModels.TaskItem item) {
+        Context ctx = host.getContext();
+        int pad = dp(ctx, 16);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, dp(ctx, 10), pad, dp(ctx, 8));
+
+        TextInputLayout urlLayout = createInputLayout(ctx, ctx.getString(R.string.gopeed_hint_url));
+        TextInputEditText urlInput = new TextInputEditText(urlLayout.getContext());
+        urlInput.setText(item.getUrl());
+        urlInput.setMaxLines(4);
+        urlLayout.addView(urlInput);
+        box.addView(urlLayout);
+
+        int currentConn = item.getConfiguredConnections();
+        if (currentConn <= 0) currentConn = GopeedPrefs.getConnections(ctx);
+
+        TextView lbl = new TextView(ctx);
+        lbl.setText(R.string.gopeed_label_connections);
+        lbl.setPadding(0, dp(ctx, 12), 0, dp(ctx, 4));
+        box.addView(lbl);
+
+        ChipGroup group = new ChipGroup(ctx);
+        group.setSingleSelection(true);
+        int[] presets = {1, 8, 16, 32, 64, 128, 256};
+        TextInputLayout connLayout = createInputLayout(ctx, ctx.getString(R.string.gopeed_hint_custom_connections));
+        TextInputEditText connInput = new TextInputEditText(connLayout.getContext());
+        connInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        connInput.setText(String.valueOf(currentConn));
+        connLayout.addView(connInput);
+
+        for (int p : presets) {
+            Chip chip = new Chip(ctx);
+            chip.setId(View.generateViewId());
+            chip.setText(p + "T");
+            chip.setTag(p);
+            chip.setCheckable(true);
+            group.addView(chip);
+            if (p == currentConn) group.check(chip.getId());
+        }
+        group.setOnCheckedStateChangeListener((g, ids) -> {
+            if (!ids.isEmpty()) {
+                View c = g.findViewById(ids.get(0));
+                if (c != null && c.getTag() instanceof Integer) {
+                    connInput.setText(String.valueOf(c.getTag()));
+                }
+            }
+        });
+        box.addView(group);
+        box.addView(connLayout);
+
+        AlertDialog d = BaseDialog.builder(ctx)
+                .setTitle(R.string.gopeed_tune_redownload_title)
+                .setView(box)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.gopeed_action_redownload, (dialog, which) -> {
+                    String newUrl = textOf(urlInput);
+                    int newConn = Math.max(1, Math.min(256,
+                            parseIntSafe(textOf(connInput), GopeedPrefs.getConnections(ctx))));
+                    host.runAction(() -> GopeedEngine.get().redownloadTask(ctx, item, newUrl, newConn),
+                            ctx.getString(R.string.gopeed_task_started));
+                })
+                .create();
+        d.setOnShowListener(di -> DialogUtil.keepButtonsHorizontal(d));
+        d.show();
+    }
+
+    @NonNull
+    private static String formatDuration(long ms) {
+        long secs = Math.max(0L, ms / 1000L);
+        if (secs < 60L) return secs + "s";
+        long mins = secs / 60L;
+        long remSecs = secs % 60L;
+        if (mins < 60L) return String.format(Locale.US, "%dm %02ds", mins, remSecs);
+        long hours = mins / 60L;
+        long remMins = mins % 60L;
+        return String.format(Locale.US, "%dh %02dm", hours, remMins);
     }
 
     // --- UI Helpers ---
@@ -1388,6 +1751,42 @@ final class GopeedDialogs {
         if (t == null) return "Error";
         String m = t.getMessage();
         return TextUtils.isEmpty(m) ? t.getClass().getSimpleName() : m;
+    }
+
+    @NonNull
+    private static List<String> extractBatchUrls(@NonNull String raw) {
+        Set<String> unique = new LinkedHashSet<>();
+        Matcher m = BATCH_URL_PATTERN.matcher(raw);
+        while (m.find()) {
+            String u = m.group().trim();
+            while (!u.isEmpty()) {
+                char last = u.charAt(u.length() - 1);
+                if (last == ',' || last == ';' || last == '\'' || last == '"' || last == '>') {
+                    u = u.substring(0, u.length() - 1);
+                } else {
+                    break;
+                }
+            }
+            if (!u.isEmpty()) {
+                unique.add(u);
+            }
+        }
+        return new ArrayList<>(unique);
+    }
+
+    private static long queryAvailableBytes(@Nullable String dirPath) {
+        if (TextUtils.isEmpty(dirPath)) return -1L;
+        try {
+            File probe = new File(dirPath);
+            while (probe != null && !probe.exists()) {
+                probe = probe.getParentFile();
+            }
+            if (probe == null || !probe.exists()) return -1L;
+            StatFs statFs = new StatFs(probe.getAbsolutePath());
+            return statFs.getAvailableBytes();
+        } catch (Throwable ignored) {
+            return -1L;
+        }
     }
 
     private static int dp(@NonNull Context ctx, int value) {

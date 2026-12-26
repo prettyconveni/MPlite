@@ -5,4 +5,5 @@
          copy stay distinguishable. -->
     <color name="org_accent_move">#81D4FA</color>
     <color name="org_accent_copy">#64B5F6</color>
+    <color name="highlight_file_name">#7ED957</color>
 </resources>

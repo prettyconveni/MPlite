@@ -242,9 +242,9 @@
 # Java_<mangled> symbols that do not exist -> UnsatisfiedLinkError.
 -keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
 -keep class io.github.abdurazaaqmohammed.utils.ZstdBridge { *; }
-# Ghidra decompiler bridge: Java_..._GhidraDecompiler_nativeDecompile is
-# resolved against this exact package/class/method spelling.
--keep class io.github.abdurazaaqmohammed.feature.re.decompile.GhidraDecompiler { *; }
+# Ghidra decompiler & Capstone disassembler JNI bridges: exact package/class/method spelling required.
+-keep class io.github.abdurazaaqmohammed.re.decompile.GhidraDecompiler { *; }
+-keep class io.github.abdurazaaqmohammed.re.disasm.CapstoneBridge { *; }
 -keep class io.github.abdurazaaqmohammed.util.archive.Aapt2Jni { *; }
 # AAPT2 profiles are stored as JSON by Gson.
 -keep class io.github.abdurazaaqmohammed.feature.apk.Aapt2Profile { *; }
@@ -268,6 +268,29 @@
 # The API parcelles AIDL types across the binder to the Dhizuku server app;
 # field-based reflection keeps the request-permission bundle intact.
 -keep class com.rosan.dhizuku.** { *; }
+
+# ---------------------------------------------------------------------------
+# Explicit reflection & Gson model keeps required for R8 optimization / fullMode safety.
+-keep class io.realm.internal.RealmCore { boolean libraryIsLoaded; }
+-keep class org.rocksdb.RocksDB { *; }
+-keep class org.rocksdb.RocksDB$LibraryState { *; }
+-keepclassmembers class androidx.appcompat.widget.PopupMenu { *** mPopup; }
+-keepclassmembers class androidx.appcompat.view.menu.MenuPopupHelper { void setForceShowIcon(boolean); }
+-keepclassmembers class androidx.viewpager2.widget.ViewPager2 { *** mRecyclerView; }
+-keepclassmembers class androidx.recyclerview.widget.RecyclerView { int mTouchSlop; }
+-keepclassmembers class io.github.rosemoe.sora.widget.EditorRenderer { void setCachedLineNumberWidth(int); }
+-keepclassmembers class io.github.rosemoe.sora.widget.CodeEditor { *** layout; }
+-keepclassmembers class net.lingala.zip4j.ZipFile { *** progressMonitor; }
+-keep class io.github.abdurazaaqmohammed.feature.organizer.OrganizerRule { *; }
+-keep class io.github.abdurazaaqmohammed.feature.webpreview.detector.DetectionCacheStore$SerializedSubProject { *; }
+-keep class io.github.abdurazaaqmohammed.plugins.themes.ThemePackStore$StoredSnapshot { *; }
+-keep class io.github.abdurazaaqmohammed.util.security.CredentialVault$Credential { *; }
+-keep class io.github.abdurazaaqmohammed.feature.downloader.GopeedModels { *; }
+-keep class io.github.abdurazaaqmohammed.feature.downloader.GopeedModels$** { *; }
+-keep class com.gopeed.** { *; }
+-keep class go.** { *; }
+-dontwarn com.gopeed.**
+-dontwarn go.**
 
 # ---------------------------------------------------------------------------
 # The installer takeover deliberately carries NO Xposed footprint. A previous

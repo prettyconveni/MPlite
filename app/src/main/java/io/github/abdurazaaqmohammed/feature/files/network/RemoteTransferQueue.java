@@ -1,7 +1,9 @@
 package io.github.abdurazaaqmohammed.feature.files.network;
 
 import android.graphics.Typeface;
+import android.os.Looper;
 import android.text.TextUtils;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -53,17 +55,37 @@ public final class RemoteTransferQueue {
     }
 
     /** Downloads the given remote entries into {@code target}, one queue item each. */
-    public static void download(MainActivity activity, List<RemoteFile> sources, File target) {
+    public static RemoteTransferQueue download(MainActivity activity, List<RemoteFile> sources, File target) {
         RemoteTransferQueue queue = new RemoteTransferQueue(activity);
         for (RemoteFile source : sources) queue.tasks.add(new Task(true, source, target));
         queue.show();
+        return queue;
     }
 
     /** Uploads the given local files into the remote folder, one queue item each. */
-    public static void upload(MainActivity activity, RemoteFile folder, List<File> sources) {
+    public static RemoteTransferQueue upload(MainActivity activity, RemoteFile folder, List<File> sources) {
         RemoteTransferQueue queue = new RemoteTransferQueue(activity);
         for (File source : sources) queue.tasks.add(new Task(false, folder, source));
         queue.show();
+        return queue;
+    }
+
+    /** Safely cancels any running transfer and dismisses the dialog to avoid WindowLeaked. */
+    public void cancelAndDismiss() {
+        cancelled = true;
+        Thread w = worker;
+        if (w != null) w.interrupt();
+        Runnable dismissTask = () -> {
+            AlertDialog d = dialog;
+            if (d != null && d.isShowing()) {
+                try { d.dismiss(); } catch (Exception ignored) { }
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            dismissTask.run();
+        } else {
+            activity.handler.post(dismissTask);
+        }
     }
 
     private void show() {
@@ -93,12 +115,17 @@ public final class RemoteTransferQueue {
                 .setPositiveButton(android.R.string.ok, null)
                 .create();
         dialog.setOnShowListener(d -> {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
-                cancelled = true;
-                if (worker != null) worker.interrupt();
-                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
-            });
+            Button pos = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            if (pos != null) pos.setEnabled(false);
+            Button neg = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+            if (neg != null) {
+                neg.setOnClickListener(v -> {
+                    cancelled = true;
+                    Thread w = worker;
+                    if (w != null) w.interrupt();
+                    neg.setEnabled(false);
+                });
+            }
         });
         dialog.setOnDismissListener(d -> {
             cancelled = true;
@@ -107,6 +134,7 @@ public final class RemoteTransferQueue {
         });
         dialog.show();
         worker = new Thread(this::run, "mp-remote-queue");
+        worker.setDaemon(true);
         worker.start();
     }
 
@@ -138,12 +166,14 @@ public final class RemoteTransferQueue {
     }
 
     private void finish(boolean stopped) {
-        if (activity.isDestroyed() || dialog == null) return;
+        if (activity.isDestroyed() || dialog == null || !dialog.isShowing()) return;
         dialog.setTitle(activity.getString(R.string.remote_queue_title) + " ("
                 + (stopped ? activity.getString(R.string.remote_queue_cancelled)
                 : activity.getString(R.string.remote_queue_summary, tasks.size() - failures, failures)) + ")");
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+        Button pos = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (pos != null) pos.setEnabled(true);
+        Button neg = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+        if (neg != null) neg.setEnabled(false);
         activity.refreshAllPanes();
     }
 

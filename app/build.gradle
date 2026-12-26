@@ -24,8 +24,8 @@ android {
         minSdk 23
         targetSdk 37
         multiDexEnabled true
-        versionCode 73
-        versionName "1.2.38"
+        versionCode 74
+        versionName "1.2.39"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // The Chinese resources compile straight from the translation
         // source directory. translations/zh-rCN/ holds valid aapt2 XML,
@@ -39,8 +39,7 @@ android {
         }
         // The APK ships English and Simplified Chinese resources. Other
         // locales still load from downloadable language packs in
-        // app-private storage.
-        resourceConfigurations += ['en', 'zh-rCN']
+        // app-private storage. (Configured via androidResources.localeFilters below.)
         // Sentinel CMake arguments: part of AGP's native configuration hash,
         // so adding/removing the arm64 prebuilts forces a CMake reconfigure
         // instead of silently reusing a stale .cxx cache built the other way.
@@ -144,10 +143,30 @@ android {
         // Disables dependency metadata when building Android App Bundles.
         includeInBundle = false
     }
+    androidResources {
+        localeFilters += ['en', 'zh-rCN']
+    }
+
     packaging {
         resources.excludes.add("META-INF/DEPENDENCIES")
         resources.excludes.add("META-INF/versions/9/OSGI-INF/MANIFEST.MF")
         resources.excludes.add("META-INF/versions/9/OSGI-INF/LICENSES/**")
+        // Trim non-runtime packaging metadata, protobuf descriptors, unused phonetic/transcoder tables
+        resources.excludes.add("META-INF/LICENSE*")
+        resources.excludes.add("META-INF/NOTICE*")
+        resources.excludes.add("META-INF/androidx/**/LICENSE.txt")
+        resources.excludes.add("META-INF/*.version")
+        resources.excludes.add("META-INF/spring.*")
+        resources.excludes.add("META-INF/version-control-info.textproto")
+        resources.excludes.add("META-INF/com/android/build/gradle/app-metadata.properties")
+        resources.excludes.add("DebugProbesKt.bin")
+        resources.excludes.add("google/protobuf/**")
+        resources.excludes.add("**/*.proto")
+        resources.excludes.add("org/apache/commons/codec/language/bm/**")
+        resources.excludes.add("org/bouncycastle/x509/CertPathReviewerMessages_de.properties")
+        // jcodings legacy CJK/Japanese-carrier Emoji transcoder tables (~1.15 MiB compressed);
+        // Sora TextMate syntax highlighting runs on UTF-8/UTF-16 and only needs CaseFold/CR tables.
+        resources.excludes.add("tables/Transcoder_*.bin")
         // SQLCipher's native library is provisioned at runtime by
         // SqlCipherLibraries; only its Java API stays in the APK. Realm and
         // RocksDB native libraries (all ABIs ~37 MiB compressed) are likewise

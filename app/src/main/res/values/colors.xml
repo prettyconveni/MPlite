@@ -8,4 +8,5 @@
          badges stay readable on a dark surface. -->
     <color name="org_accent_move">#0288D1</color>
     <color name="org_accent_copy">#1565C0</color>
+    <color name="highlight_file_name">#1B7D2F</color>
 </resources>

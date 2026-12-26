@@ -37,6 +37,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
@@ -59,6 +60,7 @@ public final class NetworkController {
     private volatile boolean closed;
     private Runnable pendingConnection;
     private NetworkConnectionsDialog connections;
+    private volatile RemoteTransferQueue activeTransferQueue;
     private final ConcurrentHashMap<String, RemoteSpace.Report> spaceReports = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Long> spaceCheckTimes = new ConcurrentHashMap<>();
     private final ActivityResultLauncher<String> localPermission;
@@ -98,6 +100,23 @@ public final class NetworkController {
                     });
                 }
             });
+        });
+        cleanupStaleStagingFolders(activity.getCacheDir());
+    }
+
+    private static void cleanupStaleStagingFolders(File cacheDir) {
+        if (cacheDir == null) return;
+        AppExecutors.io().execute(() -> {
+            File[] children = cacheDir.listFiles();
+            if (children == null) return;
+            long cutoff = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(24);
+            for (File child : children) {
+                if (child == null || !child.getName().startsWith("network_")) continue;
+                long modified = child.lastModified();
+                if (modified > 0L && modified < cutoff) {
+                    try { FileUtils.deleteTree(child, null); } catch (Exception ignored) {}
+                }
+            }
         });
     }
 
@@ -296,7 +315,7 @@ public final class NetworkController {
                         showError(new IOException(activity.getString(R.string.remote_queue_need_local_target)));
                         return;
                     }
-                    RemoteTransferQueue.download(activity, chosen, target);
+                    activeTransferQueue = RemoteTransferQueue.download(activity, chosen, target);
                 }).show();
     }
 
@@ -323,7 +342,7 @@ public final class NetworkController {
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
                     List<File> chosen = new ArrayList<>();
                     for (int i = 0; i < sources.size(); i++) if (checked[i]) chosen.add(sources.get(i));
-                    if (!chosen.isEmpty()) RemoteTransferQueue.upload(activity, folder, chosen);
+                    if (!chosen.isEmpty()) activeTransferQueue = RemoteTransferQueue.upload(activity, folder, chosen);
                 }).show();
     }
 
@@ -809,12 +828,29 @@ public final class NetworkController {
         pendingConnection = null;
         keyImportCallback = null;
         if (connections != null) connections.close();
+        RemoteTransferQueue queue = activeTransferQueue;
+        activeTransferQueue = null;
+        if (queue != null) queue.cancelAndDismiss();
         workers.shutdownNow();
+        File cacheDir = activity.getCacheDir();
         // Socket/logoff teardown must not block Android's UI thread.
         AppExecutors.io().execute(() -> {
             synchronized (clients) {
                 for (RemoteClient client : clients) try { client.close(); } catch (Exception ignored) {}
                 clients.clear();
+            }
+            if (cacheDir != null) {
+                File[] children = cacheDir.listFiles();
+                if (children != null) {
+                    long cutoff = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(24);
+                    for (File child : children) {
+                        if (child == null || !child.getName().startsWith("network_")) continue;
+                        long modified = child.lastModified();
+                        if (modified > 0L && modified < cutoff) {
+                            try { FileUtils.deleteTree(child, null); } catch (Exception ignored) {}
+                        }
+                    }
+                }
             }
         });
     }

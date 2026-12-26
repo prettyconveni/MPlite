@@ -4,6 +4,8 @@ package io.github.abdurazaaqmohammed.feature.apk.installerx;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.text.TextUtils;
@@ -14,8 +16,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -87,6 +87,7 @@ public final class InstallerXDialog {
         Activity existingOwner = sActiveActivity != null ? sActiveActivity.get() : null;
         if (existing != null && existing.isShowing()) {
             if (existingOwner == activity && !activity.isFinishing() && !activity.isDestroyed()) {
+                if (onDismiss != null) onDismiss.run();
                 return;
             }
             try {
@@ -217,6 +218,8 @@ public final class InstallerXDialog {
         appNameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         appNameView.setTypeface(Typeface.DEFAULT_BOLD);
         appNameView.setTextColor(colorOnSurface(ctx));
+        appNameView.setMaxLines(2);
+        appNameView.setEllipsize(TextUtils.TruncateAt.END);
         titleCol.addView(appNameView);
 
         TextView pkgView = new TextView(ctx);
@@ -296,10 +299,10 @@ public final class InstallerXDialog {
 
         body.addView(wrapCard(ctx, infoCardBody, false));
 
-        // 4. Backend selector card
+        // 4. Backend selector card (compact 2x2 Material 3 toggle grid)
         LinearLayout backendCardBody = new LinearLayout(ctx);
         backendCardBody.setOrientation(LinearLayout.VERTICAL);
-        backendCardBody.setPadding(dp(ctx, 16), dp(ctx, 14), dp(ctx, 16), dp(ctx, 10));
+        backendCardBody.setPadding(dp(ctx, 14), dp(ctx, 12), dp(ctx, 14), dp(ctx, 12));
 
         TextView backendLabel = new TextView(ctx);
         backendLabel.setText(R.string.installerx_backend_label);
@@ -308,30 +311,59 @@ public final class InstallerXDialog {
         backendLabel.setTextColor(colorPrimary(ctx));
         backendCardBody.addView(backendLabel);
 
-        RadioGroup backendGroup = new RadioGroup(ctx);
-        backendGroup.setOrientation(LinearLayout.VERTICAL);
-        RadioButton rbAuto = makeRadio(ctx, ctx.getString(R.string.installerx_backend_auto));
-        RadioButton rbRoot = makeRadio(ctx, ctx.getString(R.string.installerx_backend_root));
-        RadioButton rbShizuku = makeRadio(ctx, ctx.getString(R.string.installerx_backend_shizuku));
-        RadioButton rbSystem = makeRadio(ctx, ctx.getString(R.string.installerx_backend_system));
-        backendGroup.addView(rbAuto);
-        backendGroup.addView(rbRoot);
-        backendGroup.addView(rbShizuku);
-        backendGroup.addView(rbSystem);
-
         AuthorizerMode defaultMode = InstallerXPrefs.getAuthorizerMode(activity);
-        if (defaultMode == AuthorizerMode.ROOT) rbRoot.setChecked(true);
-        else if (defaultMode == AuthorizerMode.SHIZUKU) rbShizuku.setChecked(true);
-        else if (defaultMode == AuthorizerMode.SYSTEM) rbSystem.setChecked(true);
-        else rbAuto.setChecked(true);
-        backendGroup.setOnCheckedChangeListener((group, checkedId) -> {
-            AuthorizerMode chosen = AuthorizerMode.AUTO;
-            if (checkedId == rbRoot.getId()) chosen = AuthorizerMode.ROOT;
-            else if (checkedId == rbShizuku.getId()) chosen = AuthorizerMode.SHIZUKU;
-            else if (checkedId == rbSystem.getId()) chosen = AuthorizerMode.SYSTEM;
-            InstallerXPrefs.setAuthorizerMode(activity, chosen);
-        });
-        addSpaced(backendCardBody, backendGroup, dp(ctx, 4));
+        final AuthorizerMode[] selectedMode = {defaultMode};
+        final AuthorizerMode[] modes = {
+                AuthorizerMode.AUTO,
+                AuthorizerMode.ROOT,
+                AuthorizerMode.SHIZUKU,
+                AuthorizerMode.SYSTEM
+        };
+        final int[] modeLabels = {
+                R.string.installerx_backend_auto,
+                R.string.installerx_backend_root,
+                R.string.installerx_backend_shizuku,
+                R.string.installerx_backend_system
+        };
+        final MaterialButton[] backendButtons = new MaterialButton[4];
+
+        LinearLayout backendGrid = new LinearLayout(ctx);
+        backendGrid.setOrientation(LinearLayout.VERTICAL);
+        int gap = dp(ctx, 6);
+        for (int row = 0; row < 2; row++) {
+            LinearLayout rowLayout = new LinearLayout(ctx);
+            rowLayout.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 2; col++) {
+                int idx = row * 2 + col;
+                MaterialButton btn = makeBackendToggleButton(ctx, modeLabels[idx]);
+                backendButtons[idx] = btn;
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (col == 0) blp.setMarginEnd(gap);
+                rowLayout.addView(btn, blp);
+            }
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (row > 0) rlp.topMargin = gap;
+            backendGrid.addView(rowLayout, rlp);
+        }
+
+        Runnable refreshBackendSelection = () -> {
+            for (int i = 0; i < modes.length; i++) {
+                applyBackendButtonState(ctx, backendButtons[i], modes[i] == selectedMode[0]);
+            }
+        };
+        for (int i = 0; i < modes.length; i++) {
+            final AuthorizerMode chosen = modes[i];
+            backendButtons[i].setOnClickListener(v -> {
+                if (selectedMode[0] == chosen) return;
+                selectedMode[0] = chosen;
+                refreshBackendSelection.run();
+                InstallerXPrefs.setAuthorizerMode(activity, chosen);
+            });
+        }
+        refreshBackendSelection.run();
+        addSpaced(backendCardBody, backendGrid, dp(ctx, 8));
         addSpaced(body, wrapCard(ctx, backendCardBody, false), dp(ctx, 12));
 
         // 5. Split APK selector (expandable card)
@@ -369,7 +401,8 @@ public final class InstallerXDialog {
                 splitsBox.setVisibility(show ? View.VISIBLE : View.GONE);
                 splitsToggle.setText((show ? "▾ " : "▸ ") + buildSplitsHeader(ctx, analysis));
             });
-            splitsCardBody.addView(splitsToggle);
+            splitsCardBody.addView(splitsToggle, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             splitsCardBody.addView(splitsBox);
             addSpaced(body, wrapCard(ctx, splitsCardBody, false), dp(ctx, 12));
         }
@@ -391,16 +424,18 @@ public final class InstallerXDialog {
         optsBox.setVisibility(autoExpandOpts ? View.VISIBLE : View.GONE);
         optsBox.setPadding(dp(ctx, 6), 0, 0, dp(ctx, 4));
 
+        // Global default preferences vs per-install overrides (downgrade, testOnly,
+        // bypassLowTargetSdk, uninstallFirst): per-install overrides are initialized
+        // from this package's analysis and never written back to InstallerXPrefs, so a
+        // one-off signature mismatch or downgrade never pollutes subsequent installs.
         MaterialCheckBox cbSilentBg = makeCheck(ctx, R.string.installerx_opt_silent_bg,
                 InstallerXPrefs.isSilentBackgroundInstall(activity));
         MaterialCheckBox cbDowngrade = makeCheck(ctx, R.string.installerx_opt_downgrade,
-                InstallerXPrefs.isAllowDowngrade(activity)
-                        || analysis.getVersionStatus() == VersionStatus.DOWNGRADE);
+                analysis.getVersionStatus() == VersionStatus.DOWNGRADE);
         MaterialCheckBox cbTestOnly = makeCheck(ctx, R.string.installerx_opt_test_only,
-                InstallerXPrefs.isAllowTestOnly(activity) || analysis.isTestOnly());
+                analysis.isTestOnly());
         MaterialCheckBox cbBypassSdk = makeCheck(ctx, R.string.installerx_opt_bypass_sdk,
-                InstallerXPrefs.isBypassLowTargetSdk(activity)
-                        || (Build.VERSION.SDK_INT >= 34 && analysis.getTargetSdk() > 0 && analysis.getTargetSdk() < 23));
+                Build.VERSION.SDK_INT >= 34 && analysis.getTargetSdk() > 0 && analysis.getTargetSdk() < 23);
         MaterialCheckBox cbGrantPerms = makeCheck(ctx, R.string.installerx_opt_grant_perms,
                 InstallerXPrefs.isGrantAllPermissions(activity));
         MaterialCheckBox cbDontKill = makeCheck(ctx, R.string.installerx_opt_dont_kill,
@@ -408,23 +443,16 @@ public final class InstallerXDialog {
         MaterialCheckBox cbAutoDelete = makeCheck(ctx, R.string.installerx_opt_auto_delete,
                 InstallerXPrefs.isAutoDeleteSource(activity));
         MaterialCheckBox cbUninstallFirst = makeCheck(ctx, R.string.installerx_opt_uninstall_first,
-                InstallerXPrefs.isUninstallFirst(activity)
-                        || analysis.getSignatureStatus() == SignatureStatus.MISMATCH);
+                analysis.getSignatureStatus() == SignatureStatus.MISMATCH);
         MaterialCheckBox cbKeepData = makeCheck(ctx, R.string.installerx_opt_keep_data,
                 InstallerXPrefs.isKeepDataOnUninstall(activity));
         cbKeepData.setEnabled(cbUninstallFirst.isChecked());
 
         cbSilentBg.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setSilentBackgroundInstall(activity, c));
-        cbDowngrade.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setAllowDowngrade(activity, c));
-        cbTestOnly.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setAllowTestOnly(activity, c));
-        cbBypassSdk.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setBypassLowTargetSdk(activity, c));
         cbGrantPerms.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setGrantAllPermissions(activity, c));
         cbDontKill.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setDontKillApp(activity, c));
         cbAutoDelete.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setAutoDeleteSource(activity, c));
-        cbUninstallFirst.setOnCheckedChangeListener((b, c) -> {
-            cbKeepData.setEnabled(c);
-            InstallerXPrefs.setUninstallFirst(activity, c);
-        });
+        cbUninstallFirst.setOnCheckedChangeListener((b, c) -> cbKeepData.setEnabled(c));
         cbKeepData.setOnCheckedChangeListener((b, c) -> InstallerXPrefs.setKeepDataOnUninstall(activity, c));
 
         optsBox.addView(cbSilentBg);
@@ -453,7 +481,8 @@ public final class InstallerXDialog {
             optsBox.setVisibility(show ? View.VISIBLE : View.GONE);
             optsToggle.setText((show ? "▾ " : "▸ ") + optsHeaderLabel);
         });
-        optsCardBody.addView(optsToggle);
+        optsCardBody.addView(optsToggle, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         optsCardBody.addView(optsBox);
         addSpaced(body, wrapCard(ctx, optsCardBody, false), dp(ctx, 12));
 
@@ -530,26 +559,19 @@ public final class InstallerXDialog {
 
         final boolean[] installing = {false};
 
-        final java.util.function.Supplier<InstallOptions> buildCurrentOptions = () -> {
-            AuthorizerMode mode = AuthorizerMode.AUTO;
-            int checkedId = backendGroup.getCheckedRadioButtonId();
-            if (checkedId == rbRoot.getId()) mode = AuthorizerMode.ROOT;
-            else if (checkedId == rbShizuku.getId()) mode = AuthorizerMode.SHIZUKU;
-            else if (checkedId == rbSystem.getId()) mode = AuthorizerMode.SYSTEM;
-
-            return MPliteInstallerXBridge.buildDefaultOptions(
-                    activity,
-                    mode,
-                    cbDowngrade.isChecked(),
-                    cbTestOnly.isChecked(),
-                    cbBypassSdk.isChecked(),
-                    cbGrantPerms.isChecked(),
-                    cbDontKill.isChecked(),
-                    cbAutoDelete.isChecked(),
-                    cbUninstallFirst.isChecked(),
-                    cbKeepData.isChecked()
-            );
-        };
+        final java.util.function.Supplier<InstallOptions> buildCurrentOptions = () ->
+                MPliteInstallerXBridge.buildDefaultOptions(
+                        activity,
+                        selectedMode[0],
+                        cbDowngrade.isChecked(),
+                        cbTestOnly.isChecked(),
+                        cbBypassSdk.isChecked(),
+                        cbGrantPerms.isChecked(),
+                        cbDontKill.isChecked(),
+                        cbAutoDelete.isChecked(),
+                        cbUninstallFirst.isChecked(),
+                        cbKeepData.isChecked()
+                );
 
         bgBtn.setOnClickListener(v -> {
             if (installing[0]) return;
@@ -575,7 +597,7 @@ public final class InstallerXDialog {
             installBtn.setEnabled(false);
             bgBtn.setVisibility(View.GONE);
             installBtn.setText(R.string.installerx_phase_preparing);
-            setEnabledRecursive(backendGroup, false);
+            setEnabledRecursive(backendGrid, false);
             setEnabledRecursive(optsBox, false);
             progressBox.setVisibility(View.VISIBLE);
             progressBar.setIndeterminate(true);
@@ -632,7 +654,7 @@ public final class InstallerXDialog {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
                     installing[0] = false;
                     dialog.setCancelable(true);
-                    setEnabledRecursive(backendGroup, true);
+                    setEnabledRecursive(backendGrid, true);
                     setEnabledRecursive(optsBox, true);
                     cbKeepData.setEnabled(cbUninstallFirst.isChecked());
                     progressBar.setIndeterminate(false);
@@ -704,13 +726,43 @@ public final class InstallerXDialog {
                 .show();
     }
 
-    private static RadioButton makeRadio(@NonNull Context ctx, @NonNull String label) {
-        RadioButton rb = new RadioButton(ctx);
-        rb.setId(View.generateViewId());
-        rb.setText(label);
-        rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        rb.setMinHeight(dp(ctx, 48));
-        return rb;
+    private static MaterialButton makeBackendToggleButton(@NonNull Context ctx, int labelRes) {
+        MaterialButton btn = UiButtons.create(ctx, labelRes, UiButtons.Variant.OUTLINED);
+        btn.setSingleLine(true);
+        btn.setEllipsize(TextUtils.TruncateAt.END);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        btn.setInsetTop(0);
+        btn.setInsetBottom(0);
+        btn.setMinHeight(dp(ctx, 38));
+        btn.setMinimumHeight(dp(ctx, 38));
+        btn.setMinWidth(0);
+        btn.setMinimumWidth(0);
+        btn.setPaddingRelative(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6));
+        btn.setCornerRadius(dp(ctx, 10));
+        return btn;
+    }
+
+    private static void applyBackendButtonState(@NonNull Context ctx,
+                                                @NonNull MaterialButton btn,
+                                                boolean selected) {
+        if (selected) {
+            int bg = MaterialColors.getColor(ctx,
+                    com.google.android.material.R.attr.colorSecondaryContainer, colorPrimary(ctx));
+            int fg = MaterialColors.getColor(ctx,
+                    com.google.android.material.R.attr.colorOnSecondaryContainer, colorOnSurface(ctx));
+            btn.setBackgroundTintList(ColorStateList.valueOf(bg));
+            btn.setTextColor(fg);
+            btn.setStrokeWidth(0);
+            btn.setTypeface(Typeface.DEFAULT_BOLD);
+        } else {
+            int outline = MaterialColors.getColor(ctx,
+                    com.google.android.material.R.attr.colorOutlineVariant, colorOnSurfaceVariant(ctx));
+            btn.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
+            btn.setTextColor(colorOnSurface(ctx));
+            btn.setStrokeColor(ColorStateList.valueOf(outline));
+            btn.setStrokeWidth(dp(ctx, 1));
+            btn.setTypeface(Typeface.DEFAULT);
+        }
     }
 
     private static MaterialCardView wrapCard(@NonNull Context ctx, @NonNull View child, boolean highSurface) {

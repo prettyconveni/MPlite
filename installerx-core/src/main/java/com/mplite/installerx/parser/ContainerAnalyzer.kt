@@ -220,6 +220,93 @@ object ContainerAnalyzer {
                 throw IOException("No APK entries found in ${archiveFile.name}")
             }
 
+            val tempDir = File(context.cacheDir, "installerx_probe").apply { mkdirs() }
+            cleanupOldTempFiles(tempDir)
+
+            if (type == ContainerType.MULTI_APK_ZIP && apkEntries.size > 1) {
+                val pm = context.packageManager
+                val extracted = mutableListOf<Triple<ZipEntry, File, PackageInfo?>>()
+                try {
+                    for (entry in apkEntries) {
+                        val tmp = File(tempDir, "multi_${System.nanoTime()}.apk")
+                        extractEntryToFile(zip, entry, tmp)
+                        val info = readArchivePackageInfo(pm, tmp)
+                        extracted.add(Triple(entry, tmp, info))
+                    }
+                    val grouped = LinkedHashMap<String, MutableList<Triple<ZipEntry, File, PackageInfo?>>>()
+                    var unknownIdx = 0
+                    for (item in extracted) {
+                        val key = item.third?.packageName?.takeIf { it.isNotBlank() }
+                            ?: "__unknown_${unknownIdx++}"
+                        grouped.getOrPut(key) { mutableListOf() }.add(item)
+                    }
+                    if (grouped.size > 1) {
+                        val analyses = mutableListOf<PackageAnalysis>()
+                        for ((_, groupItems) in grouped) {
+                            val baseItem = groupItems.firstOrNull { (entry, _, info) ->
+                                isBaseApkInfo(entry.name.substringAfterLast('/'), info)
+                            } ?: groupItems.first()
+                            val baseZipEntry = baseItem.first
+                            val baseTmp = baseItem.second
+                            val baseShortName = sanitizeEntryBaseName(baseZipEntry.name)
+                            val baseEntry = SplitEntry(
+                                entryName = "base.apk",
+                                fileName = baseShortName,
+                                sizeBytes = baseZipEntry.size.takeIf { it > 0 } ?: baseTmp.length(),
+                                splitType = SplitType.BASE,
+                                configValue = null,
+                                displayLabel = baseShortName,
+                                recommended = true,
+                                selected = true,
+                                sourceFile = archiveFile,
+                                zipEntryName = baseZipEntry.name,
+                            )
+                            val usedNames = hashSetOf("base.apk")
+                            val rawSplits = groupItems.filter { it !== baseItem }.map { (entry, tmp, _) ->
+                                val safeName = uniqueSanitizedEntryName(entry.name, usedNames)
+                                val cls = SplitClassifier.classify(safeName)
+                                SplitEntry(
+                                    entryName = safeName,
+                                    fileName = safeName,
+                                    sizeBytes = entry.size.takeIf { it > 0 } ?: tmp.length(),
+                                    splitType = cls.type,
+                                    configValue = cls.configValue,
+                                    displayLabel = cls.displayLabel,
+                                    recommended = true,
+                                    selected = true,
+                                    sourceFile = archiveFile,
+                                    zipEntryName = entry.name,
+                                )
+                            }
+                            val optimizedSplits = SplitClassifier.applyOptimalSelection(context, rawSplits)
+                            val groupBytes = groupItems.sumOf { (e, f, _) -> e.size.takeIf { it > 0 } ?: f.length() }
+                            runCatching {
+                                buildAnalysisFromBaseApk(
+                                    context = context,
+                                    containerType = ContainerType.MULTI_APK_ZIP,
+                                    sourceFiles = listOf(archiveFile),
+                                    baseApkFileForMetadata = baseTmp,
+                                    baseEntry = baseEntry,
+                                    splits = optimizedSplits,
+                                    totalSizeBytes = groupBytes,
+                                )
+                            }.getOrNull()?.let { analyses.add(it) }
+                        }
+                        if (analyses.isNotEmpty()) {
+                            val primary = analyses.first()
+                            return primary.copy(
+                                containerType = ContainerType.MULTI_APK_ZIP,
+                                sourceFiles = listOf(archiveFile),
+                                sizeBytes = archiveFile.length(),
+                                extraPackages = analyses.drop(1),
+                            )
+                        }
+                    }
+                } finally {
+                    extracted.forEach { (_, tmp, _) -> tmp.delete() }
+                }
+            }
+
             // Pick base entry: prefer base.apk / base-master.apk / XAPK manifest base / largest non-config apk
             val xapkBaseHint = if (type == ContainerType.XAPK) readXapkBaseHint(zip) else null
             val baseZipEntry = apkEntries.firstOrNull { entry ->
@@ -232,31 +319,31 @@ object ContainerAnalyzer {
             } ?: apkEntries.first()
 
             // Stage ONLY the base APK into temp dir to read PackageInfo & signature quickly
-            val tempDir = File(context.cacheDir, "installerx_probe").apply { mkdirs() }
-            cleanupOldTempFiles(tempDir)
             val tempBase = File(tempDir, "base_${System.nanoTime()}.apk")
             try {
                 extractEntryToFile(zip, baseZipEntry, tempBase)
 
+                val baseShortName = sanitizeEntryBaseName(baseZipEntry.name)
                 val baseEntry = SplitEntry(
                     entryName = "base.apk",
-                    fileName = baseZipEntry.name.substringAfterLast('/'),
+                    fileName = baseShortName,
                     sizeBytes = baseZipEntry.size.takeIf { it > 0 } ?: tempBase.length(),
                     splitType = SplitType.BASE,
                     configValue = null,
-                    displayLabel = baseZipEntry.name.substringAfterLast('/'),
+                    displayLabel = baseShortName,
                     recommended = true,
                     selected = true,
                     sourceFile = archiveFile,
                     zipEntryName = baseZipEntry.name,
                 )
 
+                val usedNames = hashSetOf("base.apk")
                 val rawSplits = apkEntries.filter { it.name != baseZipEntry.name }.map { entry ->
-                    val shortName = entry.name.substringAfterLast('/')
-                    val cls = SplitClassifier.classify(shortName)
+                    val safeName = uniqueSanitizedEntryName(entry.name, usedNames)
+                    val cls = SplitClassifier.classify(safeName)
                     SplitEntry(
-                        entryName = shortName,
-                        fileName = shortName,
+                        entryName = safeName,
+                        fileName = safeName,
                         sizeBytes = entry.size.coerceAtLeast(0L),
                         splitType = cls.type,
                         configValue = cls.configValue,
@@ -281,6 +368,30 @@ object ContainerAnalyzer {
             } finally {
                 tempBase.delete()
             }
+        }
+    }
+
+    private fun sanitizeEntryBaseName(rawEntryName: String): String {
+        val leaf = rawEntryName.replace('\\', '/').substringAfterLast('/')
+        val cleaned = leaf.replace("..", "_").replace('/', '_').trim()
+        return if (cleaned.isBlank() || cleaned == ".") "split.apk" else cleaned
+    }
+
+    private fun uniqueSanitizedEntryName(rawEntryName: String, usedNames: MutableSet<String>): String {
+        val cleaned = sanitizeEntryBaseName(rawEntryName)
+        if (usedNames.add(cleaned.lowercase(Locale.ROOT))) {
+            return cleaned
+        }
+        val dot = cleaned.lastIndexOf('.')
+        val stem = if (dot > 0) cleaned.substring(0, dot) else cleaned
+        val ext = if (dot > 0) cleaned.substring(dot) else ""
+        var idx = 2
+        while (true) {
+            val candidate = "${stem}_${idx}${ext}"
+            if (usedNames.add(candidate.lowercase(Locale.ROOT))) {
+                return candidate
+            }
+            idx++
         }
     }
 
