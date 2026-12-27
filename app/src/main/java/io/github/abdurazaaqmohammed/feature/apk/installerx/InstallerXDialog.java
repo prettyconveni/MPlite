@@ -789,7 +789,9 @@ public final class InstallerXDialog {
 
         File initialDir = null;
         if (!currentAnalysis.getSourceFiles().isEmpty()) {
-            File parent = currentAnalysis.getSourceFiles().get(0).getParentFile();
+            File primary = currentAnalysis.getSourceFiles().get(0);
+            String originPath = MPliteInstallerXBridge.resolveOriginPath(primary);
+            File parent = originPath != null ? new File(originPath).getParentFile() : primary.getParentFile();
             if (parent != null && parent.isDirectory() && parent.canRead()) {
                 initialDir = parent;
             }

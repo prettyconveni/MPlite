@@ -137,6 +137,10 @@ public final class ApkQuickPanel {
      * installation still work seamlessly.
      */
     public void bind(@Nullable File file, @Nullable Uri uri, @Nullable String name, @Nullable String mime) {
+        bind(file, uri, name, mime, null);
+    }
+
+    public void bind(@Nullable File file, @Nullable Uri uri, @Nullable String name, @Nullable String mime, @Nullable String originPath) {
         int kind = kindOf(name, mime);
         if (kind == KIND_NONE) {
             hide();
@@ -148,6 +152,9 @@ public final class ApkQuickPanel {
             File cached = stagedByUri.get(uriKey);
             if (cached != null && cached.isFile() && cached.canRead()) {
                 usable = cached;
+                if (originPath != null && !originPath.trim().isEmpty()) {
+                    io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge.registerStagedOrigin(cached, originPath);
+                }
             }
         }
         // If we are already staging this exact URI, avoid canceling and restarting the copy.
@@ -182,7 +189,7 @@ public final class ApkQuickPanel {
                 stagingUriKey = uriKey;
                 setInstallButtonsEnabled(false);
                 metaView.setText(R.string.installerx_analyzing);
-                stageContentUri(uri, uriKey, name, kind, token);
+                stageContentUri(uri, uriKey, name, kind, token, originPath);
                 return;
             }
             metaView.setText(R.string.shared_entry_apk_parse_failed);
@@ -205,30 +212,44 @@ public final class ApkQuickPanel {
                                  @NonNull String uriKey,
                                  @Nullable String name,
                                  int kind,
-                                 int token) {
+                                 int token,
+                                 @Nullable String originPath) {
         AppExecutors.io().execute(() -> {
             File staged = copyUriToCache(uri, name, kind);
+            if ((staged == null || !staged.isFile() || !staged.canRead())
+                    && originPath != null && !originPath.trim().isEmpty()
+                    && io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager.Files.fileOpsOn(activity)) {
+                try {
+                    staged = io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager.Files
+                            .stageForRead(activity, originPath);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (staged != null && originPath != null && !originPath.trim().isEmpty()) {
+                io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge.registerStagedOrigin(staged, originPath);
+            }
+            final File finalStaged = staged;
             AppExecutors.runOnUiIfAlive(activity, () -> {
                 if (uriKey.equals(stagingUriKey)) {
                     stagingUriKey = null;
                 }
                 if (token != generation) return;
-                if (staged == null || !staged.isFile() || !staged.canRead()) {
+                if (finalStaged == null || !finalStaged.isFile() || !finalStaged.canRead()) {
                     metaView.setText(R.string.shared_entry_apk_parse_failed);
                     setInstallButtonsEnabled(false);
                     hintView.setVisibility(View.VISIBLE);
                     hintView.setText(R.string.shared_entry_apk_need_path);
                     return;
                 }
-                stagedByUri.put(uriKey, staged);
-                apkFile = kind == KIND_APK ? staged : null;
-                splitArchive = kind == KIND_SPLIT ? staged : null;
+                stagedByUri.put(uriKey, finalStaged);
+                apkFile = kind == KIND_APK ? finalStaged : null;
+                splitArchive = kind == KIND_SPLIT ? finalStaged : null;
                 setInstallButtonsEnabled(true);
                 installButton.setText(R.string.shared_entry_apk_install);
                 if (kind == KIND_SPLIT) {
-                    loadSplitSummary(staged, token);
+                    loadSplitSummary(finalStaged, token);
                 } else {
-                    loadApkDetails(staged, token);
+                    loadApkDetails(finalStaged, token);
                 }
             });
         });

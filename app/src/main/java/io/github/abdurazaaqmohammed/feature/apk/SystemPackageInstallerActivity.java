@@ -245,28 +245,36 @@ public class SystemPackageInstallerActivity extends BaseActivity {
                 return out;
             }
         }
+        String resolvedOriginPath = null;
         if ("content".equalsIgnoreCase(scheme)) {
             try {
                 SharedPathResolver.Result resolved = SharedPathResolver.resolve(this, uri, null);
-                if (resolved != null && !TextUtils.isEmpty(resolved.path) && !resolved.inaccessible) {
-                    File direct = new File(resolved.path);
-                    if (direct.isFile() && direct.canRead()) {
-                        out.add(direct);
-                        return out;
+                if (resolved != null && !TextUtils.isEmpty(resolved.path) && !resolved.otherProfile) {
+                    resolvedOriginPath = resolved.path;
+                    if (!resolved.inaccessible) {
+                        File direct = new File(resolved.path);
+                        if (direct.isFile() && direct.canRead()) {
+                            out.add(direct);
+                            return out;
+                        }
                     }
                 }
             } catch (Exception ignored) {
             }
         }
-        File staged = stageUriToCache(uri);
+        File staged = stageUriToCache(uri, resolvedOriginPath);
         if (staged != null && staged.isFile()) {
+            if (!TextUtils.isEmpty(resolvedOriginPath)) {
+                io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge
+                        .registerStagedOrigin(staged, resolvedOriginPath);
+            }
             out.add(staged);
         }
         return out;
     }
 
     @Nullable
-    private File stageUriToCache(@NonNull Uri uri) {
+    private File stageUriToCache(@NonNull Uri uri, @Nullable String knownOriginPath) {
         String scheme = uri.getScheme();
         if ("package".equalsIgnoreCase(scheme)) {
             String pkg = uri.getSchemeSpecificPart();

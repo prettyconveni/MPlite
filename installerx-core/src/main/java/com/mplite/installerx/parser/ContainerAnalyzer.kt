@@ -31,6 +31,18 @@ import java.util.zip.ZipFile
  */
 object ContainerAnalyzer {
 
+    fun interface SiblingApkProvider {
+        fun discoverReadableSiblings(
+            context: Context,
+            primaryFile: File,
+            targetPackageName: String,
+            targetVersionCode: Long,
+        ): List<File>
+    }
+
+    @Volatile
+    var siblingApkProvider: SiblingApkProvider? = null
+
     data class ManifestSplitFlags(
         val isSplitRequired: Boolean = false,
         val splitName: String? = null,
@@ -382,7 +394,8 @@ object ContainerAnalyzer {
         val isSplitRequired = flags.isSplitRequired || metaSplitRequired
         val lowerName = file.name.lowercase(Locale.ROOT)
         val shouldScanSiblings = isSplitRequired || flags.splitName != null ||
-            lowerName == "base.apk" || lowerName == "base-master.apk"
+            lowerName == "base.apk" || lowerName == "base-master.apk" ||
+            lowerName.endsWith("_base.apk") || lowerName.endsWith("_base-master.apk")
 
         if (shouldScanSiblings && pkgInfo != null && !pkgInfo.packageName.isNullOrBlank()) {
             val targetPkg = pkgInfo.packageName
@@ -398,17 +411,45 @@ object ContainerAnalyzer {
                 ?.take(MAX_SIBLING_SCAN_FILES)
                 .orEmpty()
 
-            val matchingSiblings = candidates.filter { sibling ->
+            var matchingSiblings = candidates.filter { sibling ->
                 val sibInfo = readArchivePackageInfo(pm, sibling) ?: return@filter false
                 sibInfo.packageName == targetPkg && getVersionCodeCompat(sibInfo) == targetVer
+            }
+
+            if (matchingSiblings.isEmpty()) {
+                val provided = runCatching {
+                    siblingApkProvider?.discoverReadableSiblings(context, file, targetPkg, targetVer)
+                }.getOrNull().orEmpty()
+                if (provided.isNotEmpty()) {
+                    val seen = HashSet<String>()
+                    seen.add(selfCanonical)
+                    val verified = ArrayList<File>(provided.size)
+                    for (sibling in provided) {
+                        if (!sibling.isFile || !sibling.canRead()) continue
+                        val canon = runCatching { sibling.canonicalPath }.getOrElse { sibling.absolutePath }
+                        if (!seen.add(canon)) continue
+                        val sibInfo = readArchivePackageInfo(pm, sibling)
+                        if (sibInfo != null &&
+                            sibInfo.packageName == targetPkg &&
+                            getVersionCodeCompat(sibInfo) == targetVer
+                        ) {
+                            verified.add(sibling)
+                        } else if (canon.contains("installerx_siblings")) {
+                            runCatching { sibling.delete() }
+                        }
+                    }
+                    matchingSiblings = verified
+                }
             }
 
             if (matchingSiblings.isNotEmpty()) {
                 val combined = listOf(file) + matchingSiblings
                 val baseFile = combined.firstOrNull { f ->
+                    inspectManifestSplitFlags(f).splitName == null
+                } ?: combined.firstOrNull { f ->
                     val n = f.name.lowercase(Locale.ROOT)
                     n == "base.apk" || n == "base-master.apk" ||
-                        inspectManifestSplitFlags(f).splitName == null
+                        n.endsWith("_base.apk") || n.endsWith("_base-master.apk")
                 } ?: file
                 val splitEntries = combined.filter { it !== baseFile }.map { f ->
                     val cls = SplitClassifier.classify(f.name)

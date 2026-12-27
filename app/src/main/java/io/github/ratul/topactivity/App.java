@@ -128,6 +128,7 @@ public class App extends Application {
         Registry.register(DhizukuBackend.get());
         Registry.register(ShizukuBackend.get());
         Registry.register(RootBackend.get());
+        io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge.installSiblingProvider();
         // Cold-start optimization: each pack costs an asset read, a signature
         // check (PackageManager IPC), a resources.arsc parse and a
         // DexClassLoader dexopt. None of it is needed before first paint;
@@ -146,6 +147,7 @@ public class App extends Application {
                 AppExecutors.io().execute(() -> {
                     DexWorkspaceStore.cleanup(getFilesDir(), getCacheDir());
                     PrivilegeManager.Staging.cleanup(this, 60L * 60L * 1000L);
+                    io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge.cleanupSiblingStaging(this, 60L * 60L * 1000L);
                 }), 60_000L);
         clipboardManager = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
 

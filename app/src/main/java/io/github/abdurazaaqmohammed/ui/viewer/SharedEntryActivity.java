@@ -814,8 +814,10 @@ public class SharedEntryActivity extends BaseActivity {
                 resolvedApkBatch = batch;
             }
         }
+        String resolvedOriginPath = (!item.resolving && item.resolved != null && !item.resolved.otherProfile)
+                ? item.resolved.path : null;
         apkPanel.setBatchFiles(resolvedApkBatch);
-        apkPanel.bind(installable, item.uri, item.name, item.mime);
+        apkPanel.bind(installable, item.uri, item.name, item.mime, resolvedOriginPath);
     }
 
     private boolean allDone() {
