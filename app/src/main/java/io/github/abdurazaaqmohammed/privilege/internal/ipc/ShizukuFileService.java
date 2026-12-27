@@ -204,9 +204,13 @@ public class ShizukuFileService extends IFileService.Stub {
                         session.fsync(out);
                     }
                 }
+                int piFlags = PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= 34) {
+                    piFlags |= PendingIntent.FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT;
+                }
                 PendingIntent result = PendingIntent.getBroadcast(ctx, committedSession,
                         new Intent(action).setPackage(ctx.getPackageName()),
-                        PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                        piFlags);
                 session.commit(result.getIntentSender());
             }
             boolean delivered;

@@ -9,7 +9,9 @@ import android.content.IntentSender
 import android.os.Bundle
 import android.os.IBinder
 import android.util.Log
+import com.mplite.installerx.model.InstallerXException
 import com.mplite.installerx.reflect.HiddenApiHelper
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.milliseconds
@@ -51,7 +53,16 @@ class LocalIntentReceiver {
         return ctor.newInstance(localSender) as IntentSender
     }
 
-    suspend fun getResult(): Intent = withTimeout(RESULT_TIMEOUT_MS.milliseconds) {
-        channel.receive()
+    suspend fun getResult(): Intent = try {
+        withTimeout(RESULT_TIMEOUT_MS.milliseconds) {
+            channel.receive()
+        }
+    } catch (e: TimeoutCancellationException) {
+        throw InstallerXException(
+            -1,
+            "INSTALL_TIMEOUT",
+            "Installation timed out waiting for PackageInstaller result",
+            e,
+        )
     }
 }

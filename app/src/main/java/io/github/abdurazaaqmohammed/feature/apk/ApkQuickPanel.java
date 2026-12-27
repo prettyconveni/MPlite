@@ -72,6 +72,8 @@ public final class ApkQuickPanel {
     @Nullable
     private File splitArchive;
     @Nullable
+    private List<File> batchFiles;
+    @Nullable
     private String displayName;
     @Nullable
     private ApkInfoLoader loader;
@@ -526,6 +528,14 @@ public final class ApkQuickPanel {
 
     // ---------------------------------------------------------------- install --
 
+    public void setBatchFiles(@Nullable List<File> files) {
+        if (files != null && files.size() > 1) {
+            this.batchFiles = new ArrayList<>(files);
+        } else {
+            this.batchFiles = null;
+        }
+    }
+
     private void setInstallButtonsEnabled(boolean enabled) {
         installButton.setEnabled(enabled);
         if (silentInstallButton != null) {
@@ -534,10 +544,18 @@ public final class ApkQuickPanel {
     }
 
     private void install() {
+        if (!installButton.isEnabled()) return;
+        if (batchFiles != null && batchFiles.size() > 1) {
+            setInstallButtonsEnabled(false);
+            io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge
+                    .installFiles(activity, new ArrayList<>(batchFiles));
+            setInstallButtonsEnabled(true);
+            return;
+        }
         File target = (splitArchive != null && splitArchive.isFile())
                 ? splitArchive
                 : (apkFile != null && apkFile.isFile() ? apkFile : null);
-        if (target == null || !installButton.isEnabled()) return;
+        if (target == null) return;
         setInstallButtonsEnabled(false);
         io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge
                 .installFile(activity, target, () -> {
@@ -548,58 +566,24 @@ public final class ApkQuickPanel {
     }
 
     private void silentInstall() {
+        if (silentInstallButton != null && !silentInstallButton.isEnabled()) return;
+        if (batchFiles != null && batchFiles.size() > 1) {
+            setInstallButtonsEnabled(false);
+            io.github.abdurazaaqmohammed.feature.apk.installerx.SilentBackgroundInstaller
+                    .start(activity, new ArrayList<>(batchFiles), null);
+            return;
+        }
         File target = (splitArchive != null && splitArchive.isFile())
                 ? splitArchive
                 : (apkFile != null && apkFile.isFile() ? apkFile : null);
-        if (target == null || (silentInstallButton != null && !silentInstallButton.isEnabled())) return;
+        if (target == null) return;
         setInstallButtonsEnabled(false);
         io.github.abdurazaaqmohammed.feature.apk.installerx.SilentBackgroundInstaller
                 .start(activity, target);
     }
 
     private void installSplitArchive(@NonNull File archive) {
-        installButton.setEnabled(false);
-        hintView.setVisibility(View.VISIBLE);
-        hintView.setText(R.string.shared_entry_apk_extracting);
-        AppExecutors.io().execute(() -> {
-            File dir = new File(activity.getCacheDir(), "shared_entry_splits/" + Math.abs(archive.getName().hashCode()));
-            List<File> extracted = new ArrayList<>();
-            String failure = null;
-            try {
-                deleteChildren(dir);
-                if (!dir.exists() && !dir.mkdirs()) throw new java.io.IOException("mkdirs failed");
-                try (ZipFile zip = new ZipFile(archive)) {
-                    Enumeration<? extends ZipEntry> entries = zip.entries();
-                    while (entries.hasMoreElements()) {
-                        ZipEntry entry = entries.nextElement();
-                        String name = entry.getName();
-                        if (entry.isDirectory() || !name.toLowerCase(Locale.ROOT).endsWith(".apk")) continue;
-                        File out = new File(dir, new File(name).getName());
-                        try (InputStream in = zip.getInputStream(entry);
-                             FileOutputStream os = new FileOutputStream(out, false)) {
-                            byte[] buffer = new byte[16384];
-                            int read;
-                            while ((read = in.read(buffer)) != -1) os.write(buffer, 0, read);
-                        }
-                        extracted.add(out);
-                    }
-                }
-                if (extracted.isEmpty()) failure = "empty";
-            } catch (Throwable t) {
-                failure = t.toString();
-            }
-            String finalFailure = failure;
-            AppExecutors.runOnUiIfAlive(activity, () -> {
-                hintView.setVisibility(View.GONE);
-                installButton.setEnabled(true);
-                if (finalFailure != null || extracted.isEmpty()) {
-                    hintView.setVisibility(View.VISIBLE);
-                    hintView.setText(R.string.shared_entry_apk_extract_failed);
-                    return;
-                }
-                new ApkInstallDialogHelper(activity).installSplitApks(extracted, displayName);
-            });
-        });
+        io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge.installFile(activity, archive);
     }
 
     private static void deleteChildren(@NonNull File dir) {

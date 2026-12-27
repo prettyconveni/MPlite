@@ -44,10 +44,12 @@ import com.mplite.installerx.model.VersionStatus;
 
 import java.io.File;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
  * Runs a silent background APK/Split-APK installation via {@code :installerx-core}
@@ -96,13 +98,23 @@ public final class SilentBackgroundInstaller {
     public static void start(@NonNull Activity activity,
                              @NonNull File file,
                              @Nullable Runnable onComplete) {
+        start(activity, Collections.singletonList(file), onComplete);
+    }
+
+    public static void start(@NonNull Activity activity,
+                             @NonNull List<File> files,
+                             @Nullable Runnable onComplete) {
+        if (files.isEmpty()) {
+            if (onComplete != null) onComplete.run();
+            return;
+        }
         final Context appContext = activity.getApplicationContext();
-        final String fallbackName = file.getName();
+        final String fallbackName = files.get(0).getName();
         final int notifId = NEXT_NOTIFICATION_ID.getAndIncrement();
         final Runnable completeOnce = wrapOnce(onComplete);
 
         ensureChannels(appContext);
-        SilentInstallService.acquire(appContext, fallbackName);
+        final boolean acquired = SilentInstallService.acquire(appContext, fallbackName);
         postProgressNotification(appContext, fallbackName,
                 appContext.getString(R.string.installerx_analyzing), 0, true);
         showToast(appContext,
@@ -111,7 +123,7 @@ public final class SilentBackgroundInstaller {
 
         dismissHostActivity(activity);
 
-        InstallerXFacade.analyze(appContext, Collections.singletonList(file), new InstallerXFacade.AnalysisCallback() {
+        InstallerXFacade.analyze(appContext, files, new InstallerXFacade.AnalysisCallback() {
             @Override
             public void onSuccess(@NonNull PackageAnalysis analysis) {
                 if (analysis.getContainerType() == ContainerType.MODULE_ZIP) {
@@ -119,7 +131,7 @@ public final class SilentBackgroundInstaller {
                             analysis.getAppLabel(),
                             appContext.getString(R.string.installerx_module_requires_interactive));
                     postResultNotification(appContext, notifId, analysis.getAppLabel(), err, null);
-                    finishWithToast(appContext, err);
+                    finishWithToast(appContext, err, acquired);
                     completeOnce.run();
                     return;
                 }
@@ -140,7 +152,7 @@ public final class SilentBackgroundInstaller {
                         InstallerXPrefs.isKeepDataOnUninstall(appContext)
                 );
 
-                runInstall(appContext, notifId, analysis, options, completeOnce);
+                runInstall(appContext, notifId, analysis, options, acquired, completeOnce);
             }
 
             @Override
@@ -148,7 +160,7 @@ public final class SilentBackgroundInstaller {
                 String detail = error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
                 String msg = appContext.getString(R.string.installerx_silent_failed, fallbackName, detail);
                 postResultNotification(appContext, notifId, fallbackName, msg, null);
-                finishWithToast(appContext, msg);
+                finishWithToast(appContext, msg, acquired);
                 completeOnce.run();
             }
         });
@@ -174,7 +186,7 @@ public final class SilentBackgroundInstaller {
         final Runnable completeOnce = wrapOnce(onComplete);
 
         ensureChannels(appContext);
-        SilentInstallService.acquire(appContext, label);
+        final boolean acquired = SilentInstallService.acquire(appContext, label);
         postProgressNotification(appContext, label,
                 appContext.getString(R.string.installerx_phase_preparing), 0, true);
         showToast(appContext,
@@ -185,7 +197,7 @@ public final class SilentBackgroundInstaller {
             dismissIfExternalEntry((Activity) context);
         }
 
-        runInstall(appContext, notifId, analysis, options, completeOnce);
+        runInstall(appContext, notifId, analysis, options, acquired, completeOnce);
     }
 
     @NonNull
@@ -206,115 +218,129 @@ public final class SilentBackgroundInstaller {
                                    int notifId,
                                    @NonNull PackageAnalysis analysis,
                                    @NonNull InstallOptions options,
+                                   boolean acquired,
                                    @NonNull Runnable completeOnce) {
         final String label = analysis.getAppLabel();
-        AuthorizerMode effective = InstallerXFacade.resolveEffectiveAuthorizer(options.getAuthorizerMode());
-        if (effective == AuthorizerMode.SYSTEM) {
-            String msg = appContext.getString(R.string.installerx_silent_failed,
-                    label, appContext.getString(R.string.installerx_silent_need_privilege));
-            postResultNotification(appContext, notifId, label, msg, null);
-            finishWithToast(appContext, msg);
-            completeOnce.run();
-            return;
-        }
         postProgressNotification(appContext, label,
                 appContext.getString(R.string.installerx_phase_preparing), 0, true);
 
-        InstallerXFacade.install(appContext, analysis, options, new InstallerXFacade.InstallCallback() {
-            private int lastPct = -1;
-
-            @Override
-            public void onProgress(@NonNull InstallProgress p) {
-                if (p.getPhase() == InstallPhase.WRITING && p.getTotalBytes() > 0) {
-                    int pct = Math.max(0, Math.min(99, Math.round(p.getFraction() * 100f)));
-                    if (pct != lastPct && (pct - lastPct >= 5 || pct == 99 || lastPct < 0)) {
-                        lastPct = pct;
-                        String entry = p.getCurrentEntryName() != null ? p.getCurrentEntryName() : "";
-                        String text = appContext.getString(R.string.installerx_phase_writing,
-                                entry,
-                                Formatter.formatShortFileSize(appContext, p.getBytesWritten()),
-                                Formatter.formatShortFileSize(appContext, p.getTotalBytes()))
-                                + " (" + pct + "%)";
-                        postProgressNotification(appContext, label, text, pct, false);
-                    }
-                } else if (p.getPhase() == InstallPhase.INSTALLING) {
-                    postProgressNotification(appContext, label,
-                            appContext.getString(R.string.installerx_phase_installing), 0, true);
-                }
+        AppExecutors.io().execute(() -> {
+            AuthorizerMode effective = InstallerXFacade.resolveEffectiveAuthorizer(options.getAuthorizerMode());
+            if (effective == AuthorizerMode.SYSTEM) {
+                String msg = appContext.getString(R.string.installerx_silent_failed,
+                        label, appContext.getString(R.string.installerx_silent_need_privilege));
+                postResultNotification(appContext, notifId, label, msg, null);
+                finishWithToast(appContext, msg, acquired);
+                completeOnce.run();
+                return;
             }
 
-            @Override
-            public void onSuccess() {
-                boolean released = false;
-                try {
-                    long expectedCode = analysis.getVersionCode();
-                    PackageInfo installed = null;
-                    try {
-                        installed = appContext.getPackageManager().getPackageInfo(analysis.getPackageName(), 0);
-                    } catch (PackageManager.NameNotFoundException ignored) {
-                    }
-                    long actualCode = installed != null ? getLongVersionCode(installed) : -1L;
-                    if (expectedCode > 0 && (installed == null || actualCode != expectedCode)) {
-                        String actualText = installed != null
-                                ? formatVersion(installed.versionName, actualCode)
-                                : appContext.getString(R.string.installerx_not_installed);
-                        String expectedText = formatVersion(analysis.getVersionName(), expectedCode);
-                        String err = appContext.getString(R.string.installerx_silent_verify_mismatch,
-                                label, actualText, expectedText);
-                        postResultNotification(appContext, notifId, label, err, null);
-                        finishWithToast(appContext, err);
-                        released = true;
-                        return;
-                    }
-                    String msg = appContext.getString(R.string.installerx_silent_success, label);
-                    String notifMsg = (installed != null && installed.versionName != null
-                            && !installed.versionName.isEmpty())
-                            ? msg + " (" + installed.versionName + ")"
-                            : msg;
-                    Intent launch = appContext.getPackageManager().getLaunchIntentForPackage(analysis.getPackageName());
-                    PendingIntent pi = null;
-                    if (launch != null) {
-                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                            flags |= PendingIntent.FLAG_IMMUTABLE;
+            InstallerXFacade.install(appContext, analysis, options, new InstallerXFacade.InstallCallback() {
+                private int lastPct = -1;
+
+                @Override
+                public void onProgress(@NonNull InstallProgress p) {
+                    if (p.getPhase() == InstallPhase.WRITING && p.getTotalBytes() > 0) {
+                        int pct = Math.max(0, Math.min(99, Math.round(p.getFraction() * 100f)));
+                        if (pct != lastPct && (pct - lastPct >= 5 || pct == 99 || lastPct < 0)) {
+                            lastPct = pct;
+                            String entry = p.getCurrentEntryName() != null ? p.getCurrentEntryName() : "";
+                            String text = appContext.getString(R.string.installerx_phase_writing,
+                                    entry,
+                                    Formatter.formatShortFileSize(appContext, p.getBytesWritten()),
+                                    Formatter.formatShortFileSize(appContext, p.getTotalBytes()))
+                                    + " (" + pct + "%)";
+                            if (p.getPackageCount() > 1) {
+                                String pkg = p.getCurrentPackageName() != null ? p.getCurrentPackageName() : "";
+                                text = appContext.getString(R.string.installerx_batch_item_progress,
+                                        p.getPackageIndex() + 1, p.getPackageCount(), pkg) + " · " + text;
+                            }
+                            postProgressNotification(appContext, label, text, pct, false);
                         }
-                        pi = PendingIntent.getActivity(appContext, notifId, launch, flags);
+                    } else if (p.getPhase() == InstallPhase.INSTALLING) {
+                        String text = appContext.getString(R.string.installerx_phase_installing);
+                        if (p.getPackageCount() > 1) {
+                            String pkg = p.getCurrentPackageName() != null ? p.getCurrentPackageName() : "";
+                            text = appContext.getString(R.string.installerx_batch_item_progress,
+                                    p.getPackageIndex() + 1, p.getPackageCount(), pkg) + " · " + text;
+                        }
+                        postProgressNotification(appContext, label, text, 0, true);
                     }
-                    postResultNotification(appContext, notifId, label, notifMsg, pi);
-                    finishWithToast(appContext, msg);
-                    released = true;
-                } finally {
-                    if (!released) {
-                        SilentInstallService.release(appContext);
-                    }
-                    completeOnce.run();
                 }
-            }
 
-            @Override
-            public void onError(@NonNull Throwable error) {
-                boolean released = false;
-                try {
-                    String detail;
-                    if (error instanceof InstallerXException
-                            && BinderPackageInstaller.ERROR_SYSTEM_CONFIRM_HIJACKED.equals(
-                                    ((InstallerXException) error).getErrorCode())) {
-                        detail = appContext.getString(R.string.installerx_error_confirm_hijacked);
-                    } else {
-                        detail = error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
+                @Override
+                public void onSuccess() {
+                    boolean released = false;
+                    try {
+                        long expectedCode = analysis.getVersionCode();
+                        PackageInfo installed = null;
+                        try {
+                            installed = appContext.getPackageManager().getPackageInfo(analysis.getPackageName(), 0);
+                        } catch (PackageManager.NameNotFoundException ignored) {
+                        }
+                        long actualCode = installed != null ? getLongVersionCode(installed) : -1L;
+                        if (expectedCode > 0 && (installed == null || actualCode != expectedCode)) {
+                            String actualText = installed != null
+                                    ? formatVersion(installed.versionName, actualCode)
+                                    : appContext.getString(R.string.installerx_not_installed);
+                            String expectedText = formatVersion(analysis.getVersionName(), expectedCode);
+                            String err = appContext.getString(R.string.installerx_silent_verify_mismatch,
+                                    label, actualText, expectedText);
+                            postResultNotification(appContext, notifId, label, err, null);
+                            finishWithToast(appContext, err, acquired);
+                            released = true;
+                            return;
+                        }
+                        String msg = appContext.getString(R.string.installerx_silent_success, label);
+                        String notifMsg = (installed != null && installed.versionName != null
+                                && !installed.versionName.isEmpty())
+                                ? msg + " (" + installed.versionName + ")"
+                                : msg;
+                        Intent launch = appContext.getPackageManager().getLaunchIntentForPackage(analysis.getPackageName());
+                        PendingIntent pi = null;
+                        if (launch != null) {
+                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                flags |= PendingIntent.FLAG_IMMUTABLE;
+                            }
+                            pi = PendingIntent.getActivity(appContext, notifId, launch, flags);
+                        }
+                        postResultNotification(appContext, notifId, label, notifMsg, pi);
+                        finishWithToast(appContext, msg, acquired);
+                        released = true;
+                    } finally {
+                        if (!released && acquired) {
+                            SilentInstallService.release(appContext);
+                        }
+                        completeOnce.run();
                     }
-                    String msg = appContext.getString(R.string.installerx_silent_failed, label, detail);
-                    postResultNotification(appContext, notifId, label, msg, null);
-                    finishWithToast(appContext, msg);
-                    released = true;
-                } finally {
-                    if (!released) {
-                        SilentInstallService.release(appContext);
-                    }
-                    completeOnce.run();
                 }
-            }
+
+                @Override
+                public void onError(@NonNull Throwable error) {
+                    boolean released = false;
+                    try {
+                        String detail;
+                        if (error instanceof InstallerXException
+                                && BinderPackageInstaller.ERROR_SYSTEM_CONFIRM_HIJACKED.equals(
+                                        ((InstallerXException) error).getErrorCode())) {
+                            detail = appContext.getString(R.string.installerx_error_confirm_hijacked);
+                        } else {
+                            detail = error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
+                        }
+                        String msg = appContext.getString(R.string.installerx_silent_failed, label, detail);
+                        postResultNotification(appContext, notifId, label, msg, null);
+                        finishWithToast(appContext, msg, acquired);
+                        released = true;
+                    } finally {
+                        if (!released && acquired) {
+                            SilentInstallService.release(appContext);
+                        }
+                        completeOnce.run();
+                    }
+                }
+            });
         });
     }
 
@@ -322,8 +348,10 @@ public final class SilentBackgroundInstaller {
         showToast(context.getApplicationContext(), message, Toast.LENGTH_LONG, null);
     }
 
-    private static void finishWithToast(@NonNull Context appContext, @NonNull String message) {
-        SilentInstallService.releaseDelayed(appContext, TOAST_KEEPALIVE_MS);
+    private static void finishWithToast(@NonNull Context appContext, @NonNull String message, boolean acquired) {
+        if (acquired) {
+            SilentInstallService.releaseDelayed(appContext, TOAST_KEEPALIVE_MS);
+        }
         showToast(appContext, message, Toast.LENGTH_LONG, null);
     }
 

@@ -201,8 +201,13 @@ final class NetworkConnectionsDialog implements AutoCloseable {
             String name = form.name.getText().toString().trim();
             if (name.isEmpty()) name = host + ":" + port;
             int security = 0;
-            String[] options = activity.getResources().getStringArray(R.array.ftp_security_options);
-            for (int i = 0; i < options.length; i++) if (options[i].contentEquals(form.security.getText())) security = i;
+            CharSequence selectedSecurity = form.security.getText();
+            for (int i = 0; i < form.ftpSecurityLabels.length; i++) {
+                if (form.ftpSecurityLabels[i].contentEquals(selectedSecurity)) {
+                    security = form.ftpSecurityValues[i];
+                    break;
+                }
+            }
             FtpProfile profile = new FtpProfile(name, host, port, form.username.getText().toString(),
                     form.password.getText().toString(), false, security);
             if (!connect || remember) {
@@ -384,6 +389,8 @@ final class NetworkConnectionsDialog implements AutoCloseable {
         final EditText name, address, username, password, port, domain;
         final TextInputLayout passwordBox;
         final MaterialAutoCompleteTextView security;
+        final String[] ftpSecurityLabels;
+        final int[] ftpSecurityValues;
         /** SFTP-only sign-in method; null on every other form. */
         final MaterialAutoCompleteTextView authMode;
         /** SFTP-only private key block; all null on every other form. */
@@ -436,11 +443,11 @@ final class NetworkConnectionsDialog implements AutoCloseable {
             username = field(p.equals("sftp") ? R.string.network_sftp_username
                     : R.string.network_username, InputType.TYPE_CLASS_TEXT);
             if (p.equals("sftp")) {
-                TextInputLayout box = UiFields.box(activity, activity.getString(R.string.network_sftp_auth));
-                authMode = new MaterialAutoCompleteTextView(activity);
+                TextInputLayout box = UiFields.dropdownBox(activity, activity.getString(R.string.network_sftp_auth));
+                authMode = new MaterialAutoCompleteTextView(box.getContext());
+                UiFields.ensureInputPadding(authMode);
                 authMode.setInputType(InputType.TYPE_NULL);
                 box.addView(authMode, new LinearLayout.LayoutParams(-1, -2));
-                box.setEndIconMode(TextInputLayout.END_ICON_DROPDOWN_MENU);
                 addBox(box);
                 String[] options = activity.getResources().getStringArray(R.array.network_sftp_auth_options);
                 authMode.setSimpleItems(options);
@@ -487,14 +494,30 @@ final class NetworkConnectionsDialog implements AutoCloseable {
                 addBox(box);
             } else hostKey = null;
             if (p.equals("ftp")) {
+                String[] allOptions = activity.getResources().getStringArray(R.array.ftp_security_options);
+                String sftpOption = activity.getString(R.string.ftp_security_sftp);
+                List<String> labels = new ArrayList<>();
+                List<Integer> values = new ArrayList<>();
+                for (int i = 0; i < allOptions.length; i++) {
+                    if (sftpOption.equals(allOptions[i])) continue;
+                    labels.add(allOptions[i]);
+                    values.add(i);
+                }
+                ftpSecurityLabels = labels.toArray(new String[0]);
+                ftpSecurityValues = new int[values.size()];
+                for (int i = 0; i < values.size(); i++) ftpSecurityValues[i] = values.get(i);
                 TextInputLayout box = UiFields.dropdownBox(activity, activity.getString(R.string.ftp_security));
                 security = new MaterialAutoCompleteTextView(box.getContext());
                 UiFields.ensureInputPadding(security);
                 security.setInputType(InputType.TYPE_NULL);
                 box.addView(security, new LinearLayout.LayoutParams(-1, -2));
                 addBox(box);
-                security.setSimpleItems(activity.getResources().getStringArray(R.array.ftp_security_options));
-            } else security = null;
+                security.setSimpleItems(ftpSecurityLabels);
+            } else {
+                security = null;
+                ftpSecurityLabels = new String[0];
+                ftpSecurityValues = new int[0];
+            }
             remember = new MaterialCheckBox(activity);
             remember.setText(p.equals("ftp") ? R.string.network_remember_ftp : R.string.network_remember);
             view.addView(remember);
@@ -659,7 +682,7 @@ final class NetworkConnectionsDialog implements AutoCloseable {
             if (port != null) port.setText("21");
             if (domain != null) domain.setText("");
             if (hostKey != null) hostKey.setText("");
-            if (security != null) security.setText(activity.getResources().getStringArray(R.array.ftp_security_options)[0], false);
+            if (security != null && ftpSecurityLabels.length > 0) security.setText(ftpSecurityLabels[0], false);
             pin.setChecked(false); remember.setChecked(false);
             address.setError(null);
             clearErrors();
@@ -710,8 +733,15 @@ final class NetworkConnectionsDialog implements AutoCloseable {
             savedName = profile.getName();
             name.setText(profile.getName()); address.setText(profile.getIp()); port.setText(String.valueOf(profile.getPort()));
             username.setText(profile.getUsername()); password.setText(profile.getPassword());
-            String[] options = activity.getResources().getStringArray(R.array.ftp_security_options);
-            security.setText(options[Math.max(0, Math.min(options.length - 1, profile.getSecurityType()))], false);
+            int labelIndex = 0;
+            int storedType = profile.getSecurityType();
+            for (int i = 0; i < ftpSecurityValues.length; i++) {
+                if (ftpSecurityValues[i] == storedType) {
+                    labelIndex = i;
+                    break;
+                }
+            }
+            if (ftpSecurityLabels.length > 0) security.setText(ftpSecurityLabels[labelIndex], false);
             pin.setChecked(SidebarPins.isPinned(activity, SidebarPins.FTP_PREFIX + profile.getName()));
             remember.setChecked(true);
             for (int i = 0; i < ftpProfiles.size(); i++) if (ftpProfiles.get(i).getName().equals(profile.getName())) {

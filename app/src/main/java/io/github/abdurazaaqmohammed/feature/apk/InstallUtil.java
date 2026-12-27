@@ -15,7 +15,8 @@ import java.util.List;
 
 public class InstallUtil {
     public static void installApk(Context context, File file) {
-        Uri uri = Build.VERSION.SDK_INT < 24 ? Uri.fromFile(file) : FileProvider.getUriForFile(context, "com.system.power.provider", file);
+        String authority = context.getPackageName() + ".provider";
+        Uri uri = Build.VERSION.SDK_INT < 24 ? Uri.fromFile(file) : FileProvider.getUriForFile(context, authority, file);
         try {
             context.startActivity(new Intent(Intent.ACTION_INSTALL_PACKAGE)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -29,18 +30,22 @@ public class InstallUtil {
                         .setFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK)
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
             } catch (Exception e2) {
-                uri = uri.toString().startsWith("content") ? Uri.fromFile(file) : FileProvider.getUriForFile(context, "com.system.power.provider", file);
-                try {
-                    context.startActivity(new Intent(Intent.ACTION_INSTALL_PACKAGE)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                        .setData(uri));
-                } catch (Exception e3) {
-                    context.startActivity(new Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(uri, "application/vnd.android.package-archive")
-                            .putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
-                            .setFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK)
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                if (Build.VERSION.SDK_INT < 24) {
+                    Uri fallbackUri = uri.toString().startsWith("content")
+                            ? Uri.fromFile(file)
+                            : FileProvider.getUriForFile(context, authority, file);
+                    try {
+                        context.startActivity(new Intent(Intent.ACTION_INSTALL_PACKAGE)
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                                .setData(fallbackUri));
+                    } catch (Exception e3) {
+                        context.startActivity(new Intent(Intent.ACTION_VIEW)
+                                .setDataAndType(fallbackUri, "application/vnd.android.package-archive")
+                                .putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+                                .setFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK)
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                    }
                 }
             }
         }

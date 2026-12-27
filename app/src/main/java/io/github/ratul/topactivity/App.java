@@ -202,6 +202,11 @@ public class App extends Application {
     }
 
     public static void showToast(Context context, String message) {
+        if (context == null) return;
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            AppExecutors.mainHandler().post(() -> showToast(context, message));
+            return;
+        }
         try {
             feedback((Activity) context, message);
         } catch (Exception ignored) {

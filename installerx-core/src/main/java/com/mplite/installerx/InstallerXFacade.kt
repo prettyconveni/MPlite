@@ -11,12 +11,14 @@ import com.mplite.installerx.executor.BinderPackageInstaller
 import com.mplite.installerx.model.AuthorizerMode
 import com.mplite.installerx.model.InstallOptions
 import com.mplite.installerx.model.InstallProgress
+import com.mplite.installerx.model.InstallerXException
 import com.mplite.installerx.model.ModuleInfo
 import com.mplite.installerx.model.PackageAnalysis
 import com.mplite.installerx.model.RootMode
 import com.mplite.installerx.module.ModuleFlasher
 import com.mplite.installerx.parser.ContainerAnalyzer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -79,6 +81,17 @@ object InstallerXFacade {
             try {
                 val result = ContainerAnalyzer.analyzeFiles(appContext, files)
                 postMain { callback.onSuccess(result) }
+            } catch (te: TimeoutCancellationException) {
+                postMain {
+                    callback.onError(
+                        InstallerXException(
+                            -1,
+                            "INSTALL_TIMEOUT",
+                            "Installation timed out waiting for PackageInstaller result",
+                            te,
+                        ),
+                    )
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
@@ -102,6 +115,17 @@ object InstallerXFacade {
                     postMain { callback.onProgress(progress) }
                 }
                 postMain { callback.onSuccess() }
+            } catch (te: TimeoutCancellationException) {
+                postMain {
+                    callback.onError(
+                        InstallerXException(
+                            -1,
+                            "INSTALL_TIMEOUT",
+                            "Installation timed out waiting for PackageInstaller result",
+                            te,
+                        ),
+                    )
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
@@ -123,6 +147,17 @@ object InstallerXFacade {
                     postMain { callback.onOutputLine(line) }
                 }
                 postMain { callback.onSuccess() }
+            } catch (te: TimeoutCancellationException) {
+                postMain {
+                    callback.onError(
+                        InstallerXException(
+                            -1,
+                            "INSTALL_TIMEOUT",
+                            "Installation timed out waiting for PackageInstaller result",
+                            te,
+                        ),
+                    )
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {

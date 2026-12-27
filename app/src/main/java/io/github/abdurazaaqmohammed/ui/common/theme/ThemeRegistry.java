@@ -1563,9 +1563,19 @@ public final class ThemeRegistry {
         ensureBuiltIns();
         ThemePlugin plugin = resolvePlugin(activity);
         if (plugin == null) return;
+        boolean isTranslucent = false;
         try {
-            activity.setTheme(plugin.styleRes());
+            android.content.res.TypedArray ta = activity.obtainStyledAttributes(
+                    new int[]{android.R.attr.windowIsTranslucent});
+            isTranslucent = ta.getBoolean(0, false);
+            ta.recycle();
         } catch (Exception ignored) {
+        }
+        if (!isTranslucent) {
+            try {
+                activity.setTheme(plugin.styleRes());
+            } catch (Exception ignored) {
+            }
         }
         try {
             if (activity instanceof androidx.appcompat.app.AppCompatActivity) {

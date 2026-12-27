@@ -31,6 +31,213 @@ import java.util.zip.ZipFile
  */
 object ContainerAnalyzer {
 
+    data class ManifestSplitFlags(
+        val isSplitRequired: Boolean = false,
+        val splitName: String? = null,
+    )
+
+    private const val RES_XML_TYPE = 0x0003
+    private const val RES_STRING_POOL_TYPE = 0x0001
+    private const val RES_XML_RESOURCE_MAP_TYPE = 0x0180
+    private const val RES_XML_START_ELEMENT_TYPE = 0x0102
+    private const val ATTR_IS_SPLIT_REQUIRED = 0x01010591
+    private const val ATTR_REQUIRED_SPLIT_TYPES = 0x0101064E
+    private const val TYPE_STRING = 0x03
+    private const val TYPE_INT_BOOLEAN = 0x12
+    private const val MAX_SIBLING_SCAN_FILES = 64
+
+    fun inspectManifestSplitFlags(apkFile: File): ManifestSplitFlags {
+        return try {
+            ZipFile(apkFile).use { zip ->
+                val entry = zip.getEntry("AndroidManifest.xml") ?: return ManifestSplitFlags()
+                val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                parseManifestSplitFlags(bytes)
+            }
+        } catch (_: Throwable) {
+            ManifestSplitFlags()
+        }
+    }
+
+    internal fun parseManifestSplitFlags(bytes: ByteArray): ManifestSplitFlags {
+        return try {
+            if (bytes.size < 8) return ManifestSplitFlags()
+            val fileType = readU16Le(bytes, 0)
+            if (fileType != RES_XML_TYPE) return ManifestSplitFlags()
+            val fileHeaderSize = readU16Le(bytes, 2)
+            if (fileHeaderSize < 8 || fileHeaderSize > bytes.size) return ManifestSplitFlags()
+
+            var strings: List<String> = emptyList()
+            var resIds: IntArray = IntArray(0)
+            var isSplitRequired = false
+            var splitName: String? = null
+            var seenManifest = false
+            var seenApplication = false
+
+            var pos = fileHeaderSize
+            while (pos + 8 <= bytes.size) {
+                val chunkType = readU16Le(bytes, pos)
+                val chunkHeaderSize = readU16Le(bytes, pos + 2)
+                val chunkSize = readU32Le(bytes, pos + 4)
+                if (chunkSize < 8 || chunkHeaderSize < 8 || pos.toLong() + chunkSize.toLong() > bytes.size) {
+                    break
+                }
+                when (chunkType) {
+                    RES_STRING_POOL_TYPE -> {
+                        strings = readStringPool(bytes, pos, chunkSize)
+                    }
+                    RES_XML_RESOURCE_MAP_TYPE -> {
+                        val mapStart = pos + chunkHeaderSize
+                        val count = (chunkSize - chunkHeaderSize) / 4
+                        if (count > 0 && mapStart + count * 4 <= pos + chunkSize) {
+                            resIds = IntArray(count) { i -> readI32Le(bytes, mapStart + i * 4) }
+                        }
+                    }
+                    RES_XML_START_ELEMENT_TYPE -> {
+                        val extPos = pos + chunkHeaderSize
+                        if (extPos + 20 <= pos + chunkSize) {
+                            val elemNameIdx = readI32Le(bytes, extPos + 4)
+                            val elemName = strings.getOrNull(elemNameIdx)
+                            val attrStart = readU16Le(bytes, extPos + 8)
+                            val attrSize = readU16Le(bytes, extPos + 10)
+                            val attrCount = readU16Le(bytes, extPos + 12)
+                            if ((elemName == "manifest" || elemName == "application") && attrSize >= 20) {
+                                if (elemName == "manifest") seenManifest = true
+                                if (elemName == "application") seenApplication = true
+                                val attrsBase = extPos + attrStart
+                                for (i in 0 until attrCount) {
+                                    val attrPos = attrsBase + i * attrSize
+                                    if (attrPos + 20 > pos + chunkSize) break
+                                    val attrNameIdx = readI32Le(bytes, attrPos + 4)
+                                    val rawValueIdx = readI32Le(bytes, attrPos + 8)
+                                    val dataType = bytes[attrPos + 15].toInt() and 0xFF
+                                    val data = readI32Le(bytes, attrPos + 16)
+                                    val attrResId = if (attrNameIdx in resIds.indices) resIds[attrNameIdx] else 0
+                                    val attrName = strings.getOrNull(attrNameIdx)
+
+                                    val strVal: String? = when {
+                                        rawValueIdx in strings.indices -> strings[rawValueIdx]
+                                        dataType == TYPE_STRING && data in strings.indices -> strings[data]
+                                        else -> null
+                                    }
+
+                                    if (elemName == "manifest") {
+                                        if (attrName == "split" && !strVal.isNullOrBlank()) {
+                                            splitName = strVal.trim()
+                                        }
+                                        if ((attrResId == ATTR_REQUIRED_SPLIT_TYPES || attrName == "requiredSplitTypes") &&
+                                            !strVal.isNullOrBlank()
+                                        ) {
+                                            isSplitRequired = true
+                                        }
+                                    } else if (elemName == "application") {
+                                        if (attrResId == ATTR_IS_SPLIT_REQUIRED || attrName == "isSplitRequired") {
+                                            val boolTrue = dataType == TYPE_INT_BOOLEAN && data != 0
+                                            val strTrue = strVal?.equals("true", ignoreCase = true) == true
+                                            if (boolTrue || strTrue) {
+                                                isSplitRequired = true
+                                            }
+                                        }
+                                    }
+                                }
+                                if (seenManifest && seenApplication) break
+                            }
+                        }
+                    }
+                }
+                pos += chunkSize
+            }
+            ManifestSplitFlags(isSplitRequired = isSplitRequired, splitName = splitName)
+        } catch (_: Throwable) {
+            ManifestSplitFlags()
+        }
+    }
+
+    private fun readStringPool(bytes: ByteArray, poolPos: Int, poolSize: Int): List<String> {
+        if (poolSize < 28) return emptyList()
+        val stringCount = readI32Le(bytes, poolPos + 8)
+        val flags = readI32Le(bytes, poolPos + 16)
+        val stringsStart = readI32Le(bytes, poolPos + 20)
+        if (stringCount <= 0 || stringsStart < 28 || poolPos + 28 + stringCount.toLong() * 4L > poolPos + poolSize) {
+            return emptyList()
+        }
+        val isUtf8 = (flags and 0x100) != 0
+        val poolEnd = poolPos + poolSize
+        val dataBase = poolPos + stringsStart
+        val out = ArrayList<String>(stringCount)
+        for (i in 0 until stringCount) {
+            val offset = readI32Le(bytes, poolPos + 28 + i * 4)
+            var p = dataBase + offset
+            if (offset < 0 || p >= poolEnd) {
+                out.add("")
+                continue
+            }
+            if (isUtf8) {
+                // Skip UTF-16 char length (1 or 2 bytes)
+                val u16 = bytes[p].toInt() and 0xFF
+                p += if ((u16 and 0x80) != 0) 2 else 1
+                if (p >= poolEnd) {
+                    out.add("")
+                    continue
+                }
+                // Read UTF-8 byte length (1 or 2 bytes)
+                val first = bytes[p].toInt() and 0xFF
+                val byteLen = if ((first and 0x80) != 0) {
+                    if (p + 1 >= poolEnd) {
+                        out.add("")
+                        continue
+                    }
+                    val second = bytes[p + 1].toInt() and 0xFF
+                    p += 2
+                    ((first and 0x7F) shl 8) or second
+                } else {
+                    p += 1
+                    first
+                }
+                if (byteLen < 0 || p + byteLen > poolEnd) {
+                    out.add("")
+                } else {
+                    out.add(String(bytes, p, byteLen, Charsets.UTF_8))
+                }
+            } else {
+                if (p + 2 > poolEnd) {
+                    out.add("")
+                    continue
+                }
+                val first = readU16Le(bytes, p)
+                val charLen = if ((first and 0x8000) != 0) {
+                    if (p + 4 > poolEnd) {
+                        out.add("")
+                        continue
+                    }
+                    val second = readU16Le(bytes, p + 2)
+                    p += 4
+                    ((first and 0x7FFF) shl 16) or second
+                } else {
+                    p += 2
+                    first
+                }
+                val byteLen = charLen * 2
+                if (byteLen < 0 || p + byteLen > poolEnd) {
+                    out.add("")
+                } else {
+                    out.add(String(bytes, p, byteLen, Charsets.UTF_16LE))
+                }
+            }
+        }
+        return out
+    }
+
+    private fun readU16Le(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
+
+    private fun readI32Le(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xFF) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+
+    private fun readU32Le(bytes: ByteArray, offset: Int): Int = readI32Le(bytes, offset)
+
     fun detectContainerType(file: File): ContainerType {
         if (!file.isFile || !file.canRead()) return ContainerType.UNKNOWN
         val lowerName = file.name.lowercase(Locale.ROOT)
@@ -76,65 +283,65 @@ object ContainerAnalyzer {
             return analyzeSingleFile(context, validFiles.first())
         }
 
-        // Multiple loose APK files (e.g. split APKs selected in file manager or multi-APK batch)
-        val apkFiles = validFiles.filter { it.name.lowercase(Locale.ROOT).endsWith(".apk") }
-        if (apkFiles.isEmpty()) {
-            return analyzeSingleFile(context, validFiles.first())
-        }
-
-        // Group by packageName to distinguish split set of 1 app vs multi-app batch
-        val pm = context.packageManager
-        val parsed = apkFiles.map { file ->
-            val info = readArchivePackageInfo(pm, file)
-            Triple(file, info, SplitClassifier.classify(file.name))
-        }
-        val grouped = parsed.groupBy { it.second?.packageName ?: "" }
-        if (grouped.size == 1 && grouped.keys.first().isNotEmpty()) {
-            // Single app with base + splits
-            val baseTriple = parsed.firstOrNull { isBaseApkInfo(it.first.name, it.second) } ?: parsed.first()
-            val splitEntries = parsed.filter { it !== baseTriple }.map { (f, _, cls) ->
-                SplitEntry(
-                    entryName = f.name,
-                    fileName = f.name,
-                    sizeBytes = f.length(),
-                    splitType = cls.type,
-                    configValue = cls.configValue,
-                    displayLabel = cls.displayLabel,
-                    recommended = true,
-                    selected = true,
-                    sourceFile = f,
-                    zipEntryName = null,
-                )
+        // Determine whether all valid files are loose APKs sharing a single package name
+        val allApk = validFiles.all { it.name.lowercase(Locale.ROOT).endsWith(".apk") }
+        if (allApk) {
+            val pm = context.packageManager
+            val parsed = validFiles.map { file ->
+                val info = readArchivePackageInfo(pm, file)
+                Triple(file, info, SplitClassifier.classify(file.name))
             }
-            val optimizedSplits = SplitClassifier.applyOptimalSelection(context, splitEntries)
-            return buildAnalysisFromBaseApk(
-                context = context,
-                containerType = ContainerType.APKS,
-                sourceFiles = apkFiles,
-                baseApkFileForMetadata = baseTriple.first,
-                baseEntry = SplitEntry(
-                    entryName = "base.apk",
-                    fileName = baseTriple.first.name,
-                    sizeBytes = baseTriple.first.length(),
-                    splitType = SplitType.BASE,
-                    configValue = null,
-                    displayLabel = baseTriple.first.name,
-                    recommended = true,
-                    selected = true,
-                    sourceFile = baseTriple.first,
-                    zipEntryName = null,
-                ),
-                splits = optimizedSplits,
-                totalSizeBytes = apkFiles.sumOf { it.length() },
-            )
+            val grouped = parsed.groupBy { it.second?.packageName ?: "" }
+            if (grouped.size == 1 && grouped.keys.first().isNotEmpty()) {
+                // Single app with base + splits
+                val baseTriple = parsed.firstOrNull { isBaseApkInfo(it.first.name, it.second) } ?: parsed.first()
+                val baseFlags = inspectManifestSplitFlags(baseTriple.first)
+                val metaSplitRequired = baseTriple.second?.applicationInfo?.metaData
+                    ?.getBoolean("com.android.vending.splits.required", false) == true
+                val splitEntries = parsed.filter { it !== baseTriple }.map { (f, _, cls) ->
+                    SplitEntry(
+                        entryName = f.name,
+                        fileName = f.name,
+                        sizeBytes = f.length(),
+                        splitType = cls.type,
+                        configValue = cls.configValue,
+                        displayLabel = cls.displayLabel,
+                        recommended = true,
+                        selected = true,
+                        sourceFile = f,
+                        zipEntryName = null,
+                    )
+                }
+                val optimizedSplits = SplitClassifier.applyOptimalSelection(context, splitEntries)
+                return buildAnalysisFromBaseApk(
+                    context = context,
+                    containerType = ContainerType.APKS,
+                    sourceFiles = validFiles,
+                    baseApkFileForMetadata = baseTriple.first,
+                    baseEntry = SplitEntry(
+                        entryName = "base.apk",
+                        fileName = baseTriple.first.name,
+                        sizeBytes = baseTriple.first.length(),
+                        splitType = SplitType.BASE,
+                        configValue = null,
+                        displayLabel = baseTriple.first.name,
+                        recommended = true,
+                        selected = true,
+                        sourceFile = baseTriple.first,
+                        zipEntryName = null,
+                    ),
+                    splits = optimizedSplits,
+                    totalSizeBytes = validFiles.sumOf { it.length() },
+                ).copy(isSplitRequired = baseFlags.isSplitRequired || metaSplitRequired)
+            }
         }
 
-        // Multi-APK batch
-        val analyses = apkFiles.map { analyzeSingleFile(context, it) }
+        // Mixed containers or multi-app batch: analyze all valid files
+        val analyses = validFiles.map { analyzeSingleFile(context, it) }
         val primary = analyses.first()
         return primary.copy(
             containerType = ContainerType.MULTI_APK_ZIP,
-            sourceFiles = apkFiles,
+            sourceFiles = validFiles,
             extraPackages = analyses.drop(1),
         )
     }
@@ -150,7 +357,12 @@ object ContainerAnalyzer {
                 if (base != null && base.packageName.isNotEmpty()) {
                     base.copy(containerType = ContainerType.MIXED_MODULE_APK, moduleInfo = mod)
                 } else {
-                    analyzeModuleZip(file, ContainerType.MODULE_ZIP)
+                    val nested = runCatching { analyzeZipContainer(context, file, ContainerType.APKS) }.getOrNull()
+                    if (nested != null && nested.packageName.isNotEmpty()) {
+                        nested.copy(containerType = ContainerType.MIXED_MODULE_APK, moduleInfo = mod)
+                    } else {
+                        analyzeModuleZip(file, ContainerType.MODULE_ZIP)
+                    }
                 }
             }
             ContainerType.APKS,
@@ -162,6 +374,113 @@ object ContainerAnalyzer {
     }
 
     private fun analyzePlainApk(context: Context, file: File): PackageAnalysis {
+        val pm = context.packageManager
+        val flags = inspectManifestSplitFlags(file)
+        val pkgInfo = readArchivePackageInfo(pm, file)
+        val metaSplitRequired = pkgInfo?.applicationInfo?.metaData
+            ?.getBoolean("com.android.vending.splits.required", false) == true
+        val isSplitRequired = flags.isSplitRequired || metaSplitRequired
+        val lowerName = file.name.lowercase(Locale.ROOT)
+        val shouldScanSiblings = isSplitRequired || flags.splitName != null ||
+            lowerName == "base.apk" || lowerName == "base-master.apk"
+
+        if (shouldScanSiblings && pkgInfo != null && !pkgInfo.packageName.isNullOrBlank()) {
+            val targetPkg = pkgInfo.packageName
+            val targetVer = getVersionCodeCompat(pkgInfo)
+            val parent = file.parentFile
+            val selfCanonical = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
+            val candidates = parent?.listFiles()
+                ?.filter { f ->
+                    f.isFile && f.canRead() &&
+                        f.name.lowercase(Locale.ROOT).endsWith(".apk") &&
+                        runCatching { f.canonicalPath }.getOrElse { f.absolutePath } != selfCanonical
+                }
+                ?.take(MAX_SIBLING_SCAN_FILES)
+                .orEmpty()
+
+            val matchingSiblings = candidates.filter { sibling ->
+                val sibInfo = readArchivePackageInfo(pm, sibling) ?: return@filter false
+                sibInfo.packageName == targetPkg && getVersionCodeCompat(sibInfo) == targetVer
+            }
+
+            if (matchingSiblings.isNotEmpty()) {
+                val combined = listOf(file) + matchingSiblings
+                val baseFile = combined.firstOrNull { f ->
+                    val n = f.name.lowercase(Locale.ROOT)
+                    n == "base.apk" || n == "base-master.apk" ||
+                        inspectManifestSplitFlags(f).splitName == null
+                } ?: file
+                val splitEntries = combined.filter { it !== baseFile }.map { f ->
+                    val cls = SplitClassifier.classify(f.name)
+                    SplitEntry(
+                        entryName = f.name,
+                        fileName = f.name,
+                        sizeBytes = f.length(),
+                        splitType = cls.type,
+                        configValue = cls.configValue,
+                        displayLabel = cls.displayLabel,
+                        recommended = true,
+                        selected = true,
+                        sourceFile = f,
+                        zipEntryName = null,
+                    )
+                }
+                val optimizedSplits = SplitClassifier.applyOptimalSelection(context, splitEntries)
+                val baseEntry = SplitEntry(
+                    entryName = "base.apk",
+                    fileName = baseFile.name,
+                    sizeBytes = baseFile.length(),
+                    splitType = SplitType.BASE,
+                    configValue = null,
+                    displayLabel = baseFile.name,
+                    recommended = true,
+                    selected = true,
+                    sourceFile = baseFile,
+                    zipEntryName = null,
+                )
+                return buildAnalysisFromBaseApk(
+                    context = context,
+                    containerType = ContainerType.APKS,
+                    sourceFiles = combined,
+                    baseApkFileForMetadata = baseFile,
+                    baseEntry = baseEntry,
+                    splits = optimizedSplits,
+                    totalSizeBytes = combined.sumOf { it.length() },
+                ).copy(
+                    isSplitRequired = isSplitRequired,
+                    autoDiscoveredSplitsCount = optimizedSplits.size,
+                )
+            }
+        }
+
+        if (flags.splitName != null) {
+            val cls = SplitClassifier.classify(file.name)
+            val splitEntry = SplitEntry(
+                entryName = file.name,
+                fileName = file.name,
+                sizeBytes = file.length(),
+                splitType = cls.type,
+                configValue = cls.configValue,
+                displayLabel = cls.displayLabel,
+                recommended = true,
+                selected = true,
+                sourceFile = file,
+                zipEntryName = null,
+            )
+            return buildAnalysisFromBaseApk(
+                context = context,
+                containerType = ContainerType.APK,
+                sourceFiles = listOf(file),
+                baseApkFileForMetadata = file,
+                baseEntry = null,
+                splits = listOf(splitEntry),
+                totalSizeBytes = file.length(),
+            ).copy(
+                isSplitRequired = isSplitRequired,
+                isSplitOnlyApk = true,
+            )
+        }
+
         val baseEntry = SplitEntry(
             entryName = "base.apk",
             fileName = file.name,
@@ -182,7 +501,7 @@ object ContainerAnalyzer {
             baseEntry = baseEntry,
             splits = emptyList(),
             totalSizeBytes = file.length(),
-        )
+        ).copy(isSplitRequired = isSplitRequired)
     }
 
     private fun analyzeModuleZip(file: File, type: ContainerType): PackageAnalysis {
@@ -400,13 +719,13 @@ object ContainerAnalyzer {
         containerType: ContainerType,
         sourceFiles: List<File>,
         baseApkFileForMetadata: File,
-        baseEntry: SplitEntry,
+        baseEntry: SplitEntry?,
         splits: List<SplitEntry>,
         totalSizeBytes: Long,
     ): PackageAnalysis {
         val pm = context.packageManager
         val pkgInfo = readArchivePackageInfo(pm, baseApkFileForMetadata)
-            ?: throw IOException("Failed to parse APK metadata: ${baseEntry.fileName}")
+            ?: throw IOException("Failed to parse APK metadata: ${baseEntry?.fileName ?: baseApkFileForMetadata.name}")
         val appInfo = pkgInfo.applicationInfo?.apply {
             sourceDir = baseApkFileForMetadata.absolutePath
             publicSourceDir = baseApkFileForMetadata.absolutePath
@@ -493,8 +812,16 @@ object ContainerAnalyzer {
         )
     }
 
+    private fun getVersionCodeCompat(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
+
     private fun readArchivePackageInfo(pm: PackageManager, apkFile: File): PackageInfo? {
-        val flags = PackageManager.GET_PERMISSIONS
+        val flags = PackageManager.GET_PERMISSIONS or PackageManager.GET_META_DATA
         return try {
             pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
         } catch (_: Exception) {

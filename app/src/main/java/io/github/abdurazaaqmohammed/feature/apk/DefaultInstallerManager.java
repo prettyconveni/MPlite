@@ -253,10 +253,11 @@ public final class DefaultInstallerManager {
     public static CommandResult clearCompetingHandlers(@NonNull Context context) {
         HandlerState current = queryApkHandler(context);
         StringBuilder out = new StringBuilder();
-        boolean ok = true;
+        boolean otherOk = true;
 
         if (current.kind == HandlerKind.OTHER_APP && current.packageName != null) {
             CommandResult r = clearPreferredApkHandler(context, current.packageName);
+            otherOk = r.success;
             out.append("cleared ").append(current.packageName).append(": ").append(r.output).append('\n');
         }
         // Clearing the platform entry's own preference is the only way to unhide a
@@ -264,6 +265,7 @@ public final class DefaultInstallerManager {
         // It changes no enabled state, so installs keep working throughout.
         CommandResult platform = clearPreferredApkHandler(context, INSTALLER_PKG);
         out.append("cleared ").append(INSTALLER_PKG).append(": ").append(platform.output).append('\n');
+        boolean ok = platform.success && otherOk;
 
         return new CommandResult(ok, out.toString().trim());
     }
@@ -293,7 +295,7 @@ public final class DefaultInstallerManager {
     /** Escapes a value for single quotes inside the root shell script. */
     @NonNull
     static String shellQuote(@NonNull String value) {
-        return value.replace("'", "'\\''");
+        return "'" + value.replace("'", "'\\''") + "'";
     }
 
     /**

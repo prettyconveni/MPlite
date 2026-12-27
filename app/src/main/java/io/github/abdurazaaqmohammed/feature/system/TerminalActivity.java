@@ -4,15 +4,20 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -35,8 +40,10 @@ import android.widget.TextView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.widget.ActionMenuView;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.graphics.Insets;
+import androidx.core.graphics.drawable.DrawableCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsAnimationCompat;
@@ -182,13 +189,15 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
 
     private LinearLayout rootLayout;
     private Toolbar toolbar;
+    private LinearLayout headerSubBar;
     private HorizontalScrollView tabStripScroll;
     private LinearLayout tabStripContainer;
     private LinearLayout statusStrip;
+    private View statusSpacer;
     private TextView modeBadgeTv;
     private TextView timerTv;
     private TextView exitBadgeTv;
-    private MaterialButton rerunBtn;
+    private MaterialButton sessionActionBtn;
     private MaterialButton toggleInputBtn;
     private MaterialButton toggleKeysBtn;
     private FrameLayout terminalContainer;
@@ -198,6 +207,10 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
     private View extraKeysView;
 
     private EditText cmdInput;
+    private MaterialButton inputHistoryBtn;
+    private MaterialButton inputSendBtn;
+    private MaterialButton inputEnterBtn;
+    private final List<MaterialButton> extraKeyButtons = new ArrayList<>();
     private MaterialButton ctrlBtn;
     private MaterialButton altBtn;
     private boolean ctrlDown = false;
@@ -273,7 +286,10 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         rootLayout.addView(toolbar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 2. Multi-Session Tab Strip
+        // 2. Responsive Header Sub-Bar (Tab Strip + Status Strip merge horizontally on landscape/tablet)
+        headerSubBar = new LinearLayout(this);
+        headerSubBar.setOrientation(LinearLayout.VERTICAL);
+
         tabStripScroll = new HorizontalScrollView(this);
         tabStripScroll.setHorizontalScrollBarEnabled(false);
         tabStripContainer = new LinearLayout(this);
@@ -284,7 +300,7 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         tabStripContainer.setPadding(tabPadH, tabPadV, tabPadH, tabPadV);
         tabStripScroll.addView(tabStripContainer, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        rootLayout.addView(tabStripScroll, new LinearLayout.LayoutParams(
+        headerSubBar.addView(tabStripScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // 3. Status & Quick Control Strip
@@ -311,12 +327,18 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         tLp.setMarginStart((int) (8 * d));
         statusStrip.addView(timerTv, tLp);
 
-        View spacer = new View(this);
-        statusStrip.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        statusSpacer = new View(this);
+        statusStrip.addView(statusSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        rerunBtn = createStripActionButton(getString(R.string.terminal_rerun), d, v -> rerunActiveTab());
-        rerunBtn.setVisibility(View.GONE);
-        statusStrip.addView(rerunBtn);
+        sessionActionBtn = createStripActionButton(getString(R.string.terminal_interrupt), d, v -> {
+            SessionTab cur = activeTab();
+            if (cur == null || !cur.finished) {
+                writeControlByte((byte) 3);
+            } else {
+                rerunActiveTab();
+            }
+        });
+        statusStrip.addView(sessionActionBtn);
 
         toggleInputBtn = createStripActionButton(getString(R.string.terminal_bar_cmd), d, v -> {
             showInputBar = !showInputBar;
@@ -335,7 +357,9 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         });
         statusStrip.addView(toggleKeysBtn);
 
-        rootLayout.addView(statusStrip, new LinearLayout.LayoutParams(
+        headerSubBar.addView(statusStrip, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        rootLayout.addView(headerSubBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // 4. Unified PTY TerminalView
@@ -370,6 +394,7 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         setContentView(rootLayout);
+        applyResponsiveChromeLayout();
         applyBarVisibility();
     }
 
@@ -438,6 +463,110 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         }
     }
 
+    private void applyToolbarChrome() {
+        if (toolbar == null || currentTheme == null) return;
+        toolbar.setBackgroundColor(currentTheme.surface);
+        toolbar.setTitleTextColor(currentTheme.fg);
+        toolbar.setSubtitleTextColor(currentTheme.fgMuted);
+        toolbar.setPopupTheme(currentTheme.lightStatusBar
+                ? androidx.appcompat.R.style.ThemeOverlay_AppCompat_Light
+                : androidx.appcompat.R.style.ThemeOverlay_AppCompat_Dark);
+
+        Drawable navIcon = toolbar.getNavigationIcon();
+        if (navIcon != null) {
+            Drawable wrapped = DrawableCompat.wrap(navIcon).mutate();
+            DrawableCompat.setTint(wrapped, currentTheme.fg);
+            toolbar.setNavigationIcon(wrapped);
+        }
+        Drawable overflowIcon = toolbar.getOverflowIcon();
+        if (overflowIcon != null) {
+            Drawable wrapped = DrawableCompat.wrap(overflowIcon).mutate();
+            DrawableCompat.setTint(wrapped, currentTheme.fg);
+            toolbar.setOverflowIcon(wrapped);
+        }
+
+        for (int i = 0; i < toolbar.getChildCount(); i++) {
+            View child = toolbar.getChildAt(i);
+            if (child instanceof ActionMenuView menuView) {
+                for (int j = 0; j < menuView.getChildCount(); j++) {
+                    View itemView = menuView.getChildAt(j);
+                    if (itemView instanceof TextView tv) {
+                        tv.setTextColor(currentTheme.fg);
+                        Drawable[] drawables = tv.getCompoundDrawablesRelative();
+                        boolean changed = false;
+                        for (int k = 0; k < drawables.length; k++) {
+                            if (drawables[k] != null) {
+                                drawables[k] = DrawableCompat.wrap(drawables[k]).mutate();
+                                DrawableCompat.setTint(drawables[k], currentTheme.fg);
+                                changed = true;
+                            }
+                        }
+                        if (changed) {
+                            tv.setCompoundDrawablesRelative(drawables[0], drawables[1], drawables[2], drawables[3]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private CharSequence tintedActionTitle(int resId) {
+        String text = getString(resId);
+        if (currentTheme == null) return text;
+        SpannableString span = new SpannableString(text);
+        span.setSpan(new ForegroundColorSpan(currentTheme.fg), 0, span.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return span;
+    }
+
+    private void applyResponsiveChromeLayout() {
+        float d = getResources().getDisplayMetrics().density;
+        Configuration cfg = getResources().getConfiguration();
+        boolean compact = cfg.orientation == Configuration.ORIENTATION_LANDSCAPE || cfg.screenWidthDp >= 600;
+
+        if (toolbar != null) {
+            toolbar.setMinimumHeight((int) ((compact ? 44 : 52) * d));
+        }
+        if (headerSubBar != null && tabStripScroll != null && statusStrip != null) {
+            if (compact) {
+                headerSubBar.setOrientation(LinearLayout.HORIZONTAL);
+                headerSubBar.setGravity(Gravity.CENTER_VERTICAL);
+                tabStripScroll.setLayoutParams(new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                statusStrip.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                statusStrip.setPadding((int) (6 * d), (int) (2 * d), (int) (8 * d), (int) (2 * d));
+                if (statusSpacer != null) statusSpacer.setVisibility(View.GONE);
+            } else {
+                headerSubBar.setOrientation(LinearLayout.VERTICAL);
+                headerSubBar.setGravity(Gravity.START);
+                tabStripScroll.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                statusStrip.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                statusStrip.setPadding((int) (10 * d), (int) (3 * d), (int) (8 * d), (int) (3 * d));
+                if (statusSpacer != null) statusSpacer.setVisibility(View.VISIBLE);
+            }
+        }
+        if (sessionActionBtn != null && sessionActionBtn.getLayoutParams() instanceof LinearLayout.LayoutParams lp) {
+            lp.setMarginStart((int) ((compact ? 8 : 4) * d));
+            sessionActionBtn.setLayoutParams(lp);
+        }
+        int keyMinH = (int) ((compact ? 29 : 33) * d);
+        for (MaterialButton btn : extraKeyButtons) {
+            btn.setMinimumHeight(keyMinH);
+            btn.setMinHeight(keyMinH);
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyResponsiveChromeLayout();
+        if (toolbar != null) {
+            toolbar.post(this::applyToolbarChrome);
+        }
+    }
+
     private void applyThemeChrome() {
         if (currentTheme == null) return;
         TerminalColors.COLOR_SCHEME.updateWith(currentTheme.toTermuxProperties());
@@ -460,11 +589,11 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         View contentView = getWindow().getDecorView().findViewById(android.R.id.content);
         if (contentView != null) contentView.setBackgroundColor(currentTheme.bg);
 
+        applyToolbarChrome();
         if (toolbar != null) {
-            toolbar.setBackgroundColor(currentTheme.surface);
-            toolbar.setTitleTextColor(currentTheme.fg);
-            toolbar.setSubtitleTextColor(currentTheme.fgMuted);
+            toolbar.post(this::applyToolbarChrome);
         }
+        if (headerSubBar != null) headerSubBar.setBackgroundColor(currentTheme.surface);
         if (tabStripScroll != null) tabStripScroll.setBackgroundColor(currentTheme.surface);
         if (statusStrip != null) statusStrip.setBackgroundColor(currentTheme.surface);
         if (timerTv != null) timerTv.setTextColor(currentTheme.fgMuted);
@@ -481,14 +610,34 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
             inputBg.setStroke(Math.max(1, (int) getResources().getDisplayMetrics().density), currentTheme.divider);
             cmdInput.setBackground(inputBg);
         }
-        if (rerunBtn != null) {
-            rerunBtn.setBackgroundColor(currentTheme.accent);
-            rerunBtn.setTextColor(Color.WHITE);
+        if (inputHistoryBtn != null) {
+            inputHistoryBtn.setBackgroundColor(currentTheme.surfaceVariant);
+            inputHistoryBtn.setTextColor(currentTheme.fg);
+        }
+        if (inputEnterBtn != null) {
+            inputEnterBtn.setBackgroundColor(currentTheme.surfaceVariant);
+            inputEnterBtn.setTextColor(currentTheme.fg);
+        }
+        if (inputSendBtn != null) {
+            inputSendBtn.setBackgroundColor(currentTheme.accent);
+            inputSendBtn.setTextColor(Color.WHITE);
+        }
+        for (MaterialButton btn : extraKeyButtons) {
+            if (btn == ctrlBtn) {
+                updateKeyToggleState(ctrlBtn, ctrlDown);
+            } else if (btn == altBtn) {
+                updateKeyToggleState(altBtn, altDown);
+            } else {
+                btn.setBackgroundColor(currentTheme.surfaceVariant);
+                btn.setTextColor(currentTheme.fg);
+            }
         }
 
+        applyResponsiveChromeLayout();
         applyBarVisibility();
         rebuildTabStrip();
         updateStatusStrip();
+        invalidateOptionsMenu();
         if (terminalView != null) {
             terminalView.onScreenUpdated();
             terminalView.invalidate();
@@ -629,13 +778,12 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         inputLp.setMarginEnd((int) (4 * d));
         bar.addView(cmdInput, inputLp);
 
-        bar.addView(createBarButton("\u2191", 0xFF3A3F54, v -> browseInputHistory(-1)));
-        bar.addView(createBarButton(getString(R.string.terminal_send), 0xFF2F7CF6, v -> sendCurrentInput()));
-        bar.addView(createBarButton("\u21B5", 0xFF3A3F54, v -> writeToActiveSession("\r")));
-
-        MaterialButton interruptBtn = createBarButton("Ctrl+C", 0xFF5A1E1E, v -> writeControlByte((byte) 3));
-        interruptBtn.setTextColor(0xFFFF8A80);
-        bar.addView(interruptBtn);
+        inputHistoryBtn = createBarButton("\u2191", 0xFF3A3F54, 40, 15f, v -> browseInputHistory(-1));
+        bar.addView(inputHistoryBtn);
+        inputSendBtn = createBarButton(getString(R.string.terminal_send), 0xFF2F7CF6, 52, 12f, v -> sendCurrentInput());
+        bar.addView(inputSendBtn);
+        inputEnterBtn = createBarButton("\u21B5", 0xFF3A3F54, 40, 15f, v -> writeToActiveSession("\r"));
+        bar.addView(inputEnterBtn);
 
         cmdInput.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND ||
@@ -672,22 +820,25 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         cmdInput.setText("");
     }
 
-    private MaterialButton createBarButton(String text, int bgColor, View.OnClickListener listener) {
+    private MaterialButton createBarButton(String text, int bgColor, int minWidthDp, float textSizeSp, View.OnClickListener listener) {
         float d = getResources().getDisplayMetrics().density;
         MaterialButton btn = new MaterialButton(this);
         btn.setText(text);
-        btn.setTextSize(11.5f);
+        btn.setTextSize(textSizeSp);
         btn.setAllCaps(false);
+        btn.setGravity(Gravity.CENTER);
+        btn.setIncludeFontPadding(false);
         btn.setTextColor(Color.WHITE);
         btn.setBackgroundColor(bgColor);
         btn.setCornerRadius((int) (5 * d));
         btn.setInsetTop(0);
         btn.setInsetBottom(0);
-        btn.setPadding((int) (8 * d), (int) (4 * d), (int) (8 * d), (int) (4 * d));
-        btn.setMinimumWidth(0);
-        btn.setMinWidth(0);
-        btn.setMinimumHeight((int) (32 * d));
-        btn.setMinHeight((int) (32 * d));
+        btn.setPadding((int) (10 * d), (int) (4 * d), (int) (10 * d), (int) (4 * d));
+        btn.setMinimumWidth((int) (minWidthDp * d));
+        btn.setMinWidth((int) (minWidthDp * d));
+        btn.setMinimumHeight((int) (34 * d));
+        btn.setMinHeight((int) (34 * d));
+        btn.setSingleLine(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins((int) (2 * d), 0, (int) (2 * d), 0);
@@ -698,6 +849,7 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
 
     private View buildExtraKeysBar() {
         float d = getResources().getDisplayMetrics().density;
+        extraKeyButtons.clear();
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (4 * d);
@@ -705,15 +857,19 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
 
         HorizontalScrollView scroll1 = new HorizontalScrollView(this);
         scroll1.setHorizontalScrollBarEnabled(false);
+        scroll1.setFillViewport(true);
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
-        scroll1.addView(row1);
+        scroll1.addView(row1, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         HorizontalScrollView scroll2 = new HorizontalScrollView(this);
         scroll2.setHorizontalScrollBarEnabled(false);
+        scroll2.setFillViewport(true);
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
-        scroll2.addView(row2);
+        scroll2.addView(row2, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ctrlBtn = createExtraKey("CTRL", d, v -> {
             ctrlDown = !ctrlDown;
@@ -760,30 +916,35 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         btn.setText(text);
         btn.setTextSize(12f);
         btn.setAllCaps(false);
-        btn.setTextColor(Color.WHITE);
-        btn.setBackgroundColor(0xFF32364A);
+        btn.setGravity(Gravity.CENTER);
+        btn.setIncludeFontPadding(false);
+        btn.setTextColor(currentTheme != null ? currentTheme.fg : Color.WHITE);
+        btn.setBackgroundColor(currentTheme != null ? currentTheme.surfaceVariant : 0xFF32364A);
         btn.setCornerRadius((int) (5 * d));
         btn.setInsetTop(0);
         btn.setInsetBottom(0);
-        btn.setPadding((int) (10 * d), (int) (5 * d), (int) (10 * d), (int) (5 * d));
-        btn.setMinimumWidth((int) (42 * d));
-        btn.setMinWidth((int) (42 * d));
+        btn.setPadding((int) (8 * d), (int) (4 * d), (int) (8 * d), (int) (4 * d));
+        btn.setMinimumWidth((int) (40 * d));
+        btn.setMinWidth((int) (40 * d));
         btn.setMinimumHeight((int) (33 * d));
         btn.setMinHeight((int) (33 * d));
         btn.setSingleLine(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp.setMargins((int) (2 * d), 0, (int) (2 * d), 0);
         btn.setLayoutParams(lp);
         btn.setOnClickListener(listener);
+        extraKeyButtons.add(btn);
         return btn;
     }
 
     private void updateKeyToggleState(MaterialButton btn, boolean active) {
         if (btn == null) return;
         int activeBg = currentTheme != null ? currentTheme.accent : 0xFF007ACC;
-        btn.setBackgroundColor(active ? activeBg : 0xFF32364A);
-        btn.setTextColor(Color.WHITE);
+        int inactiveBg = currentTheme != null ? currentTheme.surfaceVariant : 0xFF32364A;
+        int inactiveFg = currentTheme != null ? currentTheme.fg : Color.WHITE;
+        btn.setBackgroundColor(active ? activeBg : inactiveBg);
+        btn.setTextColor(active ? Color.WHITE : inactiveFg);
     }
 
     private void sendSpecialKey(TerminalKeyMapper.Key key) {
@@ -1434,30 +1595,53 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         long elapsedSec = Math.max(0L, (end - tab.startTimeMs) / 1000L);
         timerTv.setText(String.format(Locale.US, "%02d:%02d", elapsedSec / 60L, elapsedSec % 60L));
 
-        // Re-run button visibility
-        rerunBtn.setVisibility((tab.isScript || tab.finished) ? View.VISIBLE : View.GONE);
+        // Smart primary action button: Interrupt while running, Re-run once finished
+        if (!tab.finished) {
+            sessionActionBtn.setText(R.string.terminal_interrupt);
+            sessionActionBtn.setBackgroundColor(currentTheme.lightStatusBar ? 0xFFDC2626 : 0xFF991B1B);
+            sessionActionBtn.setTextColor(Color.WHITE);
+        } else {
+            sessionActionBtn.setText(R.string.terminal_rerun);
+            sessionActionBtn.setBackgroundColor(currentTheme.accent);
+            sessionActionBtn.setTextColor(Color.WHITE);
+        }
+        sessionActionBtn.setVisibility(View.VISIBLE);
     }
 
     // --- Menus & Settings ---
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
+        MenuItem settings = menu.add(0, MENU_SETTINGS, 0, tintedActionTitle(R.string.terminal_settings));
+        settings.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+
+        menu.add(0, MENU_NEW_TAB, 1, R.string.terminal_new_session);
         SessionTab tab = activeTab();
         if (tab != null && (tab.isScript || tab.finished)) {
-            MenuItem rerun = menu.add(0, MENU_RERUN, 0, R.string.terminal_rerun);
-            rerun.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+            menu.add(0, MENU_RERUN, 2, R.string.terminal_rerun);
         }
-        MenuItem newTab = menu.add(0, MENU_NEW_TAB, 1, R.string.terminal_new_session);
-        newTab.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
-
-        menu.add(0, MENU_SETTINGS, 2, R.string.terminal_settings);
         menu.add(0, MENU_SAVE_LOG, 3, R.string.terminal_save_log);
         menu.add(0, MENU_COPY_ALL, 4, R.string.terminal_copy_all);
         menu.add(0, MENU_PASTE, 5, R.string.terminal_paste);
         menu.add(0, MENU_CLEAR, 6, R.string.terminal_clear);
         menu.add(0, MENU_TOGGLE_IME, 7, R.string.terminal_toggle_ime);
         menu.add(0, MENU_EXIT, 8, R.string.exit);
+        if (toolbar != null) {
+            toolbar.post(this::applyToolbarChrome);
+        }
         return true;
+    }
+
+    @Override
+    public boolean onPrepareOptionsMenu(Menu menu) {
+        MenuItem settings = menu.findItem(MENU_SETTINGS);
+        if (settings != null) {
+            settings.setTitle(tintedActionTitle(R.string.terminal_settings));
+        }
+        if (toolbar != null) {
+            toolbar.post(this::applyToolbarChrome);
+        }
+        return super.onPrepareOptionsMenu(menu);
     }
 
     @Override
@@ -1568,7 +1752,7 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
 
         // 4. Keep screen on
         MaterialSwitch keepOnSwitch = new MaterialSwitch(dc);
-        keepOnSwitch.setText(R.string.terminal_keep_screen_on);
+        keepOnSwitch.setText(R.string.reader_keep_screen_on);
         keepOnSwitch.setChecked(keepScreenOn);
         keepOnSwitch.setOnCheckedChangeListener((b, checked) -> {
             keepScreenOn = checked;
@@ -1754,6 +1938,16 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
 
     @Override
     public void onSessionFinished(TerminalSession finishedSession) {
+        SessionTab matchedTab = null;
+        for (SessionTab tab : tabs) {
+            if (tab.session == finishedSession) {
+                matchedTab = tab;
+                break;
+            }
+        }
+        if (matchedTab != null && matchedTab.shizukuProcess == null) {
+            stripTermuxCompletionBanner(finishedSession, matchedTab);
+        }
         mainHandler.post(() -> {
             if (isFinishing() || isDestroyed()) return;
             for (SessionTab tab : tabs) {
@@ -1775,6 +1969,45 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
             }
             MpFeedback.show(this, getString(R.string.terminal_session_finished), null);
         });
+    }
+
+    private void stripTermuxCompletionBanner(TerminalSession session, @Nullable SessionTab tab) {
+        if (session == null) return;
+        TerminalEmulator emulator = session.getEmulator();
+        if (emulator == null) return;
+        int exit = session.getExitStatus();
+        String termuxMsg = "[Process completed";
+        if (exit > 0) {
+            termuxMsg += " (code " + exit + ")";
+        } else if (exit < 0) {
+            termuxMsg += " (signal " + (-exit) + ")";
+        }
+        termuxMsg += " - press Enter]";
+
+        int cols = Math.max(1, emulator.mColumns);
+        int wrappedLines = Math.max(1, (termuxMsg.length() + cols - 1) / cols);
+        StringBuilder seq = new StringBuilder();
+        seq.append("\r\033[2K");
+        for (int i = 1; i < wrappedLines; i++) {
+            seq.append("\033[1A\r\033[2K");
+        }
+        if (tab != null && tab.isScript) {
+            // buildScriptCommand already printed the colored Chinese exit banner ending with \n;
+            // move back over the extra blank line from Termux's leading \r\n without erasing script output.
+            seq.append("\033[1A\r");
+        } else {
+            // Interactive shell exited: show unified Chinese banner in place of Termux's English line.
+            if (exit == 0) {
+                seq.append("\033[1;32m[✓ 会话已结束 · EXIT 0]\033[0m\r\n");
+            } else {
+                seq.append("\033[1;31m[✗ 会话已结束 · EXIT ").append(exit).append("]\033[0m\r\n");
+            }
+        }
+        byte[] bytes = seq.toString().getBytes(StandardCharsets.UTF_8);
+        emulator.append(bytes, bytes.length);
+        if (terminalView != null && activeTab() == tab) {
+            terminalView.onScreenUpdated();
+        }
     }
 
     @Override

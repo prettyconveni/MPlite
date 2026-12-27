@@ -19,12 +19,14 @@ import com.gopeed.libgopeed.TaskEventListener;
 
 import java.io.File;
 import java.lang.reflect.Type;
+import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
@@ -315,7 +317,10 @@ public final class GopeedEngine {
 
         JsonObject opts = new JsonObject();
         if (!TextUtils.isEmpty(fileName)) {
-            opts.addProperty("name", fileName.trim());
+            String sanitized = GopeedModels.sanitizeFileName(fileName);
+            if (!sanitized.isEmpty()) {
+                opts.addProperty("name", sanitized);
+            }
         }
         opts.addProperty("path", resolvedSaveDir);
         opts.addProperty("skipAutoCategorize", !GopeedPrefs.isAutoCategorize(context));
@@ -365,7 +370,8 @@ public final class GopeedEngine {
             throw new IllegalArgumentException("No valid URLs");
         }
 
-        // Try native /api/v1/tasks/batch first
+        // Try native /api/v1/tasks/batch first; only fall back sequentially if the endpoint is unsupported.
+        boolean fallbackToSequential = false;
         try {
             JsonObject opts = new JsonObject();
             opts.addProperty("path", resolvedSaveDir);
@@ -392,8 +398,27 @@ public final class GopeedEngine {
                 GopeedDownloadService.ensureRunning(context);
                 return env.data.size();
             }
-        } catch (Throwable ignored) {
-            // Fall through to sequential creation
+            if (isBatchEndpointUnsupported(null, env)) {
+                fallbackToSequential = true;
+            } else {
+                throw new Exception(env != null && !TextUtils.isEmpty(env.msg)
+                        ? env.msg
+                        : "Batch create failed");
+            }
+        } catch (Throwable t) {
+            if (!fallbackToSequential) {
+                if (isBatchEndpointUnsupported(t, null)) {
+                    fallbackToSequential = true;
+                } else if (t instanceof Exception) {
+                    throw (Exception) t;
+                } else {
+                    throw new Exception(t);
+                }
+            }
+        }
+
+        if (!fallbackToSequential) {
+            throw new Exception("Batch create failed");
         }
 
         int created = 0;
@@ -516,8 +541,53 @@ public final class GopeedEngine {
         boolean skipCert = item.meta != null && item.meta.req != null && item.meta.req.skipVerifyCert;
         Map<String, String> preservedHeaders = item.getRequestHeaders();
         int conn = Math.max(1, Math.min(256, connectionsOverride > 0 ? connectionsOverride : GopeedPrefs.getConnections(context)));
+        List<Integer> selectFiles = (item.meta != null && item.meta.opts != null
+                && item.meta.opts.selectFiles != null && !item.meta.opts.selectFiles.isEmpty())
+                ? new ArrayList<>(item.meta.opts.selectFiles)
+                : null;
         return createTask(context, null, url, preservedHeaders.isEmpty() ? null : preservedHeaders,
-                name, dir, conn, null, skipCert, GopeedPrefs.isAutoExtract(context));
+                name, dir, conn, selectFiles, skipCert, GopeedPrefs.isAutoExtract(context));
+    }
+
+    private static boolean isBatchEndpointUnsupported(@Nullable Throwable t,
+                                                      @Nullable GopeedModels.ApiEnvelope<?> env) {
+        if (env != null) {
+            if (env.code == 404 || env.code == 405 || env.code == 501) {
+                return true;
+            }
+            if (isUnsupportedMessage(env.msg)) {
+                return true;
+            }
+        }
+        if (t != null) {
+            if (t instanceof SocketTimeoutException) {
+                return false;
+            }
+            String msg = t.getMessage();
+            if (msg != null) {
+                String lower = msg.toLowerCase(Locale.ROOT);
+                if (lower.contains("timed out") || lower.contains("timeout")) {
+                    return false;
+                }
+                if (lower.contains("404") || lower.contains("405") || lower.contains("501")
+                        || isUnsupportedMessage(msg)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isUnsupportedMessage(@Nullable String msg) {
+        if (TextUtils.isEmpty(msg)) return false;
+        String lower = msg.toLowerCase(Locale.ROOT);
+        return lower.contains("not found")
+                || lower.contains("not supported")
+                || lower.contains("unsupported")
+                || lower.contains("method not allowed")
+                || lower.contains("not implemented")
+                || lower.contains("unknown route")
+                || lower.contains("no route");
     }
 
     public void syncConfig(@NonNull Context context) throws Exception {

@@ -38,6 +38,7 @@ import com.mplite.installerx.reflect.HiddenApiHelper.installFlagsCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
@@ -66,6 +67,13 @@ object BinderPackageInstaller {
     private const val CONFIRM_CHANNEL_ID = "installerx_confirm"
     private const val CONFIRM_NOTIF_BASE_ID = 0x51A0
     const val ERROR_SYSTEM_CONFIRM_HIJACKED = "SYSTEM_CONFIRM_HIJACKED"
+
+    internal fun formatInstallErrorDetail(code: String, msg: String, status: Int, legacyStatus: Int): String =
+        if (msg.isNotBlank()) {
+            if (msg.startsWith(code)) msg else "$code: $msg"
+        } else {
+            "$code (status=$status, legacy=$legacyStatus)"
+        }
 
     fun isShizukuReady(): Boolean {
         return try {
@@ -363,7 +371,16 @@ object BinderPackageInstaller {
         }
 
         val totalBytes = entries.sumOf { it.sizeBytes.coerceAtLeast(0L) }
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        val useInheritExisting = pkg.isSplitOnlyApk &&
+            pkg.baseEntry == null &&
+            pkg.installed != null &&
+            pkg.installed.versionCode == pkg.versionCode
+        val sessionMode = if (useInheritExisting) {
+            PackageInstaller.SessionParams.MODE_INHERIT_EXISTING
+        } else {
+            PackageInstaller.SessionParams.MODE_FULL_INSTALL
+        }
+        val params = PackageInstaller.SessionParams(sessionMode)
         params.setAppPackageName(pkg.packageName)
         if (totalBytes > 0L) {
             params.setSize(totalBytes)
@@ -432,10 +449,12 @@ object BinderPackageInstaller {
                 receiver = receiver,
                 isUninstall = false,
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             runCatching { session?.abandon() }
-            if (sessionId >= 0) {
-                runCatching { iPackageInstaller?.abandonSession(sessionId) }
+            if (session == null && sessionId >= 0) {
+                runCatching {
+                    iPackageInstaller?.abandonSession(sessionId) ?: packageInstaller.abandonSession(sessionId)
+                }
             }
             throw e
         } finally {
@@ -606,11 +625,20 @@ object BinderPackageInstaller {
         try {
             while (true) {
                 val outcome: WaitOutcome = if (loopSignal != null) {
-                    withTimeout(180_000L) {
-                        select {
-                            receiver.channel.onReceive { WaitOutcome.Broadcast(it) }
-                            loopSignal.onAwait { WaitOutcome.SelfLoopDetected }
+                    try {
+                        withTimeout(180_000L) {
+                            select {
+                                receiver.channel.onReceive { WaitOutcome.Broadcast(it) }
+                                loopSignal.onAwait { WaitOutcome.SelfLoopDetected }
+                            }
                         }
+                    } catch (e: TimeoutCancellationException) {
+                        throw InstallerXException(
+                            -1,
+                            "INSTALL_TIMEOUT",
+                            "Installation timed out waiting for PackageInstaller result",
+                            e,
+                        )
                     }
                 } else {
                     WaitOutcome.Broadcast(receiver.getResult())
@@ -675,7 +703,7 @@ object BinderPackageInstaller {
                 val legacyStatus = intent.getIntExtra(PackageInstallerHidden.EXTRA_LEGACY_STATUS, status)
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
                 val code = if (isUninstall) "UNINSTALL_FAILED_$legacyStatus" else InstallerXException.classifyLegacyStatus(legacyStatus)
-                val detail = if (msg.isNotBlank()) "$code: $msg" else "$code (status=$status, legacy=$legacyStatus)"
+                val detail = formatInstallErrorDetail(code, msg, status, legacyStatus)
                 Log.w(TAG, detail)
                 throw InstallerXException(legacyStatus, code, detail)
             }
@@ -726,8 +754,7 @@ object BinderPackageInstaller {
         val notifId = CONFIRM_NOTIF_BASE_ID + (if (sessionId >= 0) sessionId and 0x0FFF else 0)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val pi = PendingIntent.getActivity(context, notifId, confirmIntent, flags)
-        val smallIcon = context.applicationInfo.icon.takeIf { it != 0 }
-            ?: android.R.drawable.stat_sys_download_done
+        val smallIcon = android.R.drawable.stat_sys_download_done
         val title = if (isUninstall) "Uninstall confirmation required" else "Install confirmation required"
         val text = "Tap to confirm in system installer"
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -820,7 +847,21 @@ object BinderPackageInstaller {
             val allSizesKnown = entries.all { it.sizeBytes >= 0L }
             val totalBytes = entries.sumOf { it.sizeBytes.coerceAtLeast(0L) }
             val effectivelyInstalled = pkg.installed != null && !options.uninstallFirst
-            val cmd = StringBuilder("pm install-create -r")
+            val useInheritExisting = pkg.isSplitOnlyApk &&
+                pkg.baseEntry == null &&
+                pkg.installed != null &&
+                pkg.installed.versionCode == pkg.versionCode
+            val cmd = if (useInheritExisting) {
+                StringBuilder("pm install-create -p ").append(shellQuote(pkg.packageName))
+            } else {
+                StringBuilder("pm install-create -r")
+            }
+            val installerPkg = options.installerPackageName?.takeIf { it.isNotBlank() }
+            if (installerPkg != null) cmd.append(" -i ").append(shellQuote(installerPkg))
+            cmd.append(" --user ").append(Process.myUid() / 100000)
+            if (options.requestUpdateOwnership && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                cmd.append(" --request-update-ownership")
+            }
             if (options.allowDowngrade) cmd.append(" -d")
             if (options.allowTestOnly) cmd.append(" -t")
             if (options.grantAllRequestedPermissions && !effectivelyInstalled) cmd.append(" -g")

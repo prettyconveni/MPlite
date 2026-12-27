@@ -14,7 +14,9 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
@@ -93,6 +95,8 @@ public final class S3RemoteClient implements RemoteClient {
                 .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
                 .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
                 .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+                .followRedirects(false)
+                .followSslRedirects(false)
                 .build();
     }
 
@@ -129,7 +133,7 @@ public final class S3RemoteClient implements RemoteClient {
                 if (value == null || value.equals(keyPrefix) || !value.endsWith("/")) continue;
                 requirePrefix(value, keyPrefix);
                 String path = relative(value);
-                entries.put(path, new RemoteEntry(path, true, 0, 0));
+                entries.putIfAbsent(path, new RemoteEntry(path, true, 0, 0));
             }
             token = nextToken(document, tokens);
         } while (token != null);
@@ -191,7 +195,10 @@ public final class S3RemoteClient implements RemoteClient {
             try (InputStream in = new BufferedInputStream(body.byteStream())) {
                 byte[] buffer = new byte[BUFFER];
                 int read;
-                while ((read = in.read(buffer)) > 0) destination.write(buffer, 0, read);
+                while ((read = in.read(buffer)) != -1) {
+                    if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("Cancelled");
+                    destination.write(buffer, 0, read);
+                }
             }
             destination.flush();
         } finally {
@@ -221,7 +228,8 @@ public final class S3RemoteClient implements RemoteClient {
                 byte[] buffer = new byte[BUFFER];
                 long total = 0;
                 int read;
-                while ((read = source.read(buffer)) > 0) {
+                while ((read = source.read(buffer)) != -1) {
+                    if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("Cancelled");
                     out.write(buffer, 0, read);
                     digest.update(buffer, 0, read);
                     total += read;
@@ -242,7 +250,10 @@ public final class S3RemoteClient implements RemoteClient {
                     try (InputStream in = new FileInputStream(spool)) {
                         byte[] buffer = new byte[BUFFER];
                         int read;
-                        while ((read = in.read(buffer)) > 0) sink.write(buffer, 0, read);
+                        while ((read = in.read(buffer)) != -1) {
+                            if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("Cancelled");
+                            sink.write(buffer, 0, read);
+                        }
                     }
                 }
             };
@@ -315,6 +326,7 @@ public final class S3RemoteClient implements RemoteClient {
 
     @Override
     public void close() {
+        http.dispatcher().cancelAll();
         http.dispatcher().executorService().shutdown();
         http.connectionPool().evictAll();
     }
@@ -493,19 +505,28 @@ public final class S3RemoteClient implements RemoteClient {
     // responses
 
     private static Document xml(Response response) throws IOException {
-        try (ResponseBody body = response.body()) {
-            requireSuccess(response, "request");
+        try (Response r = response) {
+            ResponseBody body = r.body();
+            requireSuccess(r, "request");
             if (body == null) throw new IOException("Empty response");
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setNamespaceAware(true);
-            try {
-                factory.setFeature(
-                        "http://apache.org/xml/features/disallow-doctype-decl", true);
-            } catch (Exception ignored) {
-                // Older parsers may not expose the feature; defaults still apply.
+            factory.setExpandEntityReferences(false);
+            for (String feature : new String[]{
+                    "http://apache.org/xml/features/disallow-doctype-decl",
+                    "http://xml.org/sax/features/external-general-entities",
+                    "http://xml.org/sax/features/external-parameter-entities"}) {
+                try {
+                    factory.setFeature(feature, feature.contains("disallow-doctype"));
+                } catch (Exception ignored) {
+                    // Older parsers may not expose the feature; defaults still apply.
+                }
             }
             DocumentBuilder builder = factory.newDocumentBuilder();
-            return builder.parse(new ByteArrayInputStream(body.bytes()));
+            builder.setEntityResolver((publicId, systemId) -> new org.xml.sax.InputSource(new StringReader("")));
+            Document document = builder.parse(new ByteArrayInputStream(body.bytes()));
+            if (document.getDoctype() != null) throw new IOException("S3 XML must not contain a DTD");
+            return document;
         } catch (javax.xml.parsers.ParserConfigurationException
                  | org.xml.sax.SAXException e) {
             throw new IOException("Cannot parse the S3 response", e);
@@ -521,7 +542,7 @@ public final class S3RemoteClient implements RemoteClient {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 byte[] buffer = new byte[512];
                 int read;
-                while ((read = in.read(buffer)) > 0 && out.size() < 4096) {
+                while ((read = in.read(buffer)) != -1 && out.size() < 4096) {
                     out.write(buffer, 0, read);
                 }
                 detail = out.toString("UTF-8");

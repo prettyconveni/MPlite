@@ -116,6 +116,9 @@ data class PackageAnalysis(
     val isTestOnly: Boolean,
     val moduleInfo: ModuleInfo? = null,
     val extraPackages: List<PackageAnalysis> = emptyList(),
+    val isSplitRequired: Boolean = false,
+    val isSplitOnlyApk: Boolean = false,
+    val autoDiscoveredSplitsCount: Int = 0,
 ) {
     val allEntries: List<SplitEntry>
         get() = buildList {

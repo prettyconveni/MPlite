@@ -88,7 +88,11 @@ object SplitClassifier {
         val langName = resolveLanguageDisplayName(potentialConfig)
         if (langName != null) {
             val type = if (isLikelyFeature && hasEmbeddedConfig) SplitType.FEATURE else SplitType.LANGUAGE
-            return SplitClassification(type, potentialConfig.lowercase(Locale.ROOT), "$langName ($potentialConfig)")
+            return SplitClassification(
+                type,
+                normalizeLanguageTag(potentialConfig).lowercase(Locale.ROOT),
+                "$langName ($potentialConfig)",
+            )
         }
 
         return SplitClassification(SplitType.FEATURE, null, cleanName)
@@ -144,10 +148,50 @@ object SplitClassifier {
         // Matching languages (always include device languages + English fallback if present)
         val langSplits = splits.filter { it.splitType == SplitType.LANGUAGE && it.configValue != null }
         val matchedLangs = langSplits.filter { entry ->
-            val tag = entry.configValue!!.lowercase(Locale.ROOT).replace('_', '-')
+            val tag = normalizeLanguageTag(entry.configValue!!).lowercase(Locale.ROOT)
             val primary = tag.substringBefore('-')
             deviceLanguages.contains(tag) || deviceLanguages.contains(primary)
         }.toSet()
+
+        // Precompute fallback per-feature selections for embedded ABI / DPI / language splits
+        val featureEntries = splits.filter { it.splitType == SplitType.FEATURE && it.configValue != null }
+        val bestFeatureAbiByPrefix = featureEntries
+            .filter { KNOWN_ABIS.containsKey(it.configValue!!.lowercase(Locale.ROOT)) }
+            .groupBy { it.fileName.substringBefore(CONFIG_INFIX) }
+            .mapValues { (_, group) ->
+                group.mapNotNull { entry ->
+                    val canonical = KNOWN_ABIS[entry.configValue!!.lowercase(Locale.ROOT)] ?: return@mapNotNull null
+                    val idx = supportedAbis.indexOf(canonical)
+                    if (idx >= 0) entry to idx else null
+                }.minByOrNull { it.second }?.first
+            }
+
+        val bestFeatureDpiByPrefix = featureEntries
+            .filter { parseDpiValue(it.configValue!!) != null }
+            .groupBy { it.fileName.substringBefore(CONFIG_INFIX) }
+            .mapValues { (_, group) ->
+                group.mapNotNull { entry ->
+                    val dpi = parseDpiValue(entry.configValue!!) ?: return@mapNotNull null
+                    entry to dpi
+                }.let { pairs ->
+                    pairs.filter { it.second >= deviceDpi }.minByOrNull { it.second }
+                        ?: pairs.maxByOrNull { it.second }
+                }?.first
+            }
+
+        val matchedFeatureLangsByPrefix = featureEntries
+            .filter {
+                val lower = it.configValue!!.lowercase(Locale.ROOT)
+                !KNOWN_ABIS.containsKey(lower) && parseDpiValue(it.configValue!!) == null
+            }
+            .groupBy { it.fileName.substringBefore(CONFIG_INFIX) }
+            .mapValues { (_, group) ->
+                group.filter { entry ->
+                    val tag = normalizeLanguageTag(entry.configValue!!).lowercase(Locale.ROOT)
+                    val primary = tag.substringBefore('-')
+                    deviceLanguages.contains(tag) || deviceLanguages.contains(primary)
+                }.toSet()
+            }
 
         return splits.map { entry ->
             val rec = when (entry.splitType) {
@@ -158,19 +202,41 @@ object SplitClassifier {
                     if (matchedLangs.isNotEmpty()) {
                         entry in matchedLangs
                     } else {
-                        entry.configValue?.lowercase(Locale.ROOT)?.startsWith("en") == true
+                        normalizeLanguageTag(entry.configValue.orEmpty()).lowercase(Locale.ROOT).startsWith("en")
                     }
                 }
                 SplitType.FEATURE -> {
-                    // Feature config splits that embed an ABI/DPI should match device
+                    // Feature config splits that embed an ABI/DPI/language should match device
                     val embedded = entry.configValue
                     when {
                         embedded == null -> true
-                        KNOWN_ABIS.containsKey(embedded.lowercase(Locale.ROOT)) ->
-                            bestAbi == null || embedded == bestAbi.configValue
-                        parseDpiValue(embedded) != null ->
-                            bestDpi == null || embedded.equals(bestDpi.configValue, ignoreCase = true)
-                        else -> true
+                        KNOWN_ABIS.containsKey(embedded.lowercase(Locale.ROOT)) -> {
+                            val canonical = KNOWN_ABIS[embedded.lowercase(Locale.ROOT)]!!
+                            if (bestAbi != null) {
+                                canonical == bestAbi.configValue
+                            } else {
+                                val prefix = entry.fileName.substringBefore(CONFIG_INFIX)
+                                val bestForPrefix = bestFeatureAbiByPrefix[prefix]
+                                bestForPrefix != null && entry == bestForPrefix && supportedAbis.contains(canonical)
+                            }
+                        }
+                        parseDpiValue(embedded) != null -> {
+                            if (bestDpi != null) {
+                                embedded.equals(bestDpi.configValue, ignoreCase = true)
+                            } else {
+                                val prefix = entry.fileName.substringBefore(CONFIG_INFIX)
+                                entry == bestFeatureDpiByPrefix[prefix]
+                            }
+                        }
+                        else -> {
+                            val prefix = entry.fileName.substringBefore(CONFIG_INFIX)
+                            val matched = matchedFeatureLangsByPrefix[prefix].orEmpty()
+                            if (matched.isNotEmpty()) {
+                                entry in matched
+                            } else {
+                                normalizeLanguageTag(embedded).lowercase(Locale.ROOT).startsWith("en")
+                            }
+                        }
                     }
                 }
             }
@@ -209,12 +275,20 @@ object SplitClassifier {
         return result
     }
 
+    private fun normalizeLanguageTag(code: String): String {
+        return code.replace(Regex("(?i)[_-]r([a-z]{2})$"), "-$1").replace('_', '-')
+    }
+
     private fun resolveLanguageDisplayName(code: String): String? {
-        if (code.length < 2 || code.length > 8 || code.contains('.') || code.contains('_')) return null
+        if (code.length < 2 || code.length > 12 || code.contains('.')) return null
         if (!code[0].isLetter() || !code[1].isLetter()) return null
+        val normalized = normalizeLanguageTag(code)
         return try {
-            val locale = Locale.forLanguageTag(code)
-            if (locale.language.isNotEmpty() && !locale.displayLanguage.equals(code, ignoreCase = true)) {
+            val locale = Locale.forLanguageTag(normalized)
+            if (locale.language.isNotEmpty() &&
+                !locale.displayLanguage.equals(normalized, ignoreCase = true) &&
+                !locale.displayLanguage.equals(code, ignoreCase = true)
+            ) {
                 locale.getDisplayName(Locale.getDefault())
             } else {
                 null

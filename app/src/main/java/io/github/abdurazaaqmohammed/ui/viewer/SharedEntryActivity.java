@@ -786,6 +786,7 @@ public class SharedEntryActivity extends BaseActivity {
     private void renderApkPanel(ItemState item) {
         if (apkPanel == null) return;
         if (item == null) {
+            apkPanel.setBatchFiles(null);
             apkPanel.hide();
             return;
         }
@@ -795,6 +796,25 @@ public class SharedEntryActivity extends BaseActivity {
             File candidate = new File(item.resolved.path);
             if (candidate.isFile() && candidate.canRead()) installable = candidate;
         }
+        List<File> resolvedApkBatch = null;
+        if (items.size() > 1) {
+            List<File> batch = new ArrayList<>();
+            for (ItemState it : items) {
+                if (!it.resolving && it.resolved != null && it.resolved.path != null
+                        && !it.resolved.inaccessible && !it.resolved.otherProfile) {
+                    String lower = (it.name != null ? it.name : it.resolved.path).toLowerCase(Locale.ROOT);
+                    if (lower.endsWith(".apk") || lower.endsWith(".apks")
+                            || lower.endsWith(".xapk") || lower.endsWith(".apkm")) {
+                        File f = new File(it.resolved.path);
+                        if (f.isFile() && f.canRead()) batch.add(f);
+                    }
+                }
+            }
+            if (batch.size() > 1) {
+                resolvedApkBatch = batch;
+            }
+        }
+        apkPanel.setBatchFiles(resolvedApkBatch);
         apkPanel.bind(installable, item.uri, item.name, item.mime);
     }
 

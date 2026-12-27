@@ -13,6 +13,7 @@ import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.color.MaterialColors;
 
 import java.io.File;
+import java.io.InterruptedIOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -154,7 +155,8 @@ public final class RemoteTransferQueue {
                 }
                 task.state = DONE;
             } catch (Exception failure) {
-                if (Thread.currentThread().isInterrupted()) break;
+                if (cancelled || failure instanceof InterruptedIOException
+                        || Thread.currentThread().isInterrupted()) break;
                 failures++;
                 task.state = FAILED;
                 task.error = failure.getMessage();

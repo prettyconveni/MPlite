@@ -50,7 +50,7 @@ public final class SilentInstallService extends Service {
     @Nullable
     private PowerManager.WakeLock wakeLock;
 
-    public static void acquire(@NonNull Context context, @NonNull String label) {
+    public static boolean acquire(@NonNull Context context, @NonNull String label) {
         ACTIVE_JOBS.incrementAndGet();
         PENDING_STOP_DEADLINE_MS.set(0L);
         MAIN_HANDLER.post(() -> {
@@ -64,8 +64,10 @@ public final class SilentInstallService extends Service {
         intent.putExtra(EXTRA_LABEL, label);
         try {
             ContextCompat.startForegroundService(appCtx, intent);
+            return true;
         } catch (Throwable ignored) {
             ACTIVE_JOBS.updateAndGet(cur -> Math.max(0, cur - 1));
+            return false;
         }
     }
 

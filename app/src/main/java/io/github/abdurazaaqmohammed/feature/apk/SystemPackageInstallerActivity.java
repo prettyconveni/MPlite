@@ -21,8 +21,11 @@ import com.mplite.installerx.model.AuthorizerMode;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.util.Collections;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.apk.installerx.InstallerXDialog;
@@ -82,26 +85,35 @@ public class SystemPackageInstallerActivity extends BaseActivity {
             return;
         }
 
-        Uri dataUri = incoming.getData();
-        if (dataUri == null) {
-            Object stream = incoming.getParcelableExtra(Intent.EXTRA_STREAM);
-            if (stream instanceof Uri) {
-                dataUri = (Uri) stream;
-            }
-        }
-        if (dataUri == null) {
-            ClipData clip = incoming.getClipData();
-            if (clip != null) {
-                for (int i = 0; i < clip.getItemCount(); i++) {
-                    ClipData.Item item = clip.getItemAt(i);
-                    if (item != null && item.getUri() != null) {
-                        dataUri = item.getUri();
-                        break;
-                    }
+        Map<String, Uri> uniqueUris = new LinkedHashMap<>();
+        addUri(uniqueUris, incoming.getData());
+        ClipData clip = incoming.getClipData();
+        if (clip != null) {
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                ClipData.Item item = clip.getItemAt(i);
+                if (item != null) {
+                    addUri(uniqueUris, item.getUri());
                 }
             }
         }
-        if (dataUri == null) {
+        try {
+            Object singleStream = incoming.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (singleStream instanceof Uri) {
+                addUri(uniqueUris, (Uri) singleStream);
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            ArrayList<Uri> multiStream = incoming.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (multiStream != null) {
+                for (Uri u : multiStream) {
+                    addUri(uniqueUris, u);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        if (uniqueUris.isEmpty()) {
             int sessionId = incoming.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
             if (sessionId >= 0) {
                 handleConfirmInstall(incoming);
@@ -112,17 +124,30 @@ public class SystemPackageInstallerActivity extends BaseActivity {
             return;
         }
 
-        final Uri targetUri = dataUri;
+        final List<Uri> targetUris = new ArrayList<>(uniqueUris.values());
         AppExecutors.io().execute(() -> {
-            File stagedFile = stageUriToCache(targetUri);
+            List<File> resolvedFiles = new ArrayList<>();
+            Map<String, File> seenPaths = new LinkedHashMap<>();
+            for (Uri u : targetUris) {
+                for (File f : resolveOrStageUri(u)) {
+                    if (f != null && f.isFile()) {
+                        String key = safeCanonicalKey(f);
+                        if (!seenPaths.containsKey(key)) {
+                            seenPaths.put(key, f);
+                            resolvedFiles.add(f);
+                        }
+                    }
+                }
+            }
             AppExecutors.runOnUiIfAlive(this, () -> {
-                if (stagedFile != null && stagedFile.isFile()) {
-                    Runnable cleanup = () -> deleteManagedTakeoverFileAsync(stagedFile);
-                    boolean isZip = stagedFile.getName().toLowerCase(Locale.ROOT).endsWith(".zip");
-                    if (InstallerXPrefs.isSilentBackgroundInstall(this) && !isZip) {
-                        SilentBackgroundInstaller.start(this, stagedFile, cleanup);
+                if (!resolvedFiles.isEmpty()) {
+                    Runnable cleanup = () -> deleteManagedTakeoverFilesAsync(resolvedFiles);
+                    boolean isSingleZip = resolvedFiles.size() == 1
+                            && resolvedFiles.get(0).getName().toLowerCase(Locale.ROOT).endsWith(".zip");
+                    if (InstallerXPrefs.isSilentBackgroundInstall(this) && !isSingleZip) {
+                        SilentBackgroundInstaller.start(this, resolvedFiles, cleanup);
                     } else {
-                        InstallerXDialog.show(this, Collections.singletonList(stagedFile), () -> {
+                        InstallerXDialog.show(this, resolvedFiles, () -> {
                             cleanup.run();
                             finishCleanly();
                         });
@@ -146,14 +171,98 @@ public class SystemPackageInstallerActivity extends BaseActivity {
         }
 
         if (sessionId >= 0) {
-            AuthorizerMode mode = InstallerXFacade.resolveEffectiveAuthorizer(InstallerXPrefs.getAuthorizerMode(this));
-            if (mode == AuthorizerMode.ROOT || mode == AuthorizerMode.SHIZUKU) {
-                InstallerXFacade.approveSession(this, sessionId, true, mode, this::finishCleanly);
-                return;
-            }
+            final AuthorizerMode requested = InstallerXPrefs.getAuthorizerMode(this);
+            AppExecutors.io().execute(() -> {
+                AuthorizerMode mode = InstallerXFacade.resolveEffectiveAuthorizer(requested);
+                AppExecutors.runOnUiIfAlive(this, () -> {
+                    if (mode == AuthorizerMode.ROOT || mode == AuthorizerMode.SHIZUKU) {
+                        InstallerXFacade.approveSession(this, sessionId, true, mode, this::finishCleanly);
+                        return;
+                    }
+                    MpFeedback.show(this, getString(R.string.installerx_error_confirm_hijacked), null);
+                    finishCleanly();
+                });
+            });
+            return;
         }
         MpFeedback.show(this, getString(R.string.installerx_error_confirm_hijacked), null);
         finishCleanly();
+    }
+
+    private static void addUri(@NonNull Map<String, Uri> target, @Nullable Uri uri) {
+        if (uri == null) return;
+        String key = uri.toString();
+        if (!TextUtils.isEmpty(key) && !target.containsKey(key)) {
+            target.put(key, uri);
+        }
+    }
+
+    @NonNull
+    private static String safeCanonicalKey(@NonNull File file) {
+        try {
+            return file.getCanonicalPath();
+        } catch (Exception ignored) {
+            return file.getAbsolutePath();
+        }
+    }
+
+    @NonNull
+    private List<File> resolveOrStageUri(@NonNull Uri uri) {
+        List<File> out = new ArrayList<>();
+        String scheme = uri.getScheme();
+        if ("package".equalsIgnoreCase(scheme)) {
+            String pkg = uri.getSchemeSpecificPart();
+            if (!TextUtils.isEmpty(pkg)) {
+                try {
+                    ApplicationInfo ai = getPackageManager().getApplicationInfo(pkg, 0);
+                    if (ai != null) {
+                        if (!TextUtils.isEmpty(ai.sourceDir)) {
+                            File base = new File(ai.sourceDir);
+                            if (base.isFile() && base.canRead()) {
+                                out.add(base);
+                            }
+                        }
+                        if (ai.splitSourceDirs != null) {
+                            for (String splitPath : ai.splitSourceDirs) {
+                                if (!TextUtils.isEmpty(splitPath)) {
+                                    File split = new File(splitPath);
+                                    if (split.isFile() && split.canRead()) {
+                                        out.add(split);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            return out;
+        }
+        if ("file".equalsIgnoreCase(scheme) && uri.getPath() != null) {
+            File direct = new File(uri.getPath());
+            if (direct.isFile() && direct.canRead()) {
+                out.add(direct);
+                return out;
+            }
+        }
+        if ("content".equalsIgnoreCase(scheme)) {
+            try {
+                SharedPathResolver.Result resolved = SharedPathResolver.resolve(this, uri, null);
+                if (resolved != null && !TextUtils.isEmpty(resolved.path) && !resolved.inaccessible) {
+                    File direct = new File(resolved.path);
+                    if (direct.isFile() && direct.canRead()) {
+                        out.add(direct);
+                        return out;
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        File staged = stageUriToCache(uri);
+        if (staged != null && staged.isFile()) {
+            out.add(staged);
+        }
+        return out;
     }
 
     @Nullable
@@ -256,13 +365,22 @@ public class SystemPackageInstallerActivity extends BaseActivity {
         return clean;
     }
 
-    private void deleteManagedTakeoverFileAsync(@NonNull File file) {
+    private void deleteManagedTakeoverFilesAsync(@NonNull List<File> files) {
         File dir = new File(getCacheDir(), "installer_takeover");
-        File parent = file.getParentFile();
-        if (parent != null && parent.getAbsolutePath().equals(dir.getAbsolutePath())) {
+        String dirPath = dir.getAbsolutePath();
+        List<File> managed = new ArrayList<>();
+        for (File file : files) {
+            File parent = file.getParentFile();
+            if (parent != null && parent.getAbsolutePath().equals(dirPath)) {
+                managed.add(file);
+            }
+        }
+        if (!managed.isEmpty()) {
             AppExecutors.io().execute(() -> {
-                //noinspection ResultOfMethodCallIgnored
-                file.delete();
+                for (File f : managed) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
             });
         }
     }

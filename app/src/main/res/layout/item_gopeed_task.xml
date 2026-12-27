@@ -99,6 +99,7 @@
                         android:layout_marginStart="6dp"
                         android:layout_weight="1"
                         android:ellipsize="end"
+                        android:fontFeatureSettings="tnum"
                         android:singleLine="true"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
@@ -147,6 +148,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
                 android:singleLine="true"
                 android:textAppearance="?attr/textAppearanceLabelSmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
@@ -156,6 +158,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
+                android:fontFeatureSettings="tnum"
                 android:singleLine="true"
                 android:textAppearance="?attr/textAppearanceLabelSmall"
                 android:textColor="?attr/colorPrimary"

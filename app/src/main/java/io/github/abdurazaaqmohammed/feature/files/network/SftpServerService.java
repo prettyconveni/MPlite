@@ -185,6 +185,7 @@ public final class SftpServerService extends Service {
 
     private void failStart(Throwable error) {
         if (owner != this) return;
+        startRequested = false;
         lastError = Exceptions.briefMessage(error);
         state = "error";
         MAIN.post(() -> {

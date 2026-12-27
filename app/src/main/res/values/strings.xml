@@ -2372,9 +2372,7 @@ Strings are sent to the external service you configured.</string>
     <string name="compile_axml_msg">This .xml file looks like Android manifest/resources XML. Save it compiled (binary AXML) or as plain text?</string>
     <string name="save_axml">Save as AXML</string>
     <string name="save_plain">Save as plain text</string>
-    <string name="sh_select_action">Select an action to perform</string>
 
-    <string name="sh_run_as_root">Run as root</string>
     <string name="sh_root_unavailable">Root mode is not enabled</string>
     <string name="sh_warning">Warning: shell scripts execute with full privileges and can modify or damage your device, erase data, or compromise security. Only execute scripts obtained from sources you trust, and review the script contents before executing. You assume sole responsibility for any consequences resulting from execution.</string>
 
@@ -4197,7 +4195,6 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
 
     <!-- MPlite fork additions -->
 <string name="archive_target_needs_root">This folder needs root permission to write</string>
-<string name="archive_extract_multi_not_supported">Extracting several archive entries at once is not supported yet</string>
 <string name="archive_extract_into_archive_unsupported">The other pane is inside an archive. Extract into a normal folder instead.</string>
 <string name="sh_execute">Execute</string>
 <string name="sh_output">Script output</string>
@@ -4213,9 +4210,6 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
 <string name="terminal_input_hint">Enter input (option/confirm/args)...</string>
 <string name="terminal_send">Send</string>
 <string name="terminal_interrupt">Interrupt</string>
-<string name="terminal_running_root">Running as Root</string>
-<string name="terminal_running_normal">Running with standard privileges</string>
-<string name="terminal_finished">Finished</string>
 <string name="sh_preview_toggle_show">Show script preview ▾</string>
 <string name="sh_preview_toggle_hide">Hide script preview ▴</string>
 <string name="sh_exec_channel">Execution channel</string>
@@ -4247,7 +4241,6 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
 <string name="terminal_cursor_block">Block</string>
 <string name="terminal_cursor_underline">Underline</string>
 <string name="terminal_cursor_bar">Bar</string>
-<string name="terminal_keep_screen_on">Keep screen on</string>
 <string name="terminal_show_extra_keys">Show extra keys bar</string>
 <string name="terminal_show_input_bar">Show command input bar</string>
 <string name="terminal_exit_running_title">Session still running</string>
@@ -4470,7 +4463,17 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="installerx_phase_preparing">Preparing…</string>
     <string name="installerx_phase_writing">Writing %1$s (%2$s / %3$s)</string>
     <string name="installerx_phase_installing">Committing installation…</string>
-    <string name="installerx_install_success">Installation succeeded</string>
+    <string name="installerx_splits_auto_discovered">Auto-included %1$d matching split APKs from the same folder</string>
+    <string name="installerx_missing_split_warning">This package requires split APKs to install, but no matching splits were found in the same folder.</string>
+    <string name="installerx_add_splits">Add split APKs</string>
+    <string name="installerx_add_splits_picker_title">Select companion split APKs</string>
+    <string name="installerx_batch_item_progress">[%1$d/%2$d] %3$s</string>
+    <string name="installerx_error_missing_split">Missing split APKs required by this app. Tap \"Add split APKs\" below to include companion split files from the same release, or install the complete .apks/.xapk bundle.</string>
+    <string name="installerx_error_no_matching_abis">This package does not contain native libraries compatible with your device architecture.</string>
+    <string name="installerx_error_signature_mismatch">Signature mismatch with the currently installed app. Enable \"Uninstall existing app first\" above to replace it.</string>
+    <string name="installerx_error_downgrade">This APK is older than the installed version. Enable \"Allow downgrade\" above (or uninstall first) to install it.</string>
+    <string name="installerx_error_test_only">This APK is marked test-only. Enable \"Allow test-only package\" above to install it.</string>
+    <string name="installerx_error_low_sdk">Target SDK is blocked by Android. Enable \"Bypass low target SDK block\" above to install it.</string>
     <string name="installerx_install_failed">Installation failed: %1$s</string>
     <string name="installerx_launch_app">Open</string>
     <string name="installerx_retry">Retry</string>
@@ -4673,7 +4676,6 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="gopeed_action_pause">Pause</string>
     <string name="gopeed_action_resume">Resume</string>
     <string name="gopeed_action_install_apk">Install APK</string>
-    <string name="gopeed_action_locate">Locate in file manager</string>
     <string name="gopeed_action_locate_dir">Open download folder</string>
     <string name="gopeed_action_copy_url">Copy link</string>
     <string name="gopeed_action_delete">Delete task</string>
@@ -4711,9 +4713,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="gopeed_range_supported">Multi-thread supported</string>
     <string name="gopeed_range_unsupported">Single-thread only</string>
     <string name="gopeed_unknown_size">Unknown size</string>
-    <string name="gopeed_select_files_count">Select files (%1$d)</string>
     <string name="gopeed_err_empty_url">Please enter a download link</string>
-    <string name="gopeed_err_no_file_selected">Select at least one file</string>
     <string name="gopeed_task_started">Download started</string>
     <string name="gopeed_create_failed">Failed to start download: %1$s</string>
     <string name="gopeed_engine_error">Gopeed engine error: %1$s</string>
@@ -4725,8 +4725,6 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="gopeed_status_done">Completed</string>
     <string name="gopeed_status_error">Failed</string>
     <string name="gopeed_status_error_detail">Failed: %1$s</string>
-    <string name="gopeed_toolbar_speed_subtitle">%1$d active · %2$s</string>
-    <string name="gopeed_toolbar_idle_subtitle">Gopeed engine · %1$d threads</string>
     <string name="gopeed_notif_running_title">MPlite Download · %1$d active</string>
     <string name="gopeed_notif_done_title">Download completed</string>
     <string name="gopeed_notif_error_title">Download failed</string>

@@ -1562,8 +1562,6 @@ Layout Inspector
     <string name="save_plain">另存为纯文本</string>
 
     <string name="sh_root_unavailable">未启用 Root 模式</string>
-    <string name="sh_run_as_root">以 Root 运行</string>
-    <string name="sh_select_action">选择要执行的操作</string>
     <string name="sh_warning">警告：shell 脚本以完全权限执行，可能会修改或损坏您的设备、擦除数据或危害安全。请仅执行来自可信来源的脚本，并在执行前检查脚本内容。执行所造成的任何后果由您自行承担。</string>
     <string name="show_bookmarks_sidebar">在侧边栏中显示书签</string>
     <string name="sidebar_collapse">收起分组</string>
@@ -4029,7 +4027,6 @@ Layout Inspector
 
     <!-- MPlite fork additions -->
 <string name="archive_target_needs_root">该目录需要 root 权限才能写入</string>
-<string name="archive_extract_multi_not_supported">暂不支持一次解压多个压缩包条目</string>
 <string name="archive_extract_into_archive_unsupported">另一窗格正位于压缩包内部，请改解压到普通文件夹。</string>
 <string name="sh_execute">执行</string>
 <string name="sh_exit_code">退出码：%1$d</string>
@@ -4045,9 +4042,6 @@ Layout Inspector
 <string name="terminal_input_hint">输入字符/选项 (如 1/y/n)...</string>
 <string name="terminal_send">发送</string>
 <string name="terminal_interrupt">中断</string>
-<string name="terminal_running_root">以 Root 身份运行</string>
-<string name="terminal_running_normal">普通权限运行</string>
-<string name="terminal_finished">已结束</string>
 <string name="sh_preview_toggle_show">展开脚本预览 ▾</string>
 <string name="sh_preview_toggle_hide">收起脚本预览 ▴</string>
 <string name="sh_exec_channel">执行通道</string>
@@ -4079,7 +4073,6 @@ Layout Inspector
 <string name="terminal_cursor_block">方块</string>
 <string name="terminal_cursor_underline">下划线</string>
 <string name="terminal_cursor_bar">竖线</string>
-<string name="terminal_keep_screen_on">保持屏幕常亮</string>
 <string name="terminal_show_extra_keys">显示扩展按键栏</string>
 <string name="terminal_show_input_bar">显示快捷命令输入栏</string>
 <string name="terminal_exit_running_title">仍有会话正在运行</string>
@@ -4419,7 +4412,17 @@ Layout Inspector
     <string name="installerx_phase_preparing">正在准备…</string>
     <string name="installerx_phase_writing">正在写入 %1$s（%2$s / %3$s）</string>
     <string name="installerx_phase_installing">正在提交安装…</string>
-    <string name="installerx_install_success">安装成功</string>
+    <string name="installerx_splits_auto_discovered">已自动识别并合并同目录 %1$d 个同版本分包 APK</string>
+    <string name="installerx_missing_split_warning">此安装包依赖分包（Split APK），但同目录未找到匹配的分包文件。</string>
+    <string name="installerx_add_splits">添加分包 APK</string>
+    <string name="installerx_add_splits_picker_title">选择配套分包 APK</string>
+    <string name="installerx_batch_item_progress">[%1$d/%2$d] %3$s</string>
+    <string name="installerx_error_missing_split">缺少必需的分包 APK（INSTALL_FAILED_MISSING_SPLIT）。请点击下方“添加分包 APK”补充同版本分包文件，或直接安装完整的 .apks/.xapk 合包。</string>
+    <string name="installerx_error_no_matching_abis">此安装包不包含适配当前设备 CPU 架构的原生库。</string>
+    <string name="installerx_error_signature_mismatch">与已安装应用签名不一致，请开启上方“先卸载旧版”后再试。</string>
+    <string name="installerx_error_downgrade">安装包版本低于当前已安装版本，请开启上方“允许降级安装”后再试。</string>
+    <string name="installerx_error_test_only">此安装包为测试包，请开启上方“允许安装测试包”后再试。</string>
+    <string name="installerx_error_low_sdk">目标 SDK 过低被系统拦截，请开启上方“绕过低目标 SDK 限制”后再试。</string>
     <string name="installerx_install_failed">安装失败：%1$s</string>
     <string name="installerx_launch_app">打开</string>
     <string name="installerx_retry">重试</string>
@@ -4897,7 +4900,6 @@ Layout Inspector
     <string name="gopeed_action_pause">暂停</string>
     <string name="gopeed_action_resume">继续</string>
     <string name="gopeed_action_install_apk">安装安装包</string>
-    <string name="gopeed_action_locate">在文件管理器中定位</string>
     <string name="gopeed_action_locate_dir">打开保存目录</string>
     <string name="gopeed_action_copy_url">复制链接</string>
     <string name="gopeed_action_delete">删除任务</string>
@@ -4935,9 +4937,7 @@ Layout Inspector
     <string name="gopeed_range_supported">支持多线程加速</string>
     <string name="gopeed_range_unsupported">仅支持单线程</string>
     <string name="gopeed_unknown_size">未知大小</string>
-    <string name="gopeed_select_files_count">选择要下载的文件（%1$d 个）</string>
     <string name="gopeed_err_empty_url">请输入下载链接</string>
-    <string name="gopeed_err_no_file_selected">请至少选择一个文件</string>
     <string name="gopeed_task_started">已开始多线程下载</string>
     <string name="gopeed_create_failed">创建下载任务失败：%1$s</string>
     <string name="gopeed_engine_error">Gopeed 引擎启动失败：%1$s</string>
@@ -4949,8 +4949,6 @@ Layout Inspector
     <string name="gopeed_status_done">已完成</string>
     <string name="gopeed_status_error">下载失败</string>
     <string name="gopeed_status_error_detail">失败：%1$s</string>
-    <string name="gopeed_toolbar_speed_subtitle">%1$d 个进行中 · %2$s</string>
-    <string name="gopeed_toolbar_idle_subtitle">Gopeed 引擎 · %1$d 线程</string>
     <string name="gopeed_notif_running_title">MPlite 下载 · %1$d 个任务</string>
     <string name="gopeed_notif_done_title">下载完成</string>
     <string name="gopeed_notif_error_title">下载失败</string>

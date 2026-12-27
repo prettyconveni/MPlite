@@ -319,10 +319,11 @@ public final class NetworkController {
                     for (int i = 0; i < listing.length; i++) if (checked[i]) chosen.add(listing[i]);
                     if (chosen.isEmpty()) return;
                     File target = localTarget(pane1);
-                    if (!target.isDirectory() && !target.mkdir()) {
+                    if (!target.isDirectory() && !target.mkdirs()) {
                         showError(new IOException(activity.getString(R.string.remote_queue_need_local_target)));
                         return;
                     }
+                    if (activeTransferQueue != null) activeTransferQueue.cancelAndDismiss();
                     activeTransferQueue = RemoteTransferQueue.download(activity, chosen, target);
                 }).show();
     }
@@ -350,7 +351,10 @@ public final class NetworkController {
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
                     List<File> chosen = new ArrayList<>();
                     for (int i = 0; i < sources.size(); i++) if (checked[i]) chosen.add(sources.get(i));
-                    if (!chosen.isEmpty()) activeTransferQueue = RemoteTransferQueue.upload(activity, folder, chosen);
+                    if (!chosen.isEmpty()) {
+                        if (activeTransferQueue != null) activeTransferQueue.cancelAndDismiss();
+                        activeTransferQueue = RemoteTransferQueue.upload(activity, folder, chosen);
+                    }
                 }).show();
     }
 
@@ -485,6 +489,10 @@ public final class NetworkController {
         copy.address = source.address;
         copy.username = source.username;
         copy.password = source.password;
+        copy.authentication = source.authentication;
+        copy.privateKey = source.privateKey;
+        copy.privateKeyPassphrase = source.privateKeyPassphrase;
+        copy.privateKeyName = source.privateKeyName;
         copy.domain = source.domain;
         copy.hostKeyFingerprint = source.hostKeyFingerprint;
         copy.previousName = source.previousName;
@@ -597,11 +605,18 @@ public final class NetworkController {
             if (cause instanceof InterruptedIOException) return false;
             String message = cause.getMessage();
             if (message == null) continue;
+            String lower = message.toLowerCase(java.util.Locale.ROOT);
             if (message.startsWith("WebDAV HTTP") || message.contains("Invalid WebDAV")
                     || message.contains("rejected the credentials")
                     || message.contains("already exists") || message.contains("Already exists")
                     || message.contains("Transfer cancelled") || message.contains("not a folder")
-                    || message.contains("Not a WebDAV") || message.contains("may not read"))
+                    || message.contains("Not a WebDAV") || message.contains("may not read")
+                    || lower.contains("auth fail") || lower.contains("status_logon_failure")
+                    || lower.contains("401")
+                    || lower.contains("host key")
+                    || lower.contains("denied") || lower.contains("status_access_denied")
+                    || lower.contains("403")
+                    || lower.contains("no such file") || lower.contains("404"))
                 return false;
         }
         return error instanceof IOException;

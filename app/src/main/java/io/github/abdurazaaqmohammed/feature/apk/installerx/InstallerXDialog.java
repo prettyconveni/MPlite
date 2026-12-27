@@ -5,9 +5,11 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Build;
+import android.os.Environment;
 import android.text.TextUtils;
 import android.text.format.Formatter;
 import android.util.TypedValue;
@@ -45,8 +47,11 @@ import com.mplite.installerx.model.VersionStatus;
 
 import java.io.File;
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.apk.InstallerConfig;
@@ -56,6 +61,7 @@ import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import io.github.abdurazaaqmohammed.ui.common.views.ResponsiveButtonBar;
+import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
 
 /**
  * Native Material 3 Views installer dialog powered by {@code :installerx-core}.
@@ -87,7 +93,6 @@ public final class InstallerXDialog {
         Activity existingOwner = sActiveActivity != null ? sActiveActivity.get() : null;
         if (existing != null && existing.isShowing()) {
             if (existingOwner == activity && !activity.isFinishing() && !activity.isDestroyed()) {
-                if (onDismiss != null) onDismiss.run();
                 return;
             }
             try {
@@ -242,6 +247,18 @@ public final class InstallerXDialog {
             addSpaced(infoCardBody, batchView, dp(ctx, 10));
         }
 
+        // Auto-discovered split count notice
+        if (analysis.getAutoDiscoveredSplitsCount() > 0) {
+            TextView autoSplitsView = new TextView(ctx);
+            autoSplitsView.setText(ctx.getString(
+                    R.string.installerx_splits_auto_discovered,
+                    analysis.getAutoDiscoveredSplitsCount()));
+            autoSplitsView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            autoSplitsView.setTypeface(Typeface.DEFAULT_BOLD);
+            autoSplitsView.setTextColor(colorPrimary(ctx));
+            addSpaced(infoCardBody, autoSplitsView, dp(ctx, 8));
+        }
+
         // 2. Version & SDK status line
         TextView versionView = new TextView(ctx);
         versionView.setText(buildVersionLine(ctx, analysis));
@@ -299,6 +316,29 @@ public final class InstallerXDialog {
 
         body.addView(wrapCard(ctx, infoCardBody, false));
 
+        // 3b. Missing split warning & "Add split APKs" recovery card
+        boolean showMissingSplitCard = analysis.isSplitRequired() && analysis.getSplits().isEmpty();
+        LinearLayout missingSplitInner = new LinearLayout(ctx);
+        missingSplitInner.setOrientation(LinearLayout.VERTICAL);
+        missingSplitInner.setPadding(dp(ctx, 14), dp(ctx, 12), dp(ctx, 14), dp(ctx, 12));
+
+        TextView missingSplitText = new TextView(ctx);
+        missingSplitText.setText(R.string.installerx_missing_split_warning);
+        missingSplitText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        missingSplitText.setTextColor(colorError(ctx));
+        missingSplitInner.addView(missingSplitText);
+
+        MaterialButton addSplitsBtn = UiButtons.create(ctx, R.string.installerx_add_splits, UiButtons.Variant.OUTLINED);
+        addSplitsBtn.setVisibility(showMissingSplitCard ? View.VISIBLE : View.GONE);
+        addSpaced(missingSplitInner, addSplitsBtn, dp(ctx, 8));
+
+        MaterialCardView missingSplitCard = wrapCard(ctx, missingSplitInner, true);
+        missingSplitCard.setVisibility(showMissingSplitCard ? View.VISIBLE : View.GONE);
+        addSpaced(body, missingSplitCard, dp(ctx, 12));
+
+        addSplitsBtn.setOnClickListener(v -> launchAddSplitsPicker(
+                activity, ctx, dialog, rootContainer, analysis, activeHandle, handedOff, onDismiss));
+
         // 4. Backend selector card (compact 2x2 Material 3 toggle grid)
         LinearLayout backendCardBody = new LinearLayout(ctx);
         backendCardBody.setOrientation(LinearLayout.VERTICAL);
@@ -348,10 +388,12 @@ public final class InstallerXDialog {
             backendGrid.addView(rowLayout, rlp);
         }
 
+        final Runnable[] refreshBgHook = {null};
         Runnable refreshBackendSelection = () -> {
             for (int i = 0; i < modes.length; i++) {
                 applyBackendButtonState(ctx, backendButtons[i], modes[i] == selectedMode[0]);
             }
+            if (refreshBgHook[0] != null) refreshBgHook[0].run();
         };
         for (int i = 0; i < modes.length; i++) {
             final AuthorizerMode chosen = modes[i];
@@ -368,6 +410,7 @@ public final class InstallerXDialog {
 
         // 5. Split APK selector (expandable card)
         List<SplitEntry> splits = analysis.getSplits();
+        final LinearLayout splitsBoxRef;
         if (!splits.isEmpty()) {
             LinearLayout splitsCardBody = new LinearLayout(ctx);
             splitsCardBody.setOrientation(LinearLayout.VERTICAL);
@@ -379,6 +422,7 @@ public final class InstallerXDialog {
             splitsBox.setOrientation(LinearLayout.VERTICAL);
             splitsBox.setVisibility(View.GONE);
             splitsBox.setPadding(dp(ctx, 6), 0, 0, dp(ctx, 4));
+            splitsBoxRef = splitsBox;
 
             for (SplitEntry split : splits) {
                 MaterialCheckBox cb = new MaterialCheckBox(ctx);
@@ -405,6 +449,8 @@ public final class InstallerXDialog {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             splitsCardBody.addView(splitsBox);
             addSpaced(body, wrapCard(ctx, splitsCardBody, false), dp(ctx, 12));
+        } else {
+            splitsBoxRef = null;
         }
 
         // 6. Install Options (expandable card, auto-expanded on downgrade / signature mismatch / testOnly)
@@ -573,8 +619,15 @@ public final class InstallerXDialog {
                         cbKeepData.isChecked()
                 );
 
+        refreshBgHook[0] = () -> bgBtn.setAlpha(selectedMode[0] == AuthorizerMode.SYSTEM ? 0.55f : 1f);
+        refreshBgHook[0].run();
+
         bgBtn.setOnClickListener(v -> {
             if (installing[0]) return;
+            if (selectedMode[0] == AuthorizerMode.SYSTEM) {
+                MpFeedback.show(activity, ctx.getString(R.string.installerx_silent_need_privilege), null);
+                return;
+            }
             installing[0] = true;
             InstallOptions options = buildCurrentOptions.get();
             handedOff[0] = true;
@@ -599,6 +652,8 @@ public final class InstallerXDialog {
             installBtn.setText(R.string.installerx_phase_preparing);
             setEnabledRecursive(backendGrid, false);
             setEnabledRecursive(optsBox, false);
+            if (splitsBoxRef != null) setEnabledRecursive(splitsBoxRef, false);
+            addSplitsBtn.setEnabled(false);
             progressBox.setVisibility(View.VISIBLE);
             progressBar.setIndeterminate(true);
             progressLabel.setTextColor(colorOnSurface(ctx));
@@ -609,13 +664,21 @@ public final class InstallerXDialog {
                 @Override
                 public void onProgress(@NonNull InstallProgress p) {
                     if (activity.isFinishing() || activity.isDestroyed()) return;
+                    String batchPrefix = "";
+                    if (p.getPackageCount() > 1) {
+                        batchPrefix = ctx.getString(
+                                R.string.installerx_batch_item_progress,
+                                p.getPackageIndex() + 1,
+                                p.getPackageCount(),
+                                p.getCurrentPackageName() != null ? p.getCurrentPackageName() : "") + " · ";
+                    }
                     if (p.getPhase() == InstallPhase.WRITING && p.getTotalBytes() > 0) {
                         int pct = Math.max(0, Math.min(99, Math.round(p.getFraction() * 100f)));
                         progressBar.setIndeterminate(false);
                         progressBar.setProgress(pct);
                         installBtn.setText(pct + "%");
                         String name = p.getCurrentEntryName() != null ? p.getCurrentEntryName() : "";
-                        progressLabel.setText(ctx.getString(R.string.installerx_phase_writing,
+                        progressLabel.setText(batchPrefix + ctx.getString(R.string.installerx_phase_writing,
                                 name,
                                 Formatter.formatShortFileSize(ctx, p.getBytesWritten()),
                                 Formatter.formatShortFileSize(ctx, p.getTotalBytes()))
@@ -623,11 +686,11 @@ public final class InstallerXDialog {
                     } else if (p.getPhase() == InstallPhase.INSTALLING) {
                         progressBar.setIndeterminate(true);
                         installBtn.setText(R.string.installerx_phase_installing);
-                        progressLabel.setText(R.string.installerx_phase_installing);
+                        progressLabel.setText(batchPrefix + ctx.getString(R.string.installerx_phase_installing));
                     } else if (p.getPhase() == InstallPhase.PREPARING) {
                         progressBar.setIndeterminate(true);
                         installBtn.setText(R.string.installerx_phase_preparing);
-                        progressLabel.setText(R.string.installerx_phase_preparing);
+                        progressLabel.setText(batchPrefix + ctx.getString(R.string.installerx_phase_preparing));
                     }
                 }
 
@@ -656,14 +719,48 @@ public final class InstallerXDialog {
                     dialog.setCancelable(true);
                     setEnabledRecursive(backendGrid, true);
                     setEnabledRecursive(optsBox, true);
+                    if (splitsBoxRef != null) setEnabledRecursive(splitsBoxRef, true);
+                    addSplitsBtn.setEnabled(true);
                     cbKeepData.setEnabled(cbUninstallFirst.isChecked());
                     progressBar.setIndeterminate(false);
                     progressBar.setProgress(0);
                     progressLabel.setTextColor(colorError(ctx));
-                    if (error instanceof InstallerXException
-                            && BinderPackageInstaller.ERROR_SYSTEM_CONFIRM_HIJACKED.equals(
-                                    ((InstallerXException) error).getErrorCode())) {
+
+                    String errorCode = error instanceof InstallerXException
+                            ? ((InstallerXException) error).getErrorCode()
+                            : null;
+                    if (BinderPackageInstaller.ERROR_SYSTEM_CONFIRM_HIJACKED.equals(errorCode)) {
                         progressLabel.setText(R.string.installerx_error_confirm_hijacked);
+                    } else if ("INSTALL_FAILED_MISSING_SPLIT".equals(errorCode)) {
+                        progressLabel.setText(R.string.installerx_error_missing_split);
+                        missingSplitCard.setVisibility(View.VISIBLE);
+                        addSplitsBtn.setVisibility(View.VISIBLE);
+                    } else if ("INSTALL_FAILED_UPDATE_INCOMPATIBLE".equals(errorCode)) {
+                        progressLabel.setText(R.string.installerx_error_signature_mismatch);
+                        optsBox.setVisibility(View.VISIBLE);
+                        optsToggle.setText("▾ " + optsHeaderLabel);
+                        if (analysis.getInstalled() != null) {
+                            cbUninstallFirst.setChecked(true);
+                            cbUninstallFirst.setTextColor(colorError(ctx));
+                            cbKeepData.setEnabled(true);
+                        }
+                    } else if ("INSTALL_FAILED_VERSION_DOWNGRADE".equals(errorCode)) {
+                        progressLabel.setText(R.string.installerx_error_downgrade);
+                        optsBox.setVisibility(View.VISIBLE);
+                        optsToggle.setText("▾ " + optsHeaderLabel);
+                        cbDowngrade.setChecked(true);
+                    } else if ("INSTALL_FAILED_TEST_ONLY".equals(errorCode)) {
+                        progressLabel.setText(R.string.installerx_error_test_only);
+                        optsBox.setVisibility(View.VISIBLE);
+                        optsToggle.setText("▾ " + optsHeaderLabel);
+                        cbTestOnly.setChecked(true);
+                    } else if ("INSTALL_FAILED_DEPRECATED_SDK_VERSION".equals(errorCode)) {
+                        progressLabel.setText(R.string.installerx_error_low_sdk);
+                        optsBox.setVisibility(View.VISIBLE);
+                        optsToggle.setText("▾ " + optsHeaderLabel);
+                        cbBypassSdk.setChecked(true);
+                    } else if ("INSTALL_FAILED_NO_MATCHING_ABIS".equals(errorCode)) {
+                        progressLabel.setText(R.string.installerx_error_no_matching_abis);
                     } else {
                         String msg = error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
                         progressLabel.setText(ctx.getString(R.string.installerx_install_failed, msg));
@@ -674,6 +771,99 @@ public final class InstallerXDialog {
                 }
             });
         });
+    }
+
+    private static void launchAddSplitsPicker(@NonNull Activity activity,
+                                              @NonNull Context ctx,
+                                              @NonNull AlertDialog dialog,
+                                              @NonNull LinearLayout rootContainer,
+                                              @NonNull PackageAnalysis currentAnalysis,
+                                              @NonNull InstallerXFacade.CancellableHandle[] activeHandle,
+                                              @NonNull boolean[] handedOff,
+                                              @Nullable Runnable onDismiss) {
+        FilePickerDialog.Properties props = new FilePickerDialog.Properties();
+        props.selection_mode = FilePickerDialog.MULTI_MODE;
+        props.selection_type = FilePickerDialog.FILE_SELECT;
+        props.extensions = new String[]{"apk"};
+        props.restoreLastPath = false;
+
+        File initialDir = null;
+        if (!currentAnalysis.getSourceFiles().isEmpty()) {
+            File parent = currentAnalysis.getSourceFiles().get(0).getParentFile();
+            if (parent != null && parent.isDirectory() && parent.canRead()) {
+                initialDir = parent;
+            }
+        }
+        if (initialDir == null) {
+            File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            if (downloads != null && downloads.isDirectory()) {
+                initialDir = downloads;
+            }
+        }
+        props.offset = initialDir;
+
+        FilePickerDialog picker = new FilePickerDialog(activity, props);
+        picker.setTitle(ctx.getString(R.string.installerx_add_splits_picker_title));
+        picker.setDialogSelectionListener(selectedPaths -> {
+            if (selectedPaths == null || selectedPaths.length == 0) return;
+            if (activity.isFinishing() || activity.isDestroyed() || !dialog.isShowing()) return;
+
+            Map<String, File> merged = new LinkedHashMap<>();
+            for (File f : currentAnalysis.getSourceFiles()) {
+                if (f != null && f.isFile()) {
+                    merged.put(safeCanonicalPath(f), f);
+                }
+            }
+            for (String path : selectedPaths) {
+                if (TextUtils.isEmpty(path)) continue;
+                File f = new File(path);
+                if (f.isFile() && f.canRead()) {
+                    merged.put(safeCanonicalPath(f), f);
+                }
+            }
+            List<File> mergedList = new ArrayList<>(merged.values());
+            if (mergedList.isEmpty()) return;
+
+            rootContainer.removeAllViews();
+            LinearProgressIndicator loadingBar = new LinearProgressIndicator(ctx);
+            loadingBar.setIndeterminate(true);
+            TextView loadingText = new TextView(ctx);
+            loadingText.setText(R.string.installerx_analyzing);
+            loadingText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            LinearLayout.LayoutParams ltlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ltlp.topMargin = dp(ctx, 10);
+            rootContainer.addView(loadingBar);
+            rootContainer.addView(loadingText, ltlp);
+            MPliteInstallerXBridge.applyFontTree(rootContainer);
+
+            if (activeHandle[0] != null) activeHandle[0].cancel();
+            activeHandle[0] = InstallerXFacade.analyze(activity, mergedList, new InstallerXFacade.AnalysisCallback() {
+                @Override
+                public void onSuccess(@NonNull PackageAnalysis updated) {
+                    if (activity.isFinishing() || activity.isDestroyed() || !dialog.isShowing()) return;
+                    bindAnalysisView(activity, ctx, dialog, rootContainer, updated, activeHandle, handedOff, onDismiss);
+                }
+
+                @Override
+                public void onError(@NonNull Throwable error) {
+                    if (activity.isFinishing() || activity.isDestroyed() || !dialog.isShowing()) return;
+                    String msg = error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
+                    MpFeedback.show(activity, ctx.getString(R.string.installerx_analyze_failed, msg), null);
+                    bindAnalysisView(activity, ctx, dialog, rootContainer, currentAnalysis, activeHandle, handedOff, onDismiss);
+                }
+            });
+        });
+        picker.show();
+    }
+
+    @NonNull
+    private static String safeCanonicalPath(@NonNull File file) {
+        try {
+            return file.getCanonicalPath();
+        } catch (Exception ignored) {
+            return file.getAbsolutePath();
+        }
     }
 
     private static String buildVersionLine(@NonNull Context ctx, @NonNull PackageAnalysis a) {
@@ -772,7 +962,9 @@ public final class InstallerXDialog {
         int bgAttr = highSurface
                 ? com.google.android.material.R.attr.colorSurfaceContainerHigh
                 : com.google.android.material.R.attr.colorSurfaceContainer;
-        card.setCardBackgroundColor(MaterialColors.getColor(ctx, bgAttr, 0xFF1F1F1F));
+        int fallbackBg = (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES ? 0xFF1F1F1F : 0xFFF3F4F6;
+        card.setCardBackgroundColor(MaterialColors.getColor(ctx, bgAttr, fallbackBg));
         card.setStrokeWidth(0);
         card.addView(child, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

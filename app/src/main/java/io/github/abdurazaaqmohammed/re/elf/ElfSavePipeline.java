@@ -107,7 +107,7 @@ public final class ElfSavePipeline {
                         throw new IOException("Backup verification failed");
                     }
                     long mtime = target.lastModified();
-                    if (backupTemp.renameTo(result.backup)) {
+                    if (moveReplace(backupTemp, result.backup)) {
                         if (mtime > 0) {
                             //noinspection ResultOfMethodCallIgnored
                             result.backup.setLastModified(mtime);
@@ -124,7 +124,7 @@ public final class ElfSavePipeline {
                 }
             }
 
-            if (!temp.renameTo(target)) {
+            if (!moveReplace(temp, target)) {
                 throw new IOException("Atomic replace failed; original file was not changed");
             }
             committed = true;
@@ -134,6 +134,19 @@ public final class ElfSavePipeline {
                 //noinspection ResultOfMethodCallIgnored
                 temp.delete();
             }
+        }
+    }
+
+    private static boolean moveReplace(File source, File destination) {
+        if (source.renameTo(destination)) {
+            return true;
+        }
+        try {
+            java.nio.file.Files.move(source.toPath(), destination.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return true;
+        } catch (IOException e) {
+            return false;
         }
     }
 

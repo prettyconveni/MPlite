@@ -1,6 +1,8 @@
 package io.github.abdurazaaqmohammed.ui.common.components;
 
 import android.app.Activity;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.widget.Toast;
 
@@ -24,6 +26,8 @@ import com.google.android.material.snackbar.Snackbar;
  */
 public final class MpFeedback {
 
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
     private MpFeedback() {
     }
 
@@ -41,6 +45,15 @@ public final class MpFeedback {
     public static void show(@NonNull Activity activity,
                             @NonNull CharSequence message,
                             @Nullable View bottomBarAnchor) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            MAIN.post(() -> {
+                if (!activity.isFinishing() && !activity.isDestroyed()) {
+                    show(activity, message, bottomBarAnchor);
+                }
+            });
+            return;
+        }
+        if (activity.isFinishing() || activity.isDestroyed()) return;
         // A hidden (GONE/INVISIBLE) or detached bar is not a usable anchor;
         // treat it the same as "no bottom bar" and fall through to the
         // keyboard check instead of pinning feedback to an invisible view.

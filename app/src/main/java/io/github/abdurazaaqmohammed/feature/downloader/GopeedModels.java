@@ -7,9 +7,14 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import java.io.File;
+import java.net.URLDecoder;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Gson models mirroring Gopeed v2 REST/native-bridge JSON schemas
@@ -18,6 +23,8 @@ import java.util.Map;
 public final class GopeedModels {
 
     private GopeedModels() {}
+
+    private static final Pattern MAGNET_DN_PATTERN = Pattern.compile("(?:[?&])dn=([^&]+)");
 
     public static final String STATUS_READY = "ready";
     public static final String STATUS_RUNNING = "running";
@@ -81,6 +88,20 @@ public final class GopeedModels {
         }
 
         public long getTotalSize() {
+            if (meta != null && meta.opts != null && meta.opts.selectFiles != null
+                    && !meta.opts.selectFiles.isEmpty()
+                    && meta.res != null && meta.res.files != null) {
+                long selectedSum = 0L;
+                int fileCount = meta.res.files.size();
+                Set<Integer> seen = new HashSet<>();
+                for (Integer idx : meta.opts.selectFiles) {
+                    if (idx != null && idx >= 0 && idx < fileCount && seen.add(idx)) {
+                        FileInfo f = meta.res.files.get(idx);
+                        if (f != null && f.size > 0L) selectedSum += f.size;
+                    }
+                }
+                if (selectedSum > 0L) return selectedSum;
+            }
             if (meta != null && meta.res != null && meta.res.size > 0) {
                 return meta.res.size;
             }
@@ -352,15 +373,63 @@ public final class GopeedModels {
     }
 
     @NonNull
+    public static String sanitizeFileName(@Nullable String raw) {
+        if (raw == null) return "";
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c >= 0x20 && c != 0x7F && c != '/' && c != '\\') {
+                sb.append(c);
+            }
+        }
+        String s = sb.toString();
+        while (s.contains("..")) {
+            s = s.replace("..", "");
+        }
+        int start = 0;
+        int end = s.length();
+        while (start < end && (s.charAt(start) == '.' || s.charAt(start) == ' ')) {
+            start++;
+        }
+        while (end > start && (s.charAt(end - 1) == '.' || s.charAt(end - 1) == ' ')) {
+            end--;
+        }
+        s = s.substring(start, end);
+        final int maxLen = 200;
+        if (s.length() > maxLen) {
+            int dot = s.lastIndexOf('.');
+            if (dot > 0 && s.length() - dot <= 16) {
+                String ext = s.substring(dot);
+                int baseMax = Math.max(1, maxLen - ext.length());
+                s = s.substring(0, baseMax) + ext;
+            } else {
+                s = s.substring(0, maxLen);
+            }
+            int newEnd = s.length();
+            while (newEnd > 0 && (s.charAt(newEnd - 1) == '.' || s.charAt(newEnd - 1) == ' ')) {
+                newEnd--;
+            }
+            s = s.substring(0, newEnd);
+        }
+        return s;
+    }
+
+    @NonNull
     public static String guessNameFromUrl(@Nullable String url) {
         if (TextUtils.isEmpty(url)) return "download";
         if (url.toLowerCase(Locale.ROOT).startsWith("magnet:")) {
-            int dnIdx = url.indexOf("dn=");
-            if (dnIdx >= 0) {
-                int end = url.indexOf('&', dnIdx + 3);
-                String raw = end > dnIdx ? url.substring(dnIdx + 3, end) : url.substring(dnIdx + 3);
-                String decoded = Uri.decode(raw).trim();
-                if (!decoded.isEmpty()) return decoded;
+            Matcher m = MAGNET_DN_PATTERN.matcher(url);
+            if (m.find()) {
+                String raw = m.group(1);
+                if (!TextUtils.isEmpty(raw)) {
+                    String decoded;
+                    try {
+                        decoded = URLDecoder.decode(raw, "UTF-8").trim();
+                    } catch (Throwable ignored) {
+                        decoded = Uri.decode(raw).trim();
+                    }
+                    if (!decoded.isEmpty()) return decoded;
+                }
             }
             return "Magnet Download";
         }

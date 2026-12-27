@@ -291,6 +291,7 @@
 -keep class go.** { *; }
 -dontwarn com.gopeed.**
 -dontwarn go.**
+-keep class io.github.abdurazaaqmohammed.privilege.internal.ipc.ShizukuFileService { *; }
 
 # ---------------------------------------------------------------------------
 # The installer takeover deliberately carries NO Xposed footprint. A previous

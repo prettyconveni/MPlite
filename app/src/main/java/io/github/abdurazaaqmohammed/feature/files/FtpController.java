@@ -79,6 +79,7 @@ public class FtpController {
     private final ConcurrentHashMap<IEZFtpClient, FtpProfile> sessionProfiles = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<IEZFtpClient, Long> spaceCheckTimes = new ConcurrentHashMap<>();
     private final Set<IEZFtpClient> clients = ConcurrentHashMap.newKeySet();
+    private BroadcastReceiver ftpStopReceiver;
     private volatile boolean closed;
 
     public static IEZFtpServer ftpServer;
@@ -188,7 +189,10 @@ public class FtpController {
             }
         };
         refreshHandler.postDelayed(refreshPoll, 1200);
-        ad.setOnDismissListener(dialog -> refreshHandler.removeCallbacks(refreshPoll));
+        ad.setOnDismissListener(dialog -> {
+            refreshHandler.removeCallbacks(refreshPoll);
+            unregisterFtpStopReceiver();
+        });
         refresh.run();
 
         toggleButton.setOnClickListener(v -> {
@@ -218,53 +222,87 @@ public class FtpController {
                 String pass = passInput.getText().toString();
                 int securityType = getSecurityTypeIndex(securityInput.getText().toString());
 
+                final int port;
                 try {
-                    int port = Integer.parseInt(portInput.getText().toString().trim());
-                    Builder builder = new EZFtpServer.Builder()
-                            .setListenPort(port)
-                            .addUser(new EZFtpUser(user, pass, Environment.getExternalStorageDirectory().getPath(), EZFtpUserPermission.WRITE));
-                    if (securityType > 0) {
-                        boolean implicit = securityType == 2;
-                        File keystoreFile = FtpsCertificateUtil.ensureKeystore(new File(activity.getCacheDir(), "ftps-keystore.jks"));
-                        builder.setFtps(keystoreFile, FtpsCertificateUtil.getPasswordString(), implicit);
-                    }
-                    ftpServer = builder.create();
-                    ftpServer.start();
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        activity.startForegroundService(serviceIntent);
-                    } else {
-                        activity.startService(serviceIntent);
-                    }
-                    feedback(activity.rss.getString(R.string.ftp_server_started, port));
-                } catch (Exception e) {
-                    activity.stopService(serviceIntent);
+                    port = Integer.parseInt(portInput.getText().toString().trim());
+                } catch (NumberFormatException e) {
                     portInput.setEnabled(true);
                     userInput.setEnabled(true);
                     passInput.setEnabled(true);
                     pl.setEnabled(true);
-                    if (ftpServer != null) ftpServer.stop();
                     tv.setText(activity.rss.getString(R.string.start));
-                    e.printStackTrace();
                     Snackbar sb = Snackbar.make(activity.findViewById(R.id.bottomBar), activity.rss.getString(R.string.failed_to_start_ftp_server, e.getMessage()), Snackbar.LENGTH_LONG);
                     sb.setAction(R.string.error, v1 -> new ErrorUtil(activity).showError(e));
                     sb.show();
+                    return;
                 }
-                BroadcastReceiver ftpStopReceiver = new BroadcastReceiver() {
-                    @Override
-                    public void onReceive(Context context, Intent intent) {
-                        if (ad.isShowing()) {
-                            tv.setText(activity.rss.getString(R.string.start));
+                final File keystoreTarget = new File(activity.getCacheDir(), "ftps-keystore.jks");
+                AppExecutors.io().execute(() -> {
+                    IEZFtpServer candidate = null;
+                    try {
+                        Builder builder = new EZFtpServer.Builder()
+                                .setListenPort(port)
+                                .addUser(new EZFtpUser(user, pass, Environment.getExternalStorageDirectory().getPath(), EZFtpUserPermission.WRITE));
+                        if (securityType > 0) {
+                            boolean implicit = securityType == 2;
+                            File keystoreFile = FtpsCertificateUtil.ensureKeystore(keystoreTarget);
+                            builder.setFtps(keystoreFile, FtpsCertificateUtil.getPasswordString(), implicit);
+                        }
+                        candidate = builder.create();
+                        candidate.start();
+                        final IEZFtpServer started = candidate;
+                        AppExecutors.runOnUiIfAlive(activity, () -> {
+                            if (closed) {
+                                started.stop();
+                                return;
+                            }
+                            ftpServer = started;
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                activity.startForegroundService(serviceIntent);
+                            } else {
+                                activity.startService(serviceIntent);
+                            }
+                            feedback(activity.rss.getString(R.string.ftp_server_started, port));
+                            unregisterFtpStopReceiver();
+                            ftpStopReceiver = new BroadcastReceiver() {
+                                @Override
+                                public void onReceive(Context context, Intent intent) {
+                                    if (ad.isShowing()) {
+                                        tv.setText(activity.rss.getString(R.string.start));
+                                        portInput.setEnabled(true);
+                                        userInput.setEnabled(true);
+                                        passInput.setEnabled(true);
+                                        header.setEnabled(true);
+                                    }
+                                    unregisterFtpStopReceiver();
+                                }
+                            };
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                activity.registerReceiver(ftpStopReceiver, new IntentFilter("io.github.abdurazaaqmohammed.FTP_STOPPED"), Context.RECEIVER_NOT_EXPORTED);
+                            } else activity.registerReceiver(ftpStopReceiver, new IntentFilter("io.github.abdurazaaqmohammed.FTP_STOPPED"));
+                        });
+                    } catch (Exception e) {
+                        if (candidate != null) {
+                            try { candidate.stop(); } catch (Exception ignored) {}
+                        }
+                        AppExecutors.runOnUiIfAlive(activity, () -> {
+                            activity.stopService(serviceIntent);
                             portInput.setEnabled(true);
                             userInput.setEnabled(true);
                             passInput.setEnabled(true);
-                            header.setEnabled(true);
-                        }
-                        activity.unregisterReceiver(this);
+                            pl.setEnabled(true);
+                            if (ftpServer != null) {
+                                try { ftpServer.stop(); } catch (Exception ignored) {}
+                                ftpServer = null;
+                            }
+                            tv.setText(activity.rss.getString(R.string.start));
+                            e.printStackTrace();
+                            Snackbar sb = Snackbar.make(activity.findViewById(R.id.bottomBar), activity.rss.getString(R.string.failed_to_start_ftp_server, e.getMessage()), Snackbar.LENGTH_LONG);
+                            sb.setAction(R.string.error, v1 -> new ErrorUtil(activity).showError(e));
+                            sb.show();
+                        });
                     }
-                };
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    activity.registerReceiver(ftpStopReceiver, new IntentFilter("io.github.abdurazaaqmohammed.FTP_STOPPED"), Context.RECEIVER_NOT_EXPORTED);
-                } else activity.registerReceiver(ftpStopReceiver, new IntentFilter("io.github.abdurazaaqmohammed.FTP_STOPPED"));
+                });
             }
         });
     }
@@ -303,6 +341,7 @@ public class FtpController {
         if (Build.VERSION.SDK_INT >= 37 && ContextCompat.checkSelfPermission(activity,
                 Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
             activity.permissionLauncher().launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
+            return;
         }
         final SftpServerConfig config;
         try {
@@ -551,8 +590,17 @@ public class FtpController {
         }
     }
 
+    private void unregisterFtpStopReceiver() {
+        BroadcastReceiver receiver = ftpStopReceiver;
+        ftpStopReceiver = null;
+        if (receiver != null) {
+            try { activity.unregisterReceiver(receiver); } catch (Exception ignored) {}
+        }
+    }
+
     public void close() {
         closed = true;
+        unregisterFtpStopReceiver();
         for (IEZFtpClient client : clients) client.release();
         clients.clear();
         sessionProfiles.clear();

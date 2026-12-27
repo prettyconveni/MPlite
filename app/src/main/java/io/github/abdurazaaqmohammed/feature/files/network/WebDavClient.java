@@ -37,12 +37,26 @@ import okio.BufferedSink;
 
 public final class WebDavClient implements RemoteClient {
     private static final String DAV = "DAV:";
-    private static final OkHttpClient PROBE_HTTP = new OkHttpClient.Builder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build();
+    private static volatile OkHttpClient probeHttp;
+
+    private static OkHttpClient probeHttp() {
+        OkHttpClient client = probeHttp;
+        if (client == null) {
+            synchronized (WebDavClient.class) {
+                client = probeHttp;
+                if (client == null) {
+                    client = new OkHttpClient.Builder()
+                            .connectTimeout(8, TimeUnit.SECONDS)
+                            .readTimeout(8, TimeUnit.SECONDS)
+                            .followRedirects(true)
+                            .followSslRedirects(false)
+                            .build();
+                    probeHttp = client;
+                }
+            }
+        }
+        return client;
+    }
     private static final RequestBody PROPERTIES = RequestBody.create(
             "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop>"
                     + "<d:resourcetype/><d:getcontentlength/><d:getlastmodified/>"
@@ -101,10 +115,8 @@ public final class WebDavClient implements RemoteClient {
         HttpUrl url;
         try { url = HttpUrl.get(address); } catch (Exception invalid) { return false; }
         Request request = new Request.Builder().url(url).method("OPTIONS", null).build();
-        try (Response response = PROBE_HTTP.newCall(request).execute()) {
-            int code = response.code();
-            if (response.header("DAV") != null) return true;
-            return code == 200 || code == 207 || code == 405;
+        try (Response response = probeHttp().newCall(request).execute()) {
+            return response.header("DAV") != null || response.code() == 207;
         } catch (Exception offline) {
             return false;
         }
@@ -210,14 +222,31 @@ public final class WebDavClient implements RemoteClient {
                 HttpUrl next = location == null ? null : request.url().resolve(location);
                 if (request.body() != null && request.body().isOneShot())
                     throw new IOException("Upload redirected; use the canonical collection URL before retrying");
-                if (redirects >= 5 || next == null || !next.scheme().equals(root.scheme())
-                        || !next.host().equals(root.host()) || next.port() != root.port()
-                        || !next.username().isEmpty() || !next.password().isEmpty()
-                        || next.query() != null || next.fragment() != null
-                        || !next.encodedPath().startsWith(root.encodedPath()))
+                if (redirects >= 5 || next == null
+                        || !next.username().isEmpty() || !next.password().isEmpty())
                     throw new IOException("Unsafe or excessive WebDAV redirect; use the canonical collection URL");
-                // Preserve PROPFIND/MOVE/PUT instead of rewriting them to GET.
-                request = request.newBuilder().url(next).build();
+                boolean sameOrigin = next.scheme().equals(root.scheme())
+                        && next.host().equals(root.host()) && next.port() == root.port();
+                boolean isGet = "GET".equals(request.method());
+                if (sameOrigin) {
+                    if (next.query() != null || next.fragment() != null
+                            || !next.encodedPath().startsWith(root.encodedPath()))
+                        throw new IOException("Unsafe or excessive WebDAV redirect; use the canonical collection URL");
+                    // Preserve PROPFIND/MOVE/PUT instead of rewriting them to GET.
+                    Request.Builder nextBuilder = request.newBuilder().url(next);
+                    DigestAuth current = digest;
+                    if (current != null && request.header("Authorization") != null) {
+                        nextBuilder.header("Authorization", current.authorization(request.method(), next));
+                    }
+                    request = nextBuilder.build();
+                } else {
+                    boolean schemeAllowed = "https".equals(next.scheme())
+                            || (!"https".equals(root.scheme()) && "http".equals(next.scheme()));
+                    if (!isGet || !schemeAllowed)
+                        throw new IOException("Unsafe or excessive WebDAV redirect; use the canonical collection URL");
+                    // Permit read-only GET redirects to external CDNs without leaking credentials.
+                    request = request.newBuilder().url(next).removeHeader("Authorization").build();
+                }
             } finally {
                 if (!transferred) response.close();
             }
@@ -264,8 +293,6 @@ public final class WebDavClient implements RemoteClient {
             NodeList responses = document.getElementsByTagNameNS(DAV, "response");
             List<RemoteEntry> entries = new ArrayList<>();
             Set<String> seen = new HashSet<>();
-            SimpleDateFormat dateFormat = new SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US);
-            dateFormat.setTimeZone(TimeZone.getTimeZone("GMT"));
             for (int i = 0; i < responses.getLength(); i++) {
                 Element response = (Element) responses.item(i);
                 HttpUrl href = requested.resolve(text(response, "href"));
@@ -298,10 +325,8 @@ public final class WebDavClient implements RemoteClient {
                     catch (NumberFormatException ignored) {}
                     String date = text(propstat, "getlastmodified");
                     if (!date.isEmpty()) {
-                        try {
-                            Date parsed = dateFormat.parse(date);
-                            if (parsed != null) modified = parsed.getTime();
-                        } catch (ParseException ignored) {}
+                        long parsedTime = parseDate(date);
+                        if (parsedTime != 0) modified = parsedTime;
                     }
                 }
                 if (readable && seen.add(path)) entries.add(new RemoteEntry(path, directory, size, modified));
@@ -309,6 +334,26 @@ public final class WebDavClient implements RemoteClient {
             return entries;
         } catch (IOException e) { throw e; }
         catch (Exception e) { throw new IOException("Invalid WebDAV XML", e); }
+    }
+
+    private static long parseDate(String value) {
+        String[] patterns = {
+                "EEE, dd MMM yyyy HH:mm:ss zzz",
+                "EEEE, dd-MMM-yy HH:mm:ss zzz",
+                "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+                "yyyy-MM-dd'T'HH:mm:ss'Z'",
+                "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+                "yyyy-MM-dd'T'HH:mm:ssXXX"
+        };
+        for (String pattern : patterns) {
+            try {
+                SimpleDateFormat format = new SimpleDateFormat(pattern, Locale.US);
+                format.setTimeZone(TimeZone.getTimeZone("GMT"));
+                Date parsed = format.parse(value);
+                if (parsed != null) return parsed.getTime();
+            } catch (ParseException | IllegalArgumentException ignored) {}
+        }
+        return 0;
     }
 
     private static String text(Element element, String name) {

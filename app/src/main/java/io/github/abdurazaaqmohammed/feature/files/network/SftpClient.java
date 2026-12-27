@@ -10,6 +10,7 @@ import com.jcraft.jsch.Session;
 import com.jcraft.jsch.SftpATTRS;
 import com.jcraft.jsch.SftpException;
 import com.jcraft.jsch.SftpStatVFS;
+import com.jcraft.jsch.UIKeyboardInteractive;
 import com.jcraft.jsch.UserInfo;
 
 import java.io.IOException;
@@ -218,6 +219,8 @@ public final class SftpClient implements RemoteClient {
                 opened.setConfig("PreferredAuthentications", "password,keyboard-interactive");
                 // The byte[] overload avoids a long-lived immutable copy of the password.
                 opened.setPassword(password);
+                final String kbPassword = new String(password, StandardCharsets.UTF_8);
+                opened.setUserInfo(new PasswordKeyboardInteractiveUserInfo(kbPassword));
             }
             opened.setTimeout(SOCKET_TIMEOUT_MS);
             opened.connect(CONNECT_TIMEOUT_MS);
@@ -240,6 +243,32 @@ public final class SftpClient implements RemoteClient {
         channel = openedChannel;
         home = openedHome;
         hostKeys = pins;
+    }
+
+    private static final class PasswordKeyboardInteractiveUserInfo
+            implements UserInfo, UIKeyboardInteractive {
+        private final String password;
+
+        PasswordKeyboardInteractiveUserInfo(String password) {
+            this.password = password;
+        }
+
+        @Override public String getPassphrase() { return null; }
+        @Override public String getPassword() { return password; }
+        @Override public boolean promptPassword(String message) { return true; }
+        @Override public boolean promptPassphrase(String message) { return false; }
+        @Override public boolean promptYesNo(String message) { return false; }
+        @Override public void showMessage(String message) {}
+
+        @Override
+        public String[] promptKeyboardInteractive(String destination, String name,
+                                                  String instruction, String[] prompt,
+                                                  boolean[] echo) {
+            if (prompt == null) return null;
+            String[] answers = new String[prompt.length];
+            Arrays.fill(answers, password);
+            return answers;
+        }
     }
 
     /** Maps a key-parsing JSchException to a stable, secret-free message. */
@@ -564,7 +593,7 @@ public final class SftpClient implements RemoteClient {
 
     @Override public synchronized RemoteSpace space() throws IOException {
         try {
-            SftpStatVFS vfs = channel.statVFS(escapeGlob(home));
+            SftpStatVFS vfs = channel.statVFS(home);
             if (vfs == null) return null;
             long fragment = vfs.getFragmentSize();
             if (fragment <= 0) return null;

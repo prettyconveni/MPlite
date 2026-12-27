@@ -15,6 +15,8 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
+import android.view.View;
+import android.widget.ScrollView;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
@@ -61,6 +63,7 @@ public class UpdateUtil {
     private static final String GITHUB_REPO = "prettyconveni/MPlite";
     private static final String GITHUB_RELEASES_API = "https://api.github.com/repos/" + GITHUB_REPO + "/releases";
     private static final String GITHUB_RELEASE_TAG_URL = "https://github.com/" + GITHUB_REPO + "/releases/tag/";
+    private static final String GITHUB_RELEASE_DOWNLOAD_URL = "https://github.com/" + GITHUB_REPO + "/releases/download/";
     private static final String CF_R2_BASE_URL = "https://cf.616241.xyz/";
     private static final String CF_R2_LATEST_JSON = CF_R2_BASE_URL + "latest.json";
     private static final int PROBE_TIMEOUT_MS = 6000;
@@ -151,40 +154,58 @@ public class UpdateUtil {
                 }
                 String filename = release.apkName;
                 String link = release.apkUrl;
-                Markwon markwon = Markwon.create(context);
-
-                DisplayMetrics dm = rss.getDisplayMetrics();
-                MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
-                MaterialTextView tv = new MaterialTextView(builder.getContext());
-                tv.setMaxHeight(dm.heightPixels / 2);
-                markwon.setMarkdown(tv, release.changelog);
-                int p = (int) (16 * dm.density + 0.5f);
-                tv.setPadding(p, p, p, p);
-
+                String tagName = release.tagName;
                 MAIN_HANDLER.post(() -> {
+                    if (context.isFinishing() || context.isDestroyed()) return;
+                    Markwon markwon = Markwon.create(context);
+                    DisplayMetrics dm = rss.getDisplayMetrics();
+                    final int maxChangelogHeight = dm.heightPixels / 2;
+                    MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+                    MaterialTextView tv = new MaterialTextView(builder.getContext());
+                    markwon.setMarkdown(tv, release.changelog);
+                    int p = (int) (16 * dm.density + 0.5f);
+                    tv.setPadding(p, p, p, p);
+                    ScrollView scrollView = new ScrollView(builder.getContext()) {
+                        @Override
+                        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                            int capped = View.MeasureSpec.makeMeasureSpec(maxChangelogHeight, View.MeasureSpec.AT_MOST);
+                            super.onMeasure(widthMeasureSpec, Math.min(heightMeasureSpec, capped));
+                        }
+                    };
+                    scrollView.addView(tv);
                     AlertDialog alertDialog = builder
-                            .setTitle(rss.getString(R.string.new_ver, release.version)).setView(tv)
+                            .setTitle(rss.getString(R.string.new_ver, release.version)).setView(scrollView)
                             .setPositiveButton(rss.getString(R.string.download), (dialog, which) -> {
                                 Extensions.showMessage(context, "正在测速选择最佳下载线路...");
                                 new Thread(() -> {
-                                    RouteResult best = selectFastestDownloadRoute(filename, link);
+                                    RouteResult best = selectFastestDownloadRoute(tagName, filename, link);
                                     MAIN_HANDLER.post(() -> {
+                                        if (context.isFinishing() || context.isDestroyed()) return;
                                         if (best.latencyMs >= 0) {
                                             Extensions.showMessage(context, "已选择线路: " + best.label + " (" + best.latencyMs + "ms)");
                                         } else {
                                             Extensions.showMessage(context, "测速超时，使用备用镜像线路: " + best.label);
                                         }
-                                        DownloadManager.Request request = new DownloadManager.Request(
-                                                Uri.parse(best.url))
-                                                .setTitle(filename).setDescription(filename)
-                                                .setMimeType("application/vnd.android.package-archive")
-                                                .setDestinationInExternalPublicDir(
-                                                        Environment.DIRECTORY_DOWNLOADS, filename)
-                                                .setNotificationVisibility(
-                                                        DownloadManager.Request.VISIBILITY_VISIBLE
-                                                                | DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                                        long downloadId = ((DownloadManager) context.getSystemService(DOWNLOAD_SERVICE)).enqueue(request);
-                                        prefs.edit().putLong(PREF_DOWNLOAD_ID, downloadId).apply();
+                                        DownloadManager manager = (DownloadManager) context.getSystemService(DOWNLOAD_SERVICE);
+                                        if (manager == null) {
+                                            feedback(context, R.string.failed_to_check_for_update);
+                                            return;
+                                        }
+                                        try {
+                                            DownloadManager.Request request = new DownloadManager.Request(
+                                                    Uri.parse(best.url))
+                                                    .setTitle(filename).setDescription(filename)
+                                                    .setMimeType("application/vnd.android.package-archive")
+                                                    .setDestinationInExternalPublicDir(
+                                                            Environment.DIRECTORY_DOWNLOADS, filename)
+                                                    .setNotificationVisibility(
+                                                            DownloadManager.Request.VISIBILITY_VISIBLE
+                                                                    | DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                                            long downloadId = manager.enqueue(request);
+                                            prefs.edit().putLong(PREF_DOWNLOAD_ID, downloadId).apply();
+                                        } catch (Exception e) {
+                                            feedback(context, R.string.failed_to_check_for_update);
+                                        }
                                     });
                                 }).start();
                             })
@@ -219,6 +240,7 @@ public class UpdateUtil {
         for (int i = 0; i < releases.length(); i++) {
             JSONObject release = releases.optJSONObject(i);
             if (release == null) continue;
+            if (release.optBoolean("draft", false) || release.optBoolean("prerelease", false)) continue;
             String tag = release.optString("tag_name", "").trim();
             Matcher tagMatcher = VERSION_TAG.matcher(tag);
             if (!tagMatcher.find()) continue;
@@ -291,9 +313,14 @@ public class UpdateUtil {
         return false;
     }
 
+    private static final Pattern LEADING_DIGITS = Pattern.compile("^(\\d+)");
+
     private static int parseIntSafe(String s) {
+        if (s == null) return 0;
+        Matcher m = LEADING_DIGITS.matcher(s.trim());
+        if (!m.find()) return 0;
         try {
-            return Integer.parseInt(s.replaceAll("[^0-9]", ""));
+            return Integer.parseInt(m.group(1));
         } catch (Exception e) {
             return 0;
         }
@@ -316,13 +343,16 @@ public class UpdateUtil {
     }
 
     @NonNull
-    private static RouteResult selectFastestDownloadRoute(String filename, String rawUrl) {
+    private static RouteResult selectFastestDownloadRoute(String tagName, String filename, String rawUrl) {
+        String r2Url = (rawUrl != null && rawUrl.startsWith(CF_R2_BASE_URL))
+                ? rawUrl : (CF_R2_BASE_URL + filename);
+        String canonicalGithubUrl = GITHUB_RELEASE_DOWNLOAD_URL + tagName + "/" + filename;
         int totalCandidates = DOWNLOAD_MIRRORS.length + 1;
         ExecutorService pool = Executors.newFixedThreadPool(totalCandidates);
         CompletionService<RouteResult> ecs = new ExecutorCompletionService<>(pool);
-        ecs.submit(() -> probeRoute(CF_R2_BASE_URL + filename, "cf.616241.xyz (CF R2)"));
+        ecs.submit(() -> probeRoute(r2Url, "cf.616241.xyz (CF R2)"));
         for (String prefix : DOWNLOAD_MIRRORS) {
-            final String candidateUrl = prefix + rawUrl;
+            final String candidateUrl = prefix + canonicalGithubUrl;
             final String label = prefix.isEmpty() ? "GitHub 直连" : Uri.parse(prefix).getHost();
             ecs.submit(() -> probeRoute(candidateUrl, label));
         }
@@ -356,7 +386,7 @@ public class UpdateUtil {
         } finally {
             pool.shutdownNow();
         }
-        return best != null ? best : new RouteResult("https://gh-proxy.org/" + rawUrl, "gh-proxy.org", -1);
+        return best != null ? best : new RouteResult(r2Url, "cf.616241.xyz (CF R2)", -1);
     }
 
     private static RouteResult probeRoute(String urlStr, String label) {
@@ -365,13 +395,17 @@ public class UpdateUtil {
         try {
             conn = openProbeConnection(urlStr, "HEAD");
             int code = conn.getResponseCode();
-            if (code == HttpURLConnection.HTTP_BAD_METHOD || code == 405) {
+            if (code == 400 || code == 403 || code == HttpURLConnection.HTTP_BAD_METHOD || code == 405) {
                 conn.disconnect();
                 conn = openProbeConnection(urlStr, "GET");
                 conn.setRequestProperty("Range", "bytes=0-0");
                 code = conn.getResponseCode();
             }
             if (code >= 200 && code < 400) {
+                String contentType = conn.getContentType();
+                if (contentType != null && contentType.toLowerCase(java.util.Locale.ROOT).contains("text/html")) {
+                    return null;
+                }
                 return new RouteResult(urlStr, label, SystemClock.elapsedRealtime() - start);
             }
         } catch (Exception ignored) {

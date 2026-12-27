@@ -17,8 +17,12 @@ import android.os.Build;
 import androidx.preference.PreferenceManager;
 
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 
 /**
  * App-update download completion handling extracted from MainActivity.
@@ -32,18 +36,19 @@ public class UpdateController {
         public void onReceive(Context context, Intent intent) {
             long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
 
-            if (id == getDownloadId()) {
+            if (id > 0 && id == getDownloadId()) {
                 setDownloadId(-1);
                 DownloadManager.Query query = new DownloadManager.Query();
                 query.setFilterById(id);
                 DownloadManager downloadManager = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
+                if (downloadManager == null) return;
                 try (Cursor cursor = downloadManager.query(query)) {
-                    if (cursor.moveToFirst()) {
+                    if (cursor != null && cursor.moveToFirst()) {
                         int columnIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS);
                         if (DownloadManager.STATUS_SUCCESSFUL == cursor.getInt(columnIndex)) {
                             int columnIndex1 = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI);
                             String fileUri = cursor.getString(columnIndex1);
-                            promptInstallDownloadedUpdate(fileUri);
+                            promptInstallDownloadedUpdate(id, fileUri);
                         }
                     }
                 } catch (Exception e) {
@@ -80,7 +85,7 @@ public class UpdateController {
         try {
             if (Build.VERSION.SDK_INT > 32) {
                 activity.registerReceiver(onDownloadComplete, new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-                        Context.RECEIVER_NOT_EXPORTED);
+                        Context.RECEIVER_EXPORTED);
             } else {
                 activity.registerReceiver(onDownloadComplete, new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE));
             }
@@ -101,15 +106,16 @@ public class UpdateController {
         if (downloadId == -1) return;
         try {
             DownloadManager downloadManager = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
+            if (downloadManager == null) return;
             DownloadManager.Query query = new DownloadManager.Query();
             query.setFilterById(downloadId);
             try (Cursor cursor = downloadManager.query(query)) {
-                if (cursor.moveToFirst()) {
+                if (cursor != null && cursor.moveToFirst()) {
                     int statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS);
                     if (DownloadManager.STATUS_SUCCESSFUL == cursor.getInt(statusIndex)) {
                         setDownloadId(-1);
                         int uriIndex = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI);
-                        promptInstallDownloadedUpdate(cursor.getString(uriIndex));
+                        promptInstallDownloadedUpdate(downloadId, cursor.getString(uriIndex));
                     } else if (DownloadManager.STATUS_FAILED == cursor.getInt(statusIndex)) {
                         setDownloadId(-1);
                     }
@@ -121,11 +127,15 @@ public class UpdateController {
         }
     }
 
-    private void promptInstallDownloadedUpdate(String fileUri) {
+    private void promptInstallDownloadedUpdate(long downloadId, String fileUri) {
         try {
             File apkFile = null;
             if (fileUri != null && !fileUri.isEmpty()) {
                 Uri uri = Uri.parse(fileUri);
+                if ("content".equals(uri.getScheme())) {
+                    copyContentUpdateAndInstall(uri);
+                    return;
+                }
                 if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
                     apkFile = new File(uri.getPath());
                 } else if (uri.getScheme() == null) {
@@ -140,5 +150,32 @@ public class UpdateController {
         } catch (Exception e) {
             feedback(e.toString());
         }
+    }
+
+    private void copyContentUpdateAndInstall(Uri uri) {
+        AppExecutors.io().execute(() -> {
+            File staged = new File(activity.getCacheDir(), "update_download.apk");
+            try (InputStream in = activity.getContentResolver().openInputStream(uri)) {
+                if (in == null) {
+                    AppExecutors.runOnUiIfAlive(activity, () -> feedback(R.string.file_no_longer_available));
+                    return;
+                }
+                try (OutputStream out = new FileOutputStream(staged)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, read);
+                    }
+                    out.flush();
+                }
+                if (!staged.isFile() || staged.length() == 0) {
+                    AppExecutors.runOnUiIfAlive(activity, () -> feedback(R.string.file_no_longer_available));
+                    return;
+                }
+                AppExecutors.runOnUiIfAlive(activity, () -> InstallUtil.installApkWithDialog(activity, staged));
+            } catch (Exception e) {
+                AppExecutors.runOnUiIfAlive(activity, () -> feedback(e.toString()));
+            }
+        });
     }
 }

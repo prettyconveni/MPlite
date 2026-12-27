@@ -19,6 +19,8 @@ public class FontPreviewDialogInvariantTest {
 
     private static final String FILE_OPENER =
             "app/src/main/java/io/github/abdurazaaqmohammed/feature/files/FileOpener.java";
+    private static final String SHELL_SCRIPT_DIALOG =
+            "app/src/main/java/io/github/abdurazaaqmohammed/feature/system/ShellScriptLaunchDialog.java";
     private static final String FONT_PREVIEW_STRINGS =
             "app/src/main/res/values/strings_font_preview.xml";
 
@@ -88,15 +90,16 @@ public class FontPreviewDialogInvariantTest {
 
     @Test
     public void shellScriptDialogKeepsWaveCTheming() throws Exception {
-        String source = readRepoText(FILE_OPENER);
-        String shell = segment(source, "public void showShellScriptDialog(",
+        String opener = readRepoText(FILE_OPENER);
+        String delegator = segment(opener, "public void showShellScriptDialog(",
                 "private void importSignature(");
+        assertTrue("FileOpener must delegate shell script dialog to ShellScriptLaunchDialog",
+                delegator.contains("ShellScriptLaunchDialog.show("));
 
+        String shell = readRepoText(SHELL_SCRIPT_DIALOG);
+        assertTrue("Shell dialog must use BaseDialog.builder", shell.contains("BaseDialog.builder(context)"));
         assertTrue("Shell dialog must keep builder context", shell.contains("builder.getContext()"));
-        assertTrue("Shell dialog must keep the shared Material check box",
-                shell.contains("MpFields.checkBox(dialogContext"));
-        assertTrue("Shell dialog must keep MaterialCheckBox",
-                shell.contains("MaterialCheckBox rootBox"));
+        assertTrue("Shell dialog must keep MaterialCheckBox", shell.contains("MaterialCheckBox"));
     }
 
     private static String segment(String source, String startMarker, String endMarker) {

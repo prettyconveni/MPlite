@@ -49,6 +49,7 @@ import com.google.android.material.textfield.TextInputEditText;
 import java.io.File;
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -58,10 +59,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.apk.installerx.MPliteInstallerXBridge;
@@ -107,7 +111,13 @@ public final class GopeedDownloaderActivity extends BaseActivity
     private TabLayout tabs;
     private SwipeRefreshLayout swipeRefresh;
     private RecyclerView recyclerView;
+    private static final Pattern RFC3339_PATTERN = Pattern.compile(
+            "^(\\d{4})-(\\d{2})-(\\d{2})[T ](\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,9}))?(Z|[+-]\\d{2}:?\\d{2})?$");
+
     private View emptyView;
+    private TextView emptyTitleView;
+    private TextView emptySubtitleView;
+    private View emptyActionsView;
     private ExtendedFloatingActionButton fabAdd;
     private TaskAdapter adapter;
 
@@ -182,6 +192,13 @@ public final class GopeedDownloaderActivity extends BaseActivity
         swipeRefresh = findViewById(R.id.gopeed_swipe);
         recyclerView = findViewById(R.id.gopeed_list);
         emptyView = findViewById(R.id.gopeed_empty);
+        emptyTitleView = findViewById(R.id.gopeed_empty_title);
+        emptySubtitleView = findViewById(R.id.gopeed_empty_subtitle);
+        MaterialButton emptyNewBtn = findViewById(R.id.gopeed_empty_btn_new);
+        MaterialButton emptyTorBtn = findViewById(R.id.gopeed_empty_btn_torrent);
+        if (emptyNewBtn != null && emptyNewBtn.getParent() instanceof View) {
+            emptyActionsView = (View) emptyNewBtn.getParent();
+        }
         fabAdd = findViewById(R.id.gopeed_fab_add);
 
         toolbar.setTitle(R.string.mplite_download_label);
@@ -235,8 +252,6 @@ public final class GopeedDownloaderActivity extends BaseActivity
             GopeedDialogs.showCreateDownloadDialog(this, initialInput, null, null, false);
         });
 
-        MaterialButton emptyNewBtn = findViewById(R.id.gopeed_empty_btn_new);
-        MaterialButton emptyTorBtn = findViewById(R.id.gopeed_empty_btn_torrent);
         if (emptyNewBtn != null) {
             emptyNewBtn.setOnClickListener(v -> {
                 String initialInput = readClipboardForCreate();
@@ -356,9 +371,27 @@ public final class GopeedDownloaderActivity extends BaseActivity
             selStart.setOnClickListener(v -> {
                 List<String> ids = new ArrayList<>(selectedIds);
                 if (ids.isEmpty()) return;
-                runAction(() -> {
-                    for (String id : ids) GopeedEngine.get().continueTask(this, id);
-                }, null);
+                submitIo(() -> {
+                    int ok = 0;
+                    int fail = 0;
+                    for (String id : ids) {
+                        try {
+                            GopeedEngine.get().continueTask(this, id);
+                            ok++;
+                        } catch (Throwable ignored) {
+                            fail++;
+                        }
+                    }
+                    final int finalOk = ok;
+                    final int finalFail = fail;
+                    mainHandler.post(() -> {
+                        if (isUiDead()) return;
+                        String msg = getString(R.string.gopeed_action_resume) + ": " + finalOk
+                                + (finalFail > 0 ? " · " + getString(R.string.gopeed_status_error) + ": " + finalFail : "");
+                        showToast(msg);
+                        refreshTasks(true);
+                    });
+                });
                 exitSelectionMode();
             });
         }
@@ -366,9 +399,27 @@ public final class GopeedDownloaderActivity extends BaseActivity
             selPause.setOnClickListener(v -> {
                 List<String> ids = new ArrayList<>(selectedIds);
                 if (ids.isEmpty()) return;
-                runAction(() -> {
-                    for (String id : ids) GopeedEngine.get().pauseTask(this, id);
-                }, null);
+                submitIo(() -> {
+                    int ok = 0;
+                    int fail = 0;
+                    for (String id : ids) {
+                        try {
+                            GopeedEngine.get().pauseTask(this, id);
+                            ok++;
+                        } catch (Throwable ignored) {
+                            fail++;
+                        }
+                    }
+                    final int finalOk = ok;
+                    final int finalFail = fail;
+                    mainHandler.post(() -> {
+                        if (isUiDead()) return;
+                        String msg = getString(R.string.gopeed_action_pause) + ": " + finalOk
+                                + (finalFail > 0 ? " · " + getString(R.string.gopeed_status_error) + ": " + finalFail : "");
+                        showToast(msg);
+                        refreshTasks(true);
+                    });
+                });
                 exitSelectionMode();
             });
         }
@@ -545,9 +596,29 @@ public final class GopeedDownloaderActivity extends BaseActivity
             showToast(getString(R.string.gopeed_no_failed_tasks));
             return;
         }
-        runAction(() -> {
-            for (String id : failedIds) GopeedEngine.get().continueTask(this, id);
-        }, getString(R.string.gopeed_retried_failed, failedIds.size()));
+        submitIo(() -> {
+            int ok = 0;
+            int fail = 0;
+            for (String id : failedIds) {
+                try {
+                    GopeedEngine.get().continueTask(this, id);
+                    ok++;
+                } catch (Throwable ignored) {
+                    fail++;
+                }
+            }
+            final int finalOk = ok;
+            final int finalFail = fail;
+            mainHandler.post(() -> {
+                if (isUiDead()) return;
+                String msg = finalFail == 0
+                        ? getString(R.string.gopeed_retried_failed, finalOk)
+                        : (getString(R.string.gopeed_retried_failed, finalOk)
+                        + " · " + getString(R.string.gopeed_status_error) + ": " + finalFail);
+                showToast(msg);
+                refreshTasks(true);
+            });
+        });
     }
 
     private void clearCompletedTasks() {
@@ -679,6 +750,7 @@ public final class GopeedDownloaderActivity extends BaseActivity
         long totalUlSpeed = 0L;
         int activeCount = 0;
         int runningCount = 0;
+        int waitingCount = 0;
         int doneCount = 0;
         int errorCount = 0;
 
@@ -691,6 +763,8 @@ public final class GopeedDownloaderActivity extends BaseActivity
                 if (item.isRunning()) {
                     runningCount++;
                     totalDlSpeed += item.getSpeed();
+                } else if (item.isActive()) {
+                    waitingCount++;
                 }
                 if (item.isError()) {
                     errorCount++;
@@ -714,7 +788,7 @@ public final class GopeedDownloaderActivity extends BaseActivity
             dashUlSpeed.setVisibility(View.GONE);
         }
 
-        hasActiveTasks = runningCount > 0;
+        hasActiveTasks = runningCount > 0 || waitingCount > 0 || totalUlSpeed > 0L;
         if (runningCount > 0) {
             dashSummary.setText(getString(R.string.gopeed_dash_active_summary,
                     runningCount, doneCount, GopeedPrefs.getConnections(this)));
@@ -741,8 +815,10 @@ public final class GopeedDownloaderActivity extends BaseActivity
             filtered.add(item);
         }
 
-        if (sortMode == GopeedPrefs.SORT_OLDEST) {
-            Collections.reverse(filtered);
+        if (sortMode == GopeedPrefs.SORT_NEWEST) {
+            filtered.sort((a, b) -> compareCreatedAt(b, a));
+        } else if (sortMode == GopeedPrefs.SORT_OLDEST) {
+            filtered.sort(GopeedDownloaderActivity::compareCreatedAt);
         } else if (sortMode == GopeedPrefs.SORT_NAME) {
             filtered.sort(Comparator.comparing(a -> a.getDisplayName().toLowerCase(Locale.ROOT)));
         } else if (sortMode == GopeedPrefs.SORT_SIZE) {
@@ -754,10 +830,96 @@ public final class GopeedDownloaderActivity extends BaseActivity
         visibleTasks.clear();
         visibleTasks.addAll(filtered);
         adapter.submit(filtered);
-        emptyView.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
+        boolean isEmpty = filtered.isEmpty();
+        emptyView.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
+        if (isEmpty && emptyTitleView != null && emptySubtitleView != null) {
+            if (!TextUtils.isEmpty(searchQuery)) {
+                emptyTitleView.setText(R.string.no_matches_found);
+                emptySubtitleView.setText(searchQuery);
+                if (emptyActionsView != null) emptyActionsView.setVisibility(View.GONE);
+            } else {
+                emptyTitleView.setText(R.string.gopeed_empty_title);
+                emptySubtitleView.setText(R.string.gopeed_empty_subtitle);
+                if (emptyActionsView != null) emptyActionsView.setVisibility(View.VISIBLE);
+            }
+        }
+    }
+
+    private static int compareCreatedAt(@NonNull GopeedModels.TaskItem a, @NonNull GopeedModels.TaskItem b) {
+        long ta = parseCreatedAtMillis(a.createdAt);
+        long tb = parseCreatedAtMillis(b.createdAt);
+        if (ta != Long.MIN_VALUE && tb != Long.MIN_VALUE && ta != tb) {
+            return Long.compare(ta, tb);
+        }
+        String sa = a.createdAt != null ? a.createdAt : "";
+        String sb = b.createdAt != null ? b.createdAt : "";
+        int cmp = sa.compareTo(sb);
+        if (cmp != 0) return cmp;
+        String ida = a.id != null ? a.id : "";
+        String idb = b.id != null ? b.id : "";
+        return ida.compareTo(idb);
+    }
+
+    private static long parseCreatedAtMillis(@Nullable String raw) {
+        if (TextUtils.isEmpty(raw)) return Long.MIN_VALUE;
+        Matcher m = RFC3339_PATTERN.matcher(raw.trim());
+        if (!m.matches()) return Long.MIN_VALUE;
+        try {
+            int year = Integer.parseInt(m.group(1));
+            int month = Integer.parseInt(m.group(2)) - 1;
+            int day = Integer.parseInt(m.group(3));
+            int hour = Integer.parseInt(m.group(4));
+            int minute = Integer.parseInt(m.group(5));
+            int second = Integer.parseInt(m.group(6));
+            int millis = 0;
+            String frac = m.group(7);
+            if (frac != null && !frac.isEmpty()) {
+                String padded = (frac + "000").substring(0, 3);
+                millis = Integer.parseInt(padded);
+            }
+            String tz = m.group(8);
+            TimeZone zone = TimeZone.getTimeZone("UTC");
+            if (tz != null && !"Z".equalsIgnoreCase(tz)) {
+                String cleanTz = tz.contains(":") ? tz : (tz.substring(0, 3) + ":" + tz.substring(3));
+                zone = TimeZone.getTimeZone("GMT" + cleanTz);
+            }
+            Calendar cal = Calendar.getInstance(zone);
+            cal.set(year, month, day, hour, minute, second);
+            cal.set(Calendar.MILLISECOND, millis);
+            return cal.getTimeInMillis();
+        } catch (Throwable ignored) {
+            return Long.MIN_VALUE;
+        }
     }
 
     private void showTaskActionsDialog(@NonNull GopeedModels.TaskItem item) {
+        if (item.isDone()) {
+            submitIo(() -> {
+                String path = item.getResolvedFilePath();
+                boolean isFile = false;
+                String fileName = null;
+                if (!TextUtils.isEmpty(path)) {
+                    File f = new File(path);
+                    isFile = f.isFile();
+                    fileName = f.getName();
+                }
+                final String finalPath = path;
+                final boolean finalIsFile = isFile;
+                final String finalFileName = fileName;
+                mainHandler.post(() -> {
+                    if (isUiDead()) return;
+                    presentTaskActionsDialog(item, finalPath, finalIsFile, finalFileName);
+                });
+            });
+            return;
+        }
+        presentTaskActionsDialog(item, null, false, null);
+    }
+
+    private void presentTaskActionsDialog(@NonNull GopeedModels.TaskItem item,
+                                          @Nullable String resolvedPath,
+                                          boolean isResolvedFile,
+                                          @Nullable String resolvedFileName) {
         List<String> labels = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
 
@@ -772,20 +934,19 @@ public final class GopeedDownloaderActivity extends BaseActivity
             actions.add(() -> runAction(() -> GopeedEngine.get().continueTask(this, item.id), null));
         }
 
-        String path = item.getResolvedFilePath();
-        if (item.isDone() && !TextUtils.isEmpty(path)) {
-            File f = new File(path);
-            if (f.isFile() && isApkLike(f.getName())) {
+        if (item.isDone() && !TextUtils.isEmpty(resolvedPath)) {
+            File f = new File(resolvedPath);
+            if (isResolvedFile && resolvedFileName != null && isApkLike(resolvedFileName)) {
                 labels.add(getString(R.string.gopeed_action_install_apk));
                 actions.add(() -> MPliteInstallerXBridge.installFile(this, f));
-            } else if (f.isFile()) {
+            } else if (isResolvedFile) {
                 labels.add(getString(R.string.gopeed_action_open_file));
                 actions.add(() -> openFileExternally(f));
                 labels.add(getString(R.string.gopeed_action_share));
                 actions.add(() -> shareFileExternally(f));
             }
-            labels.add(getString(R.string.gopeed_action_locate));
-            actions.add(() -> locateInFileManager(path));
+            labels.add(getString(R.string.shared_entry_locate));
+            actions.add(() -> locateInFileManager(resolvedPath));
         } else if (!TextUtils.isEmpty(item.getSaveDir())) {
             labels.add(getString(R.string.gopeed_action_locate_dir));
             actions.add(() -> locateInFileManager(item.getSaveDir()));
@@ -1172,28 +1333,80 @@ public final class GopeedDownloaderActivity extends BaseActivity
             meta.setText(dlStr + " / " + totalStr + multiSuffix);
 
             int percent = item.getProgressPercent();
-            if (item.isDone()) {
-                progress.setVisibility(View.GONE);
-                badgeStatus.setText(R.string.gopeed_status_done);
+            String extractStatus = (item.progress != null && item.progress.extractStatus != null)
+                    ? item.progress.extractStatus.trim() : "";
+            boolean isExtracting = "extracting".equalsIgnoreCase(extractStatus)
+                    || "running".equalsIgnoreCase(extractStatus);
+            boolean isExtractError = "error".equalsIgnoreCase(extractStatus)
+                    || "failed".equalsIgnoreCase(extractStatus);
+            int extractProgress = item.progress != null ? item.progress.extractProgress : 0;
+
+            if (isExtracting) {
+                progress.setVisibility(View.VISIBLE);
+                progress.setIndicatorColor(colorPrimary);
+                if (extractProgress > 0) {
+                    progress.setIndeterminate(false);
+                    progress.setProgressCompat(Math.min(100, extractProgress), false);
+                } else if (!progress.isIndeterminate()) {
+                    progress.setVisibility(View.INVISIBLE);
+                    progress.setIndeterminate(true);
+                    progress.setVisibility(View.VISIBLE);
+                }
+                badgeStatus.setText(R.string.op_extracting);
                 badgeStatus.setBackgroundTintList(ColorStateList.valueOf(colorPrimaryContainer));
                 badgeStatus.setTextColor(colorOnPrimaryContainer);
-                statusLeft.setText(item.getSaveDir() != null ? item.getSaveDir() : getString(R.string.gopeed_status_done));
-                statusRight.setText(total > 0 ? totalStr : dlStr);
+                statusLeft.setText(getString(R.string.extracting, displayName));
+                statusRight.setText(extractProgress > 0 ? (Math.min(100, extractProgress) + "%") : "");
                 statusRight.setTextColor(colorPrimary);
+                btnPrimary.setImageResource(R.drawable.folder_24px);
+                btnPrimary.setOnClickListener(v -> {
+                    String dir = item.getSaveDir();
+                    if (!TextUtils.isEmpty(dir)) {
+                        locateInFileManager(dir);
+                    }
+                });
+            } else if (item.isDone()) {
+                if (isExtractError) {
+                    progress.setVisibility(View.VISIBLE);
+                    progress.setIndeterminate(false);
+                    progress.setProgressCompat(100, false);
+                    progress.setIndicatorColor(colorError);
+                    badgeStatus.setText(R.string.gopeed_status_error);
+                    badgeStatus.setBackgroundTintList(ColorStateList.valueOf(colorErrorContainer));
+                    badgeStatus.setTextColor(colorOnErrorContainer);
+                    statusLeft.setText(getString(R.string.op_extracting) + " · " + getString(R.string.gopeed_status_error));
+                } else {
+                    progress.setVisibility(View.GONE);
+                    badgeStatus.setText(R.string.gopeed_status_done);
+                    badgeStatus.setBackgroundTintList(ColorStateList.valueOf(colorPrimaryContainer));
+                    badgeStatus.setTextColor(colorOnPrimaryContainer);
+                    statusLeft.setText(item.getSaveDir() != null ? item.getSaveDir() : getString(R.string.gopeed_status_done));
+                }
+                statusRight.setText(total > 0 ? totalStr : dlStr);
+                statusRight.setTextColor(isExtractError ? colorError : colorPrimary);
                 btnPrimary.setImageResource(isApkLike(displayName)
                         ? R.drawable.baseline_open_in_new_24
                         : R.drawable.folder_24px);
-                btnPrimary.setOnClickListener(v -> {
+                btnPrimary.setOnClickListener(v -> submitIo(() -> {
                     String path = item.getResolvedFilePath();
+                    boolean isApkFile = false;
+                    File targetFile = null;
                     if (!TextUtils.isEmpty(path)) {
-                        File f = new File(path);
-                        if (f.isFile() && isApkLike(f.getName())) {
-                            MPliteInstallerXBridge.installFile(GopeedDownloaderActivity.this, f);
-                        } else {
-                            locateInFileManager(path);
-                        }
+                        targetFile = new File(path);
+                        isApkFile = targetFile.isFile() && isApkLike(targetFile.getName());
                     }
-                });
+                    final String finalPath = path;
+                    final boolean finalIsApkFile = isApkFile;
+                    final File finalTargetFile = targetFile;
+                    mainHandler.post(() -> {
+                        if (isUiDead() || TextUtils.isEmpty(finalPath)) return;
+                        if (finalIsApkFile && finalTargetFile != null) {
+                            MPliteInstallerXBridge.installFile(GopeedDownloaderActivity.this, finalTargetFile);
+                        } else {
+                            locateInFileManager(finalPath);
+                        }
+                    });
+                }));
             } else {
                 progress.setVisibility(View.VISIBLE);
                 if (percent >= 0) {

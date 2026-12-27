@@ -92,7 +92,7 @@ public final class TerminalPrefs {
             new ThemeSpec(
                     "tokyo_night", "Tokyo Night",
                     0xFF1A1B26, 0xFF16161E, 0xFF24283B,
-                    0xFFC0CAF5, 0xFF787C99, 0xFF7AA2F7, 0xFFC0CAF5, 0xFF292E42,
+                    0xFFC0CAF5, 0xFF9AA5CE, 0xFF7AA2F7, 0xFFC0CAF5, 0xFF292E42,
                     false,
                     new String[]{
                             "#15161E", "#F7768E", "#9ECE6A", "#E0AF68",
@@ -104,7 +104,7 @@ public final class TerminalPrefs {
             new ThemeSpec(
                     "one_dark", "One Dark Pro",
                     0xFF1E2127, 0xFF181A1F, 0xFF282C34,
-                    0xFFABB2BF, 0xFF7F848E, 0xFF61AFEF, 0xFF528BFF, 0xFF333842,
+                    0xFFABB2BF, 0xFF9DA5B4, 0xFF61AFEF, 0xFF528BFF, 0xFF333842,
                     false,
                     new String[]{
                             "#1E2127", "#E06C75", "#98C379", "#D19A66",
@@ -128,7 +128,7 @@ public final class TerminalPrefs {
             new ThemeSpec(
                     "matrix", "Matrix OLED",
                     0xFF000000, 0xFF0A0F0A, 0xFF122014,
-                    0xFF9BFF9B, 0xFF4D8A55, 0xFF00E676, 0xFF00E676, 0xFF1A331D,
+                    0xFF9BFF9B, 0xFF6BBF73, 0xFF00E676, 0xFF00E676, 0xFF1A331D,
                     false,
                     new String[]{
                             "#000000", "#FF5252", "#00E676", "#FFD740",

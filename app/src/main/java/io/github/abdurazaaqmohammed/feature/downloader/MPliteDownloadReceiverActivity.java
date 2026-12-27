@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.text.TextUtils;
@@ -139,8 +140,8 @@ public final class MPliteDownloadReceiverActivity extends AppCompatActivity {
         if (data != null) {
             String scheme = data.getScheme();
             if ("file".equalsIgnoreCase(scheme)) {
-                String path = data.getPath();
-                if (!TextUtils.isEmpty(path)) return path;
+                String safePath = validateExternalTorrentPath(data.getPath());
+                if (!TextUtils.isEmpty(safePath)) return safePath;
             } else if (!"content".equalsIgnoreCase(scheme)) {
                 String raw = data.toString();
                 if (!TextUtils.isEmpty(raw)) {
@@ -175,20 +176,96 @@ public final class MPliteDownloadReceiverActivity extends AppCompatActivity {
         return null;
     }
 
-    @NonNull
-    private static String normalizeSpecialScheme(@NonNull String raw) {
-        if (raw.toLowerCase(Locale.ROOT).startsWith("thunder://")) {
+    @Nullable
+    private String validateExternalTorrentPath(@Nullable String path) {
+        if (TextUtils.isEmpty(path)) return null;
+        String trimmed = path.trim();
+        if (!trimmed.toLowerCase(Locale.ROOT).endsWith(".torrent")) {
+            return null;
+        }
+        try {
+            File file = new File(trimmed);
+            String canonical = file.getCanonicalPath();
+            String canonicalLower = canonical.toLowerCase(Locale.ROOT);
+            if (!canonicalLower.endsWith(".torrent")) {
+                return null;
+            }
+            if (canonicalLower.startsWith("/data/data/")
+                    || canonicalLower.startsWith("/data/user/")
+                    || canonicalLower.startsWith("/data/user_de/")) {
+                return null;
+            }
+            File dataDir = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                    ? getDataDir()
+                    : (getApplicationInfo() != null && !TextUtils.isEmpty(getApplicationInfo().dataDir)
+                    ? new File(getApplicationInfo().dataDir)
+                    : null);
+            if (dataDir != null) {
+                String privateRoot = dataDir.getCanonicalPath();
+                if (!privateRoot.endsWith(File.separator)) {
+                    privateRoot = privateRoot + File.separator;
+                }
+                if (canonical.equals(dataDir.getCanonicalPath()) || canonical.startsWith(privateRoot)) {
+                    return null;
+                }
+            }
+            return canonical;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static boolean hasAllowedDownloadScheme(@NonNull String url) {
+        String lower = url.toLowerCase(Locale.ROOT);
+        return lower.startsWith("http://")
+                || lower.startsWith("https://")
+                || lower.startsWith("ftp://")
+                || lower.startsWith("magnet:")
+                || lower.startsWith("ed2k://");
+    }
+
+    @Nullable
+    static String normalizeSpecialScheme(@NonNull String raw) {
+        return normalizeSpecialScheme(raw, 0);
+    }
+
+    @Nullable
+    private static String normalizeSpecialScheme(@NonNull String raw, int depth) {
+        if (depth > 2) return null;
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) return null;
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("thunder://")) {
             try {
-                String b64 = raw.substring("thunder://".length()).trim();
+                String b64 = trimmed.substring("thunder://".length()).trim();
                 byte[] decoded = Base64.decode(b64, Base64.DEFAULT);
                 String str = new String(decoded, StandardCharsets.UTF_8);
                 if (str.startsWith("AA") && str.endsWith("ZZ") && str.length() > 4) {
-                    return str.substring(2, str.length() - 2);
+                    String inner = str.substring(2, str.length() - 2).trim();
+                    return hasAllowedDownloadScheme(inner) ? inner : null;
                 }
             } catch (Throwable ignored) {
             }
+            return null;
         }
-        return raw;
+        if (lower.startsWith("gopeed://")) {
+            try {
+                Uri deepUri = Uri.parse(trimmed);
+                String inner = deepUri.getQueryParameter("url");
+                if (TextUtils.isEmpty(inner)) inner = deepUri.getQueryParameter("uri");
+                if (TextUtils.isEmpty(inner)) inner = deepUri.getQueryParameter("link");
+                if (TextUtils.isEmpty(inner)) inner = deepUri.getQueryParameter("target");
+                if (!TextUtils.isEmpty(inner)) {
+                    String normalized = normalizeSpecialScheme(inner.trim(), depth + 1);
+                    if (!TextUtils.isEmpty(normalized) && hasAllowedDownloadScheme(normalized)) {
+                        return normalized;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            return null;
+        }
+        return trimmed;
     }
 
     private static void cleanupOldTorrents(@NonNull File dir) {
@@ -294,7 +371,10 @@ public final class MPliteDownloadReceiverActivity extends AppCompatActivity {
             if (!TextUtils.isEmpty(val)) {
                 String trimmed = val.trim();
                 if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
-                    return trimmed;
+                    String sanitized = GopeedModels.sanitizeFileName(trimmed);
+                    if (!sanitized.isEmpty()) {
+                        return sanitized;
+                    }
                 }
             }
         }

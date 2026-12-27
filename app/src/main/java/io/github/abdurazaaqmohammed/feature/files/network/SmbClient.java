@@ -36,9 +36,9 @@ import javax.net.SocketFactory;
 
 public final class SmbClient implements RemoteClient {
     private final SMBClient client;
-    private Connection connection;
-    private Session session;
-    private DiskShare share;
+    private volatile Connection connection;
+    private volatile Session session;
+    private volatile DiskShare share;
 
     public SmbClient(String host, int port, String shareName, String username,
                      String password, String domain) throws IOException {
@@ -66,7 +66,7 @@ public final class SmbClient implements RemoteClient {
         SmbConfig base = SmbConfig.builder().withTimeout(60, TimeUnit.SECONDS)
                 .withSocketFactory(new TimedSocketFactory(SocketFactory.getDefault(), 20000))
                 .withSoTimeout(20000).build();
-        List<Factory.Named<Authenticator>> authenticators = base.getSupportedAuthenticators();
+        List<Factory.Named<Authenticator>> authenticators = new ArrayList<>(base.getSupportedAuthenticators());
         authenticators.add(0, new AnonymousNtlmAuthenticator.Factory());
         return SmbConfig.builder(base).withAuthenticators(authenticators).build();
     }
@@ -95,9 +95,13 @@ public final class SmbClient implements RemoteClient {
                 if (name.equals(".") || name.equals("..")) continue;
                 // Reparse points may escape the share or introduce recursion cycles.
                 if ((entry.getFileAttributes() & FileAttributes.FILE_ATTRIBUTE_REPARSE_POINT.getValue()) != 0) continue;
-                result.add(new RemoteEntry(RemotePath.child(directory, name),
-                        (entry.getFileAttributes() & FileAttributes.FILE_ATTRIBUTE_DIRECTORY.getValue()) != 0,
-                        entry.getEndOfFile(), entry.getLastWriteTime().toEpochMillis()));
+                try {
+                    result.add(new RemoteEntry(RemotePath.child(directory, name),
+                            (entry.getFileAttributes() & FileAttributes.FILE_ATTRIBUTE_DIRECTORY.getValue()) != 0,
+                            entry.getEndOfFile(), entry.getLastWriteTime().toEpochMillis()));
+                } catch (IllegalArgumentException invalidName) {
+                    // Skip server entries whose names cannot be represented safely.
+                }
             }
             return result;
         } catch (Exception e) { throw error(e); }
@@ -110,7 +114,7 @@ public final class SmbClient implements RemoteClient {
             FileAllInformation info = share.getFileInformation(p);
             if ((info.getBasicInformation().getFileAttributes() & FileAttributes.FILE_ATTRIBUTE_REPARSE_POINT.getValue()) != 0)
                 throw new IOException("SMB reparse points are not supported");
-            return new RemoteEntry(path, info.getStandardInformation().isDirectory(),
+            return new RemoteEntry(RemotePath.normalize(path), info.getStandardInformation().isDirectory(),
                     info.getStandardInformation().getEndOfFile(), info.getBasicInformation().getLastWriteTime().toEpochMillis());
         } catch (SMBApiException e) {
             if (isMissing(e.getStatusCode())) return null;

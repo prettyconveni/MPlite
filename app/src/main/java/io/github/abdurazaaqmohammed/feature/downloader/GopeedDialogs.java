@@ -44,6 +44,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -65,7 +67,7 @@ import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
 final class GopeedDialogs {
 
     private static final Pattern BATCH_URL_PATTERN = Pattern.compile(
-            "(?i)(?:https?|ftp|magnet|ed2k):[^\\s<>\"'\\u4e00-\\u9fa5]+");
+            "(?i)(?:https?|ftp|magnet|ed2k|thunder):[^\\s<>\"'\\u4e00-\\u9fa5]+");
 
     interface Host {
         @NonNull
@@ -248,6 +250,32 @@ final class GopeedDialogs {
         freeSpaceTv.setTextColor(MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant, 0));
         root.addView(freeSpaceTv);
 
+        AtomicReference<AlertDialog> createDialogRef = new AtomicReference<>();
+        AtomicBoolean createDialogAlive = new AtomicBoolean(true);
+        AtomicInteger resolveSeq = new AtomicInteger(0);
+        AtomicLong resolvedSizeBytes = new AtomicLong(-1L);
+        AtomicLong lastAvailableBytes = new AtomicLong(-1L);
+
+        Runnable renderFreeSpace = () -> {
+            long avail = lastAvailableBytes.get();
+            long need = resolvedSizeBytes.get();
+            if (avail >= 0L) {
+                freeSpaceTv.setVisibility(View.VISIBLE);
+                boolean insufficient = need > 0L && need > avail;
+                String text = Formatter.formatShortFileSize(ctx, avail) + " free";
+                if (insufficient) {
+                    text += " (< " + Formatter.formatShortFileSize(ctx, need) + ")";
+                }
+                freeSpaceTv.setText(text);
+                int colorAttr = insufficient
+                        ? com.google.android.material.R.attr.colorError
+                        : com.google.android.material.R.attr.colorOnSurfaceVariant;
+                freeSpaceTv.setTextColor(MaterialColors.getColor(ctx, colorAttr, 0));
+            } else {
+                freeSpaceTv.setVisibility(View.GONE);
+            }
+        };
+
         AtomicReference<String> pendingSpacePath = new AtomicReference<>("");
         Runnable updateFreeSpace = () -> {
             String rawDir = textOf(dirInput);
@@ -257,13 +285,14 @@ final class GopeedDialogs {
             host.submitIo(() -> {
                 long avail = queryAvailableBytes(targetPath);
                 mainHandler.post(() -> {
-                    if (host.isUiDead() || !Objects.equals(pendingSpacePath.get(), targetPath)) return;
-                    if (avail >= 0L) {
-                        freeSpaceTv.setVisibility(View.VISIBLE);
-                        freeSpaceTv.setText(Formatter.formatShortFileSize(ctx, avail) + " free");
-                    } else {
-                        freeSpaceTv.setVisibility(View.GONE);
+                    AlertDialog d = createDialogRef.get();
+                    if (!createDialogAlive.get() || host.isUiDead()
+                            || (d != null && !d.isShowing())
+                            || !Objects.equals(pendingSpacePath.get(), targetPath)) {
+                        return;
                     }
+                    lastAvailableBytes.set(avail);
+                    renderFreeSpace.run();
                 });
             });
         };
@@ -467,7 +496,11 @@ final class GopeedDialogs {
             torrentBtn.setVisibility(isBatch ? View.GONE : View.VISIBLE);
             filesContainer.setVisibility(isBatch ? View.GONE : View.VISIBLE);
             if (isBatch) {
+                resolveSeq.incrementAndGet();
+                resolveBtn.setEnabled(true);
                 resolvedIdRef.set(null);
+                resolvedSizeBytes.set(-1L);
+                renderFreeSpace.run();
                 resolveStatus.setVisibility(View.GONE);
             }
         });
@@ -479,7 +512,11 @@ final class GopeedDialogs {
             public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override
             public void afterTextChanged(Editable s) {
+                resolveSeq.incrementAndGet();
+                resolveBtn.setEnabled(true);
                 resolvedIdRef.set(null);
+                resolvedSizeBytes.set(-1L);
+                renderFreeSpace.run();
             }
         };
         urlInput.addTextChangedListener(invalidateResolveWatcher);
@@ -487,7 +524,13 @@ final class GopeedDialogs {
         cookieInput.addTextChangedListener(invalidateResolveWatcher);
         uaInput.addTextChangedListener(invalidateResolveWatcher);
         extraHeadersInput.addTextChangedListener(invalidateResolveWatcher);
-        skipCertCheck.setOnCheckedChangeListener((b, c) -> resolvedIdRef.set(null));
+        skipCertCheck.setOnCheckedChangeListener((b, c) -> {
+            resolveSeq.incrementAndGet();
+            resolveBtn.setEnabled(true);
+            resolvedIdRef.set(null);
+            resolvedSizeBytes.set(-1L);
+            renderFreeSpace.run();
+        });
 
         java.util.function.Function<String, Boolean> applyCurlIfDetected = rawText -> {
             GopeedEngine.ParsedCurl parsed = GopeedEngine.parseCurlCommand(rawText);
@@ -513,6 +556,10 @@ final class GopeedDialogs {
             return true;
         };
 
+        if (!TextUtils.isEmpty(initialUrl) && GopeedEngine.parseCurlCommand(initialUrl) != null) {
+            applyCurlIfDetected.apply(initialUrl);
+        }
+
         Runnable doResolve = () -> {
             String rawUrl = textOf(urlInput);
             if (applyCurlIfDetected.apply(rawUrl)) {
@@ -522,6 +569,7 @@ final class GopeedDialogs {
                 host.showToast(ctx.getString(R.string.gopeed_err_empty_url));
                 return;
             }
+            final int seq = resolveSeq.incrementAndGet();
             resolveBtn.setEnabled(false);
             resolveStatus.setVisibility(View.VISIBLE);
             resolveStatus.setText(R.string.gopeed_resolving);
@@ -533,13 +581,29 @@ final class GopeedDialogs {
                 try {
                     GopeedModels.ResolveResult res = GopeedEngine.get().resolve(ctx, resolveTarget, headers, skipCert);
                     mainHandler.post(() -> {
-                        if (host.isUiDead()) return;
+                        AlertDialog d = createDialogRef.get();
+                        if (!createDialogAlive.get() || host.isUiDead()
+                                || (d != null && !d.isShowing())
+                                || resolveSeq.get() != seq) {
+                            return;
+                        }
                         resolveBtn.setEnabled(true);
                         resolvedIdRef.set(res.id);
                         filesContainer.removeAllViews();
                         fileCheckBoxes.clear();
                         resolvedFiles.clear();
                         if (res.res != null) {
+                            long totalResolvedSize = res.res.size;
+                            if (totalResolvedSize <= 0L && res.res.files != null) {
+                                long sum = 0L;
+                                for (GopeedModels.FileInfo fi : res.res.files) {
+                                    if (fi != null && fi.size > 0L) sum += fi.size;
+                                }
+                                totalResolvedSize = sum;
+                            }
+                            resolvedSizeBytes.set(totalResolvedSize > 0L ? totalResolvedSize : -1L);
+                            renderFreeSpace.run();
+
                             String sizeText = res.res.size > 0
                                     ? Formatter.formatShortFileSize(ctx, res.res.size)
                                     : ctx.getString(R.string.gopeed_unknown_size);
@@ -599,6 +663,8 @@ final class GopeedDialogs {
                                             }
                                         }
                                     }
+                                    resolvedSizeBytes.set(totalBytes > 0L ? totalBytes : -1L);
+                                    renderFreeSpace.run();
                                     summaryTv.setText(ctx.getString(
                                             R.string.gopeed_selected_files_summary,
                                             count, resolvedFiles.size(),
@@ -646,14 +712,21 @@ final class GopeedDialogs {
                     });
                 } catch (Throwable t) {
                     mainHandler.post(() -> {
-                        if (host.isUiDead()) return;
+                        AlertDialog d = createDialogRef.get();
+                        if (!createDialogAlive.get() || host.isUiDead()
+                                || (d != null && !d.isShowing())
+                                || resolveSeq.get() != seq) {
+                            return;
+                        }
                         resolveBtn.setEnabled(true);
                         resolvedIdRef.set(null);
+                        resolvedSizeBytes.set(-1L);
+                        renderFreeSpace.run();
                         resolveStatus.setText(ctx.getString(R.string.gopeed_resolve_failed, safeMsg(t)));
                     });
                 }
             });
-            if (!submitted) {
+            if (!submitted && resolveSeq.get() == seq) {
                 resolveBtn.setEnabled(true);
             }
         };
@@ -661,6 +734,15 @@ final class GopeedDialogs {
         resolveBtn.setOnClickListener(v -> doResolve.run());
         pasteBtn.setOnClickListener(v -> {
             String rawClip = MPliteDownloadReceiverActivity.readClipboardRawText(ctx);
+            boolean isBatch = modeGroup.getCheckedChipId() == batchChip.getId();
+            if (isBatch) {
+                if (!TextUtils.isEmpty(rawClip) && !rawClip.trim().isEmpty()) {
+                    urlInput.setText(rawClip);
+                } else {
+                    host.showToast(ctx.getString(R.string.gopeed_clipboard_no_url));
+                }
+                return;
+            }
             if (applyCurlIfDetected.apply(rawClip)) {
                 return;
             }
@@ -682,6 +764,12 @@ final class GopeedDialogs {
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.gopeed_action_start_download, null)
                 .create();
+        createDialogRef.set(dialog);
+        dialog.setOnDismissListener(d -> {
+            createDialogAlive.set(false);
+            resolveSeq.incrementAndGet();
+            mainHandler.removeCallbacksAndMessages(null);
+        });
 
         dialog.setOnShowListener(d -> {
             DialogUtil.keepButtonsHorizontal(dialog);
@@ -722,14 +810,16 @@ final class GopeedDialogs {
                                     ctx, urls, headers, finalSaveDir, finalConnections, skipCert, autoExtract);
                             mainHandler.post(() -> {
                                 if (host.isUiDead()) return;
-                                if (dialog.isShowing()) dialog.dismiss();
+                                if (createDialogAlive.get() && dialog.isShowing()) {
+                                    dialog.dismiss();
+                                }
                                 host.showToast(ctx.getString(R.string.gopeed_batch_started, count));
                                 host.onTaskCreated();
                             });
                         } catch (Throwable t) {
                             mainHandler.post(() -> {
                                 if (host.isUiDead()) return;
-                                if (dialog.isShowing()) {
+                                if (createDialogAlive.get() && dialog.isShowing()) {
                                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
                                 }
                                 host.showToast(ctx.getString(R.string.gopeed_create_failed, safeMsg(t)));
@@ -752,7 +842,7 @@ final class GopeedDialogs {
                         }
                     }
                     if (selectedFiles.isEmpty()) {
-                        host.showToast(ctx.getString(R.string.gopeed_err_no_file_selected));
+                        host.showToast(ctx.getString(R.string.file_tools_no_files));
                         return;
                     }
                 }
@@ -768,14 +858,14 @@ final class GopeedDialogs {
                                 finalSaveDir, finalConnections, finalSelected, skipCert, autoExtract);
                         mainHandler.post(() -> {
                             if (host.isUiDead()) return;
-                            if (dialog.isShowing()) dialog.dismiss();
+                            if (createDialogAlive.get() && dialog.isShowing()) dialog.dismiss();
                             host.showToast(ctx.getString(R.string.gopeed_task_started));
                             host.onTaskCreated();
                         });
                     } catch (Throwable t) {
                         mainHandler.post(() -> {
                             if (host.isUiDead()) return;
-                            if (dialog.isShowing()) {
+                            if (createDialogAlive.get() && dialog.isShowing()) {
                                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
                             }
                             host.showToast(ctx.getString(R.string.gopeed_create_failed, safeMsg(t)));
@@ -1009,7 +1099,6 @@ final class GopeedDialogs {
             long usedMs = item.getUsedTimeMs();
             if (item.isRunning() || speed > 0L) {
                 sparkline.setVisibility(View.VISIBLE);
-                sparkline.addSample(speed);
             }
             String dlStr = Formatter.formatShortFileSize(ctx, dl);
             String totalStr = total > 0 ? Formatter.formatShortFileSize(ctx, total) : ctx.getString(R.string.gopeed_unknown_size);
@@ -1118,13 +1207,13 @@ final class GopeedDialogs {
                         host.openFileExternally(f);
                     });
                 } else {
-                    btnToggle.setText(R.string.gopeed_action_locate);
+                    btnToggle.setText(R.string.shared_entry_locate);
                     btnToggle.setOnClickListener(v -> {
                         dialog.dismiss();
                         if (!"-".equals(savePath)) host.locateInFileManager(savePath);
                     });
                 }
-                btnOpenOrLocate.setText(R.string.gopeed_action_locate);
+                btnOpenOrLocate.setText(R.string.shared_entry_locate);
                 btnOpenOrLocate.setOnClickListener(v -> {
                     dialog.dismiss();
                     if (!"-".equals(savePath)) host.locateInFileManager(savePath);
@@ -1176,9 +1265,15 @@ final class GopeedDialogs {
                 GopeedModels.TaskItem latest = host.findLatestTask(initialItem.id);
                 if (latest != null) {
                     currentRef.set(latest);
-                    bindUi.run();
                 }
                 GopeedModels.TaskItem cur = currentRef.get();
+                if (cur != null && (cur.isRunning() || cur.getSpeed() > 0L)) {
+                    sparkline.setVisibility(View.VISIBLE);
+                    sparkline.addSample(cur.getSpeed());
+                }
+                if (latest != null) {
+                    bindUi.run();
+                }
                 if (cur != null && (cur.isRunning() || cur.isBitTorrent())) {
                     host.submitIo(() -> {
                         GopeedModels.TaskStats stats = GopeedEngine.get().getTaskStats(ctx, cur.id);
@@ -1476,15 +1571,24 @@ final class GopeedDialogs {
         apiBtnRow.addView(btnStopApi, spLp);
         tabAdv.addView(apiBtnRow);
 
+        AtomicReference<AlertDialog> settingsDialogRef = new AtomicReference<>();
+        AtomicBoolean settingsAlive = new AtomicBoolean(true);
+
         Runnable refreshApiState = () -> host.submitIo(() -> {
             try {
                 String st = GopeedEngine.get().getApiServerState(ctx);
                 mainHandler.post(() -> {
-                    if (!host.isUiDead()) apiStateTv.setText(TextUtils.isEmpty(st) ? "-" : st);
+                    AlertDialog d = settingsDialogRef.get();
+                    if (settingsAlive.get() && !host.isUiDead() && d != null && d.isShowing()) {
+                        apiStateTv.setText(TextUtils.isEmpty(st) ? "-" : st);
+                    }
                 });
             } catch (Throwable t) {
                 mainHandler.post(() -> {
-                    if (!host.isUiDead()) apiStateTv.setText(safeMsg(t));
+                    AlertDialog d = settingsDialogRef.get();
+                    if (settingsAlive.get() && !host.isUiDead() && d != null && d.isShowing()) {
+                        apiStateTv.setText(safeMsg(t));
+                    }
                 });
             }
         });
@@ -1492,11 +1596,17 @@ final class GopeedDialogs {
             try {
                 String st = GopeedEngine.get().startApiServer(ctx);
                 mainHandler.post(() -> {
-                    if (!host.isUiDead()) apiStateTv.setText(st);
+                    AlertDialog d = settingsDialogRef.get();
+                    if (settingsAlive.get() && !host.isUiDead() && d != null && d.isShowing()) {
+                        apiStateTv.setText(st);
+                    }
                 });
             } catch (Throwable t) {
                 mainHandler.post(() -> {
-                    if (!host.isUiDead()) host.showToast(safeMsg(t));
+                    AlertDialog d = settingsDialogRef.get();
+                    if (settingsAlive.get() && !host.isUiDead() && d != null && d.isShowing()) {
+                        host.showToast(safeMsg(t));
+                    }
                 });
             }
         }));
@@ -1504,11 +1614,17 @@ final class GopeedDialogs {
             try {
                 String st = GopeedEngine.get().stopApiServer(ctx);
                 mainHandler.post(() -> {
-                    if (!host.isUiDead()) apiStateTv.setText(st);
+                    AlertDialog d = settingsDialogRef.get();
+                    if (settingsAlive.get() && !host.isUiDead() && d != null && d.isShowing()) {
+                        apiStateTv.setText(st);
+                    }
                 });
             } catch (Throwable t) {
                 mainHandler.post(() -> {
-                    if (!host.isUiDead()) host.showToast(safeMsg(t));
+                    AlertDialog d = settingsDialogRef.get();
+                    if (settingsAlive.get() && !host.isUiDead() && d != null && d.isShowing()) {
+                        host.showToast(safeMsg(t));
+                    }
                 });
             }
         }));
@@ -1578,6 +1694,11 @@ final class GopeedDialogs {
                             ctx.getString(R.string.gopeed_settings_saved));
                 })
                 .create();
+        settingsDialogRef.set(dialog);
+        dialog.setOnDismissListener(d -> {
+            settingsAlive.set(false);
+            mainHandler.removeCallbacksAndMessages(null);
+        });
         dialog.setOnShowListener(d -> DialogUtil.keepButtonsHorizontal(dialog));
         dialog.show();
     }
@@ -1761,14 +1882,18 @@ final class GopeedDialogs {
             String u = m.group().trim();
             while (!u.isEmpty()) {
                 char last = u.charAt(u.length() - 1);
-                if (last == ',' || last == ';' || last == '\'' || last == '"' || last == '>') {
+                if (last == ',' || last == ';' || last == '\'' || last == '"' || last == '>'
+                        || last == ')' || last == ']' || last == '}') {
                     u = u.substring(0, u.length() - 1);
                 } else {
                     break;
                 }
             }
             if (!u.isEmpty()) {
-                unique.add(u);
+                String normalized = MPliteDownloadReceiverActivity.normalizeSpecialScheme(u);
+                if (!TextUtils.isEmpty(normalized)) {
+                    unique.add(normalized);
+                }
             }
         }
         return new ArrayList<>(unique);

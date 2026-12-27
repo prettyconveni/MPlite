@@ -29,12 +29,15 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -73,6 +76,9 @@ public final class GopeedDownloadService extends Service {
     @Nullable
     private ConnectivityManager.NetworkCallback networkCallback;
     private final Set<String> pausedByWifiPolicy = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private final Set<String> lastActiveIds = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private final Set<String> activeBeforeOutage = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private final Set<String> failedDuringOutage = Collections.newSetFromMap(new ConcurrentHashMap<>());
     private volatile boolean networkWasLost = false;
     private volatile boolean inForeground = false;
     private volatile boolean waitingWifiNotifShown = false;
@@ -184,9 +190,12 @@ public final class GopeedDownloadService extends Service {
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
+        lastStartId = startId;
         String action = intent != null ? intent.getAction() : null;
         if (ACTION_PAUSE_ALL.equals(action)) {
             pausedByWifiPolicy.clear();
+            failedDuringOutage.clear();
+            activeBeforeOutage.clear();
             waitingWifiNotifShown = false;
             mainHandler.removeCallbacks(pollTick);
             if (!inForeground) {
@@ -196,7 +205,7 @@ public final class GopeedDownloadService extends Service {
                         GopeedEngine.get().pauseAll(getApplicationContext());
                     } catch (Throwable ignored) {
                     }
-                    mainHandler.post(this::stopSelfSafely);
+                    mainHandler.post(() -> stopSelfForced(startId));
                 });
                 return START_NOT_STICKY;
             }
@@ -206,10 +215,10 @@ public final class GopeedDownloadService extends Service {
                         GopeedEngine.get().pauseAll(getApplicationContext());
                     } catch (Throwable ignored) {
                     }
-                    mainHandler.post(this::stopSelfSafely);
+                    mainHandler.post(() -> stopSelfForced(startId));
                 });
             } catch (RejectedExecutionException ignored) {
-                stopSelfSafely();
+                stopSelfForced(startId);
             }
             return START_NOT_STICKY;
         }
@@ -222,7 +231,7 @@ public final class GopeedDownloadService extends Service {
                         evaluateActiveNetworkPolicySync();
                     } catch (Throwable ignored) {
                     }
-                    mainHandler.post(this::stopSelfSafely);
+                    mainHandler.post(() -> stopSelfForced(startId));
                 });
             }
             return START_NOT_STICKY;
@@ -231,7 +240,6 @@ public final class GopeedDownloadService extends Service {
             activeInstance = this;
             startingOrRunning.set(true);
         }
-        lastStartId = startId;
         idleTicks.set(0);
         consecutiveErrors.set(0);
         waitingWifiNotifShown = false;
@@ -250,19 +258,38 @@ public final class GopeedDownloadService extends Service {
     }
 
     @Override
+    public void onTimeout(int startId) {
+        handleTimeout(startId);
+    }
+
+    @Override
     public void onTimeout(int startId, int fgsType) {
+        handleTimeout(startId);
+    }
+
+    private void handleTimeout(int startId) {
         Log.w(TAG, "Foreground service dataSync timeout reached (startId=" + startId + "), pausing and stopping safely");
         pausedByWifiPolicy.clear();
+        failedDuringOutage.clear();
+        activeBeforeOutage.clear();
         waitingWifiNotifShown = false;
         mainHandler.removeCallbacks(pollTick);
         final Context app = getApplicationContext();
+        CountDownLatch pauseLatch = new CountDownLatch(1);
         AppExecutors.io().execute(() -> {
             try {
                 GopeedEngine.get().pauseAll(app);
             } catch (Throwable ignored) {
+            } finally {
+                pauseLatch.countDown();
             }
         });
-        stopSelfSafely();
+        try {
+            pauseLatch.await(1500L, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        stopSelfForced(startId);
     }
 
     private void refreshProgressNotification() {
@@ -276,8 +303,17 @@ public final class GopeedDownloadService extends Service {
             long totalDownloaded = 0L;
             String primaryName = null;
 
+            Set<String> livePausedIds = new HashSet<>();
+            Set<String> liveActiveIds = new HashSet<>();
+            Set<String> liveErrorIds = new HashSet<>();
+
             for (GopeedModels.TaskItem task : tasks) {
-                if (task != null && task.isActive()) {
+                if (task == null) continue;
+                boolean hasId = !TextUtils.isEmpty(task.id);
+                if (hasId && (task.isPaused() || (!task.isDone() && !task.isError() && !task.isRunning()))) {
+                    livePausedIds.add(task.id);
+                }
+                if (task.isActive()) {
                     activeCount++;
                     totalSpeed += task.getSpeed();
                     totalUploadSpeed += task.getUploadSpeed();
@@ -286,7 +322,28 @@ public final class GopeedDownloadService extends Service {
                     if (primaryName == null) {
                         primaryName = task.getDisplayName();
                     }
+                    if (hasId) {
+                        liveActiveIds.add(task.id);
+                    }
+                } else if (task.isError()) {
+                    if (hasId) {
+                        liveErrorIds.add(task.id);
+                        if (networkWasLost && activeBeforeOutage.contains(task.id)) {
+                            failedDuringOutage.add(task.id);
+                        }
+                    }
                 }
+            }
+
+            if (!pausedByWifiPolicy.isEmpty()) {
+                pausedByWifiPolicy.retainAll(livePausedIds);
+            }
+            if (!networkWasLost) {
+                lastActiveIds.clear();
+                lastActiveIds.addAll(liveActiveIds);
+            } else {
+                activeBeforeOutage.addAll(liveActiveIds);
+                failedDuringOutage.retainAll(liveErrorIds);
             }
 
             if (activeCount == 0 && pausedByWifiPolicy.isEmpty()) {
@@ -365,6 +422,26 @@ public final class GopeedDownloadService extends Service {
                 .setContentIntent(createOpenIntent(this))
                 .addAction(R.drawable.pause_24px, getString(R.string.gopeed_action_pause_all), pausePending)
                 .build();
+    }
+
+    private void stopSelfForced(int startId) {
+        synchronized (INSTANCE_LOCK) {
+            if (activeInstance == this) {
+                startingOrRunning.set(false);
+                activeInstance = null;
+            }
+        }
+        inForeground = false;
+        waitingWifiNotifShown = false;
+        mainHandler.removeCallbacks(pollTick);
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        } catch (Throwable ignored) {
+        }
+        boolean stopped = startId >= 0 && stopSelfResult(startId);
+        if (!stopped) {
+            stopSelf();
+        }
     }
 
     private void stopSelfSafely() {
@@ -496,6 +573,16 @@ public final class GopeedDownloadService extends Service {
                 || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
     }
 
+    private boolean hasValidatedInternet(@Nullable NetworkCapabilities caps) {
+        if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        }
+        return true;
+    }
+
     private void registerNetworkCallback() {
         try {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -508,11 +595,16 @@ public final class GopeedDownloadService extends Service {
 
                 @Override
                 public void onCapabilitiesChanged(@NonNull Network network, @NonNull NetworkCapabilities caps) {
+                    if (!hasValidatedInternet(caps)) {
+                        activeBeforeOutage.addAll(lastActiveIds);
+                        networkWasLost = true;
+                    }
                     evaluateActiveNetworkPolicy();
                 }
 
                 @Override
                 public void onLost(@NonNull Network network) {
+                    activeBeforeOutage.addAll(lastActiveIds);
                     networkWasLost = true;
                     evaluateActiveNetworkPolicy();
                 }
@@ -553,10 +645,27 @@ public final class GopeedDownloadService extends Service {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
             Network active = cm != null ? cm.getActiveNetwork() : null;
             NetworkCapabilities caps = (cm != null && active != null) ? cm.getNetworkCapabilities(active) : null;
-            boolean hasInternet = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+            boolean hasInternet = hasValidatedInternet(caps);
             boolean wifi = isWifiOrEthernet(caps);
             boolean wifiOnly = GopeedPrefs.isWifiOnly(this);
             boolean autoResume = GopeedPrefs.isAutoResumeNetwork(this);
+
+            if (!hasInternet) {
+                activeBeforeOutage.addAll(lastActiveIds);
+                networkWasLost = true;
+                try {
+                    List<GopeedModels.TaskItem> outageTasks = GopeedEngine.get().getTasks(this);
+                    for (GopeedModels.TaskItem t : outageTasks) {
+                        if (t == null || TextUtils.isEmpty(t.id)) continue;
+                        if (t.isActive()) {
+                            activeBeforeOutage.add(t.id);
+                        } else if (t.isError() && activeBeforeOutage.contains(t.id)) {
+                            failedDuringOutage.add(t.id);
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
 
             if (wifiOnly && !wifi) {
                 List<GopeedModels.TaskItem> tasks = GopeedEngine.get().getTasks(this);
@@ -586,12 +695,20 @@ public final class GopeedDownloadService extends Service {
                 List<GopeedModels.TaskItem> tasks = GopeedEngine.get().getTasks(this);
                 for (GopeedModels.TaskItem t : tasks) {
                     if (t != null && t.isError() && !TextUtils.isEmpty(t.id)) {
-                        try {
-                            GopeedEngine.get().continueTask(this, t.id);
-                        } catch (Throwable ignored) {
+                        if (failedDuringOutage.contains(t.id) || activeBeforeOutage.contains(t.id)) {
+                            try {
+                                GopeedEngine.get().continueTask(this, t.id);
+                            } catch (Throwable ignored) {
+                            }
                         }
                     }
                 }
+                failedDuringOutage.clear();
+                activeBeforeOutage.clear();
+            } else if (hasInternet && networkWasLost && !autoResume) {
+                networkWasLost = false;
+                failedDuringOutage.clear();
+                activeBeforeOutage.clear();
             }
         } catch (Throwable ignored) {
         }
