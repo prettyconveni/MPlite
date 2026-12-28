@@ -320,11 +320,14 @@ public final class ShellScriptLaunchDialog {
                     String envStr = envEdit.getText() != null ? envEdit.getText().toString().trim() : "";
                     boolean asRoot = TerminalPrefs.MODE_ROOT.equals(selectedMode)
                             || (TerminalPrefs.MODE_AUTO.equals(selectedMode) && finalRootAvailable
-                            && PrivilegeManager.Root.isRootMode(context));
+                            && (PrivilegeManager.Root.isRootMode(context) || (original != null && !original.canRead())));
 
                     Intent intent = new Intent(context, CommandShellActivity.class);
                     File target = (original != null && (asRoot || original.canRead())) ? original : readable;
                     intent.putExtra("script_path", target.getAbsolutePath());
+                    if (original != null && original.getParent() != null) {
+                        intent.putExtra("working_dir", original.getParent());
+                    }
                     intent.putExtra("run_as_root", asRoot);
                     if (!args.isEmpty()) intent.putExtra("script_args", args);
                     if (!envStr.isEmpty()) intent.putExtra("script_env", envStr);
@@ -354,6 +357,10 @@ public final class ShellScriptLaunchDialog {
                 resolvedMode = TerminalPrefs.MODE_ROOT;
             } else if (shizukuReady && PrivilegeManager.Root.isShizukuMode(context)) {
                 resolvedMode = TerminalPrefs.MODE_SHIZUKU;
+            } else if (original != null && !original.canRead() && rootAvailable) {
+                resolvedMode = TerminalPrefs.MODE_ROOT;
+            } else if (original != null && !original.canRead() && shizukuReady) {
+                resolvedMode = TerminalPrefs.MODE_SHIZUKU;
             } else {
                 resolvedMode = TerminalPrefs.MODE_STANDARD;
             }
@@ -369,8 +376,9 @@ public final class ShellScriptLaunchDialog {
             return;
         }
 
+        boolean isPrivileged = asRoot || TerminalPrefs.MODE_SHIZUKU.equals(resolvedMode);
         File targetScript = original;
-        if (targetScript == null || (!asRoot && !targetScript.canRead())) {
+        if (targetScript == null || (!isPrivileged && !targetScript.canRead())) {
             targetScript = readable;
         }
 

@@ -297,12 +297,17 @@ public class CommandShellActivity extends BaseActivity {
             }
             if (intent.hasExtra("script_path")) {
                 String scriptPath = intent.getStringExtra("script_path");
+                String intentWorkingDir = intent.getStringExtra("working_dir");
                 String scriptArgs = intent.getStringExtra("script_args");
                 String scriptEnv = intent.getStringExtra("script_env");
                 if (scriptPath != null && !scriptPath.trim().isEmpty()) {
                     File sf = new File(scriptPath.trim());
-                    if (sf.getParentFile() != null && sf.getParentFile().isDirectory()) {
-                        currentDirectoryPath = sf.getParent();
+                    String candidateDir = !TextUtils.isEmpty(intentWorkingDir)
+                            ? intentWorkingDir.trim()
+                            : sf.getParent();
+                    if (candidateDir != null && candidateDir.startsWith("/")
+                            && (Boolean.TRUE.equals(intentRunAsRoot) || new File(candidateDir).isDirectory())) {
+                        currentDirectoryPath = candidateDir;
                     }
                     StringBuilder cmdBuilder = new StringBuilder();
                     if (scriptEnv != null && !scriptEnv.trim().isEmpty()) {

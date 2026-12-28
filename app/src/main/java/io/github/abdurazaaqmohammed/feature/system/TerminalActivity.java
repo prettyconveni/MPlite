@@ -1063,7 +1063,9 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         if (scriptEnv == null) scriptEnv = "";
 
         boolean isScript = !TextUtils.isEmpty(scriptPath);
-        workingDir = resolveWorkingDir(workingDir, scriptPath);
+        boolean privileged = TerminalPrefs.MODE_ROOT.equals(execMode)
+                || TerminalPrefs.MODE_SHIZUKU.equals(execMode);
+        workingDir = resolveWorkingDir(workingDir, scriptPath, privileged);
         String title = isScript
                 ? (!TextUtils.isEmpty(scriptName) ? scriptName : new File(scriptPath).getName())
                 : (TerminalPrefs.MODE_ROOT.equals(execMode) ? "Root #" + nextTabId : "Shell #" + nextTabId);
@@ -1076,16 +1078,40 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         return tab;
     }
 
-    private String resolveWorkingDir(@Nullable String workingDir, @Nullable String scriptPath) {
-        if (workingDir != null && new File(workingDir).isDirectory()) return workingDir;
-        if (scriptPath != null) {
-            File sf = new File(scriptPath);
-            if (sf.getParentFile() != null && sf.getParentFile().isDirectory()) {
-                return sf.getParent();
-            }
+    static String resolveWorkingDirPath(@Nullable String workingDir,
+                                        @Nullable String scriptPath,
+                                        boolean privileged,
+                                        @NonNull String fallbackDir) {
+        String wd = workingDir != null ? workingDir.trim() : null;
+        String scriptParent = parentOfPath(scriptPath);
+        if (privileged) {
+            if (wd != null && wd.startsWith("/")) return wd;
+            if (scriptParent != null && scriptParent.startsWith("/")) return scriptParent;
+        } else {
+            if (wd != null && new File(wd).isDirectory()) return wd;
+            if (scriptParent != null && new File(scriptParent).isDirectory()) return scriptParent;
         }
+        return fallbackDir;
+    }
+
+    @Nullable
+    private static String parentOfPath(@Nullable String path) {
+        if (path == null) return null;
+        String trimmed = path.trim();
+        if (trimmed.isEmpty()) return null;
+        if (trimmed.startsWith("/")) {
+            int slash = trimmed.lastIndexOf('/');
+            if (slash > 0) return trimmed.substring(0, slash);
+            if (slash == 0) return "/";
+            return null;
+        }
+        return new File(trimmed).getParent();
+    }
+
+    private String resolveWorkingDir(@Nullable String workingDir, @Nullable String scriptPath, boolean privileged) {
         File ext = Environment.getExternalStorageDirectory();
-        return (ext != null && ext.exists()) ? ext.getAbsolutePath() : getFilesDir().getAbsolutePath();
+        String fallback = (ext != null && ext.exists()) ? ext.getAbsolutePath() : getFilesDir().getAbsolutePath();
+        return resolveWorkingDirPath(workingDir, scriptPath, privileged, fallback);
     }
 
     private void startSessionForTab(SessionTab tab) {
@@ -1304,7 +1330,13 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
     private String buildScriptCommand(String execScriptPath, SessionTab tab) {
         StringBuilder sb = new StringBuilder();
         sb.append("if cd ").append(ShellQuote.escapeShellArg(tab.workingDir))
-                .append(" 2>/dev/null; then :; else cd /sdcard 2>/dev/null || cd /; fi; ");
+                .append(" 2>/dev/null; then :; ");
+        String scriptParent = parentOfPath(tab.scriptPath);
+        if (scriptParent != null && scriptParent.startsWith("/") && !scriptParent.equals(tab.workingDir)) {
+            sb.append("elif cd ").append(ShellQuote.escapeShellArg(scriptParent))
+                    .append(" 2>/dev/null; then :; ");
+        }
+        sb.append("else cd /sdcard 2>/dev/null || cd /; fi; ");
 
         // Inject custom env vars if provided
         if (!TextUtils.isEmpty(tab.scriptEnv)) {
@@ -1533,7 +1565,9 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
                     else if (picked.equals(getString(R.string.terminal_new_shizuku))) mode = TerminalPrefs.MODE_SHIZUKU;
 
                     SessionTab cur = activeTab();
-                    String cwd = cur != null ? cur.workingDir : resolveWorkingDir(null, null);
+                    boolean privileged = TerminalPrefs.MODE_ROOT.equals(mode)
+                            || TerminalPrefs.MODE_SHIZUKU.equals(mode);
+                    String cwd = cur != null ? cur.workingDir : resolveWorkingDir(null, null, privileged);
                     String title = (TerminalPrefs.MODE_ROOT.equals(mode) ? "Root" :
                             TerminalPrefs.MODE_SHIZUKU.equals(mode) ? "Shizuku" : "Shell") + " #" + nextTabId;
                     SessionTab tab = new SessionTab(
