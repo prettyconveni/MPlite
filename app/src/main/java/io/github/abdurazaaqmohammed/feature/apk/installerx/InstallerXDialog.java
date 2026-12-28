@@ -964,10 +964,14 @@ public final class InstallerXDialog {
         int bgAttr = highSurface
                 ? com.google.android.material.R.attr.colorSurfaceContainerHigh
                 : com.google.android.material.R.attr.colorSurfaceContainer;
-        int fallbackBg = (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES ? 0xFF1F1F1F : 0xFFF3F4F6;
+        int fallbackBg = io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry.isDarkTheme(ctx)
+                ? 0xFF1F1F1F : 0xFFF3F4F6;
         card.setCardBackgroundColor(MaterialColors.getColor(ctx, bgAttr, fallbackBg));
-        card.setStrokeWidth(0);
+        int outline = MaterialColors.getColor(ctx,
+                com.google.android.material.R.attr.colorOutlineVariant,
+                colorOnSurfaceVariant(ctx));
+        card.setStrokeColor(outline);
+        card.setStrokeWidth(dp(ctx, 1));
         card.addView(child, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return card;
@@ -1016,11 +1020,11 @@ public final class InstallerXDialog {
     }
 
     private static int colorPrimary(@NonNull Context ctx) {
-        return MaterialColors.getColor(ctx, androidx.appcompat.R.attr.colorPrimary, 0xFF1976D2);
+        return MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorPrimary, 0xFF1976D2);
     }
 
     private static int colorError(@NonNull Context ctx) {
-        return MaterialColors.getColor(ctx, androidx.appcompat.R.attr.colorError, 0xFFD32F2F);
+        return MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorError, 0xFFD32F2F);
     }
 
     private static int colorOnSurface(@NonNull Context ctx) {

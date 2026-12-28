@@ -1192,6 +1192,31 @@ public final class ThemeRegistry {
     }
 
     /**
+     * Applies custom status and navigation bar colors (including Android 15+
+     * edge-to-edge decor scrims) and icon brightness for activities like
+     * TerminalActivity that manage their own palette.
+     */
+    public static void applyCustomSystemBars(Activity activity,
+                                             int statusBarColor,
+                                             int navBarColor,
+                                             boolean lightBars) {
+        if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return;
+        try {
+            android.view.Window window = activity.getWindow();
+            if (window == null) return;
+            window.setStatusBarColor(statusBarColor);
+            window.setNavigationBarColor(navBarColor);
+            applySystemBarScrimColors(window, statusBarColor, navBarColor);
+            WindowInsetsControllerCompat controller =
+                    WindowCompat.getInsetsController(window, window.getDecorView());
+            boolean lightNavSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1;
+            controller.setAppearanceLightStatusBars(lightBars);
+            controller.setAppearanceLightNavigationBars(lightBars && lightNavSupported);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
      * Paints the window background with the active {@code colorSurface} so
      * runtime theme overlays and in-place refreshes do not leak a stale
      * dynamic wallpaper background behind views. Translucent windows are skipped.
@@ -1571,9 +1596,13 @@ public final class ThemeRegistry {
             ta.recycle();
         } catch (Exception ignored) {
         }
-        if (!isTranslucent) {
+        try {
+            activity.setTheme(plugin.styleRes());
+        } catch (Exception ignored) {
+        }
+        if (isTranslucent) {
             try {
-                activity.setTheme(plugin.styleRes());
+                activity.getTheme().applyStyle(R.style.ThemeOverlay_MPlite_TranslucentWindow, true);
             } catch (Exception ignored) {
             }
         }

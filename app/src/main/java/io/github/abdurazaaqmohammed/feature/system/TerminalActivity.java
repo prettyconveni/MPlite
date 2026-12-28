@@ -4,6 +4,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Rect;
@@ -42,13 +43,13 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.ActionMenuView;
 import androidx.appcompat.widget.Toolbar;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.graphics.Insets;
 import androidx.core.graphics.drawable.DrawableCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsAnimationCompat;
 import androidx.core.view.WindowInsetsCompat;
-import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -88,6 +89,7 @@ import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 
@@ -231,6 +233,11 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
     @Override
     protected void onThemeChanged() {
         // Keep active PTY sessions alive across host theme updates.
+        ThemeRegistry.applyInPlace(this);
+        if (TerminalPrefs.isFollowAppTheme(this)) {
+            currentTheme = TerminalPrefs.getTheme(this);
+        }
+        applyThemeChrome();
     }
 
     @Override
@@ -419,7 +426,7 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         btn.setMinHeight((int) (26 * d));
         btn.setMinimumHeight((int) (26 * d));
         btn.setPadding((int) (8 * d), (int) (2 * d), (int) (8 * d), (int) (2 * d));
-        btn.setCornerRadius((int) (6 * d));
+        btn.setCornerRadius((int) (8 * d));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMarginStart((int) (4 * d));
@@ -436,13 +443,27 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
             extraKeysView.setVisibility(showExtraKeys ? View.VISIBLE : View.GONE);
         }
         if (toggleInputBtn != null && currentTheme != null) {
-            toggleInputBtn.setBackgroundColor(showInputBar ? currentTheme.accent : currentTheme.surfaceVariant);
-            toggleInputBtn.setTextColor(showInputBar ? Color.WHITE : currentTheme.fg);
+            styleThemedButton(toggleInputBtn,
+                    showInputBar ? currentTheme.accent : currentTheme.surfaceVariant,
+                    showInputBar ? currentTheme.onAccent : currentTheme.fg,
+                    showInputBar ? currentTheme.accent : currentTheme.divider,
+                    1);
         }
         if (toggleKeysBtn != null && currentTheme != null) {
-            toggleKeysBtn.setBackgroundColor(showExtraKeys ? currentTheme.accent : currentTheme.surfaceVariant);
-            toggleKeysBtn.setTextColor(showExtraKeys ? Color.WHITE : currentTheme.fg);
+            styleThemedButton(toggleKeysBtn,
+                    showExtraKeys ? currentTheme.accent : currentTheme.surfaceVariant,
+                    showExtraKeys ? currentTheme.onAccent : currentTheme.fg,
+                    showExtraKeys ? currentTheme.accent : currentTheme.divider,
+                    1);
         }
+    }
+
+    private void styleThemedButton(@NonNull MaterialButton btn, int bgColor, int fgColor, int strokeColor, int strokeDp) {
+        float d = getResources().getDisplayMetrics().density;
+        btn.setBackgroundTintList(ColorStateList.valueOf(bgColor));
+        btn.setTextColor(fgColor);
+        btn.setStrokeColor(ColorStateList.valueOf(strokeColor));
+        btn.setStrokeWidth(strokeDp > 0 ? Math.max(1, Math.round(strokeDp * d)) : 0);
     }
 
     private void applyFontSize() {
@@ -468,9 +489,13 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         toolbar.setBackgroundColor(currentTheme.surface);
         toolbar.setTitleTextColor(currentTheme.fg);
         toolbar.setSubtitleTextColor(currentTheme.fgMuted);
-        toolbar.setPopupTheme(currentTheme.lightStatusBar
-                ? androidx.appcompat.R.style.ThemeOverlay_AppCompat_Light
-                : androidx.appcompat.R.style.ThemeOverlay_AppCompat_Dark);
+        boolean appDark = ThemeRegistry.isDarkTheme(this);
+        int popupThemeRes = (currentTheme.followsAppTheme || currentTheme.lightStatusBar != appDark)
+                ? R.style.AppTheme_PopupOverlay
+                : (currentTheme.lightStatusBar
+                        ? R.style.ThemeOverlay_MPManager_TerminalPopup_Light
+                        : R.style.ThemeOverlay_MPManager_TerminalPopup_Dark);
+        toolbar.setPopupTheme(popupThemeRes);
 
         Drawable navIcon = toolbar.getNavigationIcon();
         if (navIcon != null) {
@@ -577,13 +602,7 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         }
 
         getWindow().getDecorView().setBackgroundColor(currentTheme.bg);
-        getWindow().setStatusBarColor(currentTheme.surface);
-        getWindow().setNavigationBarColor(currentTheme.surface);
-        WindowInsetsControllerCompat insetsCtrl = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        if (insetsCtrl != null) {
-            insetsCtrl.setAppearanceLightStatusBars(currentTheme.lightStatusBar);
-            insetsCtrl.setAppearanceLightNavigationBars(currentTheme.lightStatusBar);
-        }
+        ThemeRegistry.applyCustomSystemBars(this, currentTheme.surface, currentTheme.surface, currentTheme.lightStatusBar);
 
         if (rootLayout != null) rootLayout.setBackgroundColor(currentTheme.bg);
         View contentView = getWindow().getDecorView().findViewById(android.R.id.content);
@@ -606,21 +625,18 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
             cmdInput.setHintTextColor(currentTheme.fgMuted);
             GradientDrawable inputBg = new GradientDrawable();
             inputBg.setColor(currentTheme.bg);
-            inputBg.setCornerRadius(6 * getResources().getDisplayMetrics().density);
+            inputBg.setCornerRadius(8 * getResources().getDisplayMetrics().density);
             inputBg.setStroke(Math.max(1, (int) getResources().getDisplayMetrics().density), currentTheme.divider);
             cmdInput.setBackground(inputBg);
         }
         if (inputHistoryBtn != null) {
-            inputHistoryBtn.setBackgroundColor(currentTheme.surfaceVariant);
-            inputHistoryBtn.setTextColor(currentTheme.fg);
+            styleThemedButton(inputHistoryBtn, currentTheme.surfaceVariant, currentTheme.fg, currentTheme.divider, 1);
         }
         if (inputEnterBtn != null) {
-            inputEnterBtn.setBackgroundColor(currentTheme.surfaceVariant);
-            inputEnterBtn.setTextColor(currentTheme.fg);
+            styleThemedButton(inputEnterBtn, currentTheme.surfaceVariant, currentTheme.fg, currentTheme.divider, 1);
         }
         if (inputSendBtn != null) {
-            inputSendBtn.setBackgroundColor(currentTheme.accent);
-            inputSendBtn.setTextColor(Color.WHITE);
+            styleThemedButton(inputSendBtn, currentTheme.accent, currentTheme.onAccent, currentTheme.accent, 0);
         }
         for (MaterialButton btn : extraKeyButtons) {
             if (btn == ctrlBtn) {
@@ -628,8 +644,7 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
             } else if (btn == altBtn) {
                 updateKeyToggleState(altBtn, altDown);
             } else {
-                btn.setBackgroundColor(currentTheme.surfaceVariant);
-                btn.setTextColor(currentTheme.fg);
+                styleThemedButton(btn, currentTheme.surfaceVariant, currentTheme.fg, currentTheme.divider, 1);
             }
         }
 
@@ -718,6 +733,8 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
                 || insetTarget.getPaddingBottom() != bottomPad) {
             insetTarget.setPadding(sys.left, topPad, sys.right, bottomPad);
         }
+        Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+        ThemeRegistry.updateSystemBarScrimInsets(this, bars.top, ime.bottom > 0 ? 0 : bars.bottom);
         return bottomPad;
     }
 
@@ -778,11 +795,15 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         inputLp.setMarginEnd((int) (4 * d));
         bar.addView(cmdInput, inputLp);
 
-        inputHistoryBtn = createBarButton("\u2191", 0xFF3A3F54, 40, 15f, v -> browseInputHistory(-1));
+        int btnBg = currentTheme != null ? currentTheme.surfaceVariant : 0xFF282A31;
+        int btnFg = currentTheme != null ? currentTheme.fg : 0xFFE6E8F0;
+        int accentBg = currentTheme != null ? currentTheme.accent : 0xFFB2C5FF;
+        int onAccentFg = currentTheme != null ? currentTheme.onAccent : TerminalPrefs.ThemeSpec.contrastOn(accentBg);
+        inputHistoryBtn = createBarButton("\u2191", btnBg, btnFg, 40, 15f, v -> browseInputHistory(-1));
         bar.addView(inputHistoryBtn);
-        inputSendBtn = createBarButton(getString(R.string.terminal_send), 0xFF2F7CF6, 52, 12f, v -> sendCurrentInput());
+        inputSendBtn = createBarButton(getString(R.string.terminal_send), accentBg, onAccentFg, 52, 12f, v -> sendCurrentInput());
         bar.addView(inputSendBtn);
-        inputEnterBtn = createBarButton("\u21B5", 0xFF3A3F54, 40, 15f, v -> writeToActiveSession("\r"));
+        inputEnterBtn = createBarButton("\u21B5", btnBg, btnFg, 40, 15f, v -> writeToActiveSession("\r"));
         bar.addView(inputEnterBtn);
 
         cmdInput.setOnEditorActionListener((v, actionId, event) -> {
@@ -820,7 +841,7 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         cmdInput.setText("");
     }
 
-    private MaterialButton createBarButton(String text, int bgColor, int minWidthDp, float textSizeSp, View.OnClickListener listener) {
+    private MaterialButton createBarButton(String text, int bgColor, int fgColor, int minWidthDp, float textSizeSp, View.OnClickListener listener) {
         float d = getResources().getDisplayMetrics().density;
         MaterialButton btn = new MaterialButton(this);
         btn.setText(text);
@@ -828,9 +849,9 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         btn.setAllCaps(false);
         btn.setGravity(Gravity.CENTER);
         btn.setIncludeFontPadding(false);
-        btn.setTextColor(Color.WHITE);
-        btn.setBackgroundColor(bgColor);
-        btn.setCornerRadius((int) (5 * d));
+        btn.setTextColor(fgColor);
+        btn.setBackgroundTintList(ColorStateList.valueOf(bgColor));
+        btn.setCornerRadius((int) (8 * d));
         btn.setInsetTop(0);
         btn.setInsetBottom(0);
         btn.setPadding((int) (10 * d), (int) (4 * d), (int) (10 * d), (int) (4 * d));
@@ -919,8 +940,12 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         btn.setGravity(Gravity.CENTER);
         btn.setIncludeFontPadding(false);
         btn.setTextColor(currentTheme != null ? currentTheme.fg : Color.WHITE);
-        btn.setBackgroundColor(currentTheme != null ? currentTheme.surfaceVariant : 0xFF32364A);
-        btn.setCornerRadius((int) (5 * d));
+        btn.setBackgroundTintList(ColorStateList.valueOf(currentTheme != null ? currentTheme.surfaceVariant : 0xFF282A31));
+        if (currentTheme != null) {
+            btn.setStrokeColor(ColorStateList.valueOf(currentTheme.divider));
+            btn.setStrokeWidth(Math.max(1, (int) d));
+        }
+        btn.setCornerRadius((int) (8 * d));
         btn.setInsetTop(0);
         btn.setInsetBottom(0);
         btn.setPadding((int) (8 * d), (int) (4 * d), (int) (8 * d), (int) (4 * d));
@@ -939,12 +964,12 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
     }
 
     private void updateKeyToggleState(MaterialButton btn, boolean active) {
-        if (btn == null) return;
-        int activeBg = currentTheme != null ? currentTheme.accent : 0xFF007ACC;
-        int inactiveBg = currentTheme != null ? currentTheme.surfaceVariant : 0xFF32364A;
-        int inactiveFg = currentTheme != null ? currentTheme.fg : Color.WHITE;
-        btn.setBackgroundColor(active ? activeBg : inactiveBg);
-        btn.setTextColor(active ? Color.WHITE : inactiveFg);
+        if (btn == null || currentTheme == null) return;
+        styleThemedButton(btn,
+                active ? currentTheme.accent : currentTheme.surfaceVariant,
+                active ? currentTheme.onAccent : currentTheme.fg,
+                active ? currentTheme.accent : currentTheme.divider,
+                1);
     }
 
     private void sendSpecialKey(TerminalKeyMapper.Key key) {
@@ -1429,7 +1454,8 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
             chip.setGravity(Gravity.CENTER_VERTICAL);
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(16 * d);
-            bg.setColor(selected ? currentTheme.accent : currentTheme.surfaceVariant);
+            bg.setColor(selected ? currentTheme.accentContainer : currentTheme.surfaceVariant);
+            bg.setStroke(Math.max(1, (int) d), selected ? currentTheme.accent : currentTheme.divider);
             chip.setBackground(bg);
             chip.setPadding((int) (10 * d), (int) (4 * d), (int) (6 * d), (int) (4 * d));
 
@@ -1437,7 +1463,8 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
             View dot = new View(this);
             GradientDrawable dotBg = new GradientDrawable();
             dotBg.setShape(GradientDrawable.OVAL);
-            int dotColor = !tab.finished ? 0xFF4ADE80 : (tab.exitCode == 0 ? 0xFF60A5FA : 0xFFF87171);
+            int dotColor = !tab.finished ? currentTheme.successFg
+                    : (tab.exitCode == 0 ? currentTheme.infoFg : currentTheme.errorFg);
             dotBg.setColor(dotColor);
             dot.setBackground(dotBg);
             LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams((int) (7 * d), (int) (7 * d));
@@ -1450,7 +1477,7 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
             tv.setSingleLine(true);
             tv.setMaxWidth((int) (140 * d));
             tv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-            tv.setTextColor(selected ? Color.WHITE : currentTheme.fg);
+            tv.setTextColor(selected ? currentTheme.onAccentContainer : currentTheme.fg);
             tv.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
             chip.addView(tv);
 
@@ -1458,7 +1485,9 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
                 TextView closeBtn = new TextView(this);
                 closeBtn.setText(" \u00D7");
                 closeBtn.setTextSize(13f);
-                closeBtn.setTextColor(selected ? 0xDDFFFFFF : currentTheme.fgMuted);
+                closeBtn.setTextColor(selected
+                        ? ColorUtils.setAlphaComponent(currentTheme.onAccentContainer, 0xCC)
+                        : currentTheme.fgMuted);
                 closeBtn.setPadding((int) (4 * d), 0, (int) (4 * d), 0);
                 closeBtn.setOnClickListener(v -> closeTab(idx));
                 chip.addView(closeBtn);
@@ -1481,6 +1510,7 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         GradientDrawable addBg = new GradientDrawable();
         addBg.setCornerRadius(16 * d);
         addBg.setColor(currentTheme.surfaceVariant);
+        addBg.setStroke(Math.max(1, (int) d), currentTheme.divider);
         addBtn.setBackground(addBg);
         addBtn.setPadding((int) (12 * d), (int) (3 * d), (int) (12 * d), (int) (3 * d));
         addBtn.setOnClickListener(v -> showNewTabDialog());
@@ -1555,39 +1585,47 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         // Mode badge
         String modeLabel;
         int modeBg;
+        int modeFg;
         if (TerminalPrefs.MODE_ROOT.equals(tab.mode)) {
             modeLabel = "ROOT";
-            modeBg = 0xFF991B1B;
+            modeBg = currentTheme.errorBg;
+            modeFg = currentTheme.errorFg;
         } else if (TerminalPrefs.MODE_SHIZUKU.equals(tab.mode)) {
             modeLabel = "SHIZUKU";
-            modeBg = 0xFF1D4ED8;
+            modeBg = currentTheme.infoBg;
+            modeFg = currentTheme.infoFg;
         } else {
             modeLabel = "SH";
-            modeBg = 0xFF374151;
+            modeBg = currentTheme.surfaceVariant;
+            modeFg = currentTheme.fgMuted;
         }
         modeBadgeTv.setText(modeLabel);
-        modeBadgeTv.setTextColor(Color.WHITE);
+        modeBadgeTv.setTextColor(modeFg);
         GradientDrawable mb = new GradientDrawable();
         mb.setCornerRadius(6 * d);
         mb.setColor(modeBg);
+        mb.setStroke(Math.max(1, (int) d), ColorUtils.setAlphaComponent(modeFg, 0x44));
         modeBadgeTv.setBackground(mb);
 
         // Exit / Running badge
         GradientDrawable eb = new GradientDrawable();
         eb.setCornerRadius(6 * d);
+        int exitFg;
         if (!tab.finished) {
             exitBadgeTv.setText(R.string.shell_exit_running);
-            exitBadgeTv.setTextColor(0xFF86EFAC);
-            eb.setColor(0xFF14532D);
+            exitFg = currentTheme.successFg;
+            eb.setColor(currentTheme.successBg);
         } else if (tab.exitCode == 0) {
             exitBadgeTv.setText("EXIT 0");
-            exitBadgeTv.setTextColor(0xFF93C5FD);
-            eb.setColor(0xFF1E3A8A);
+            exitFg = currentTheme.infoFg;
+            eb.setColor(currentTheme.infoBg);
         } else {
             exitBadgeTv.setText(TerminalKeyMapper.formatExitBadge(tab.exitCode));
-            exitBadgeTv.setTextColor(0xFFFCA5A5);
-            eb.setColor(0xFF7F1D1D);
+            exitFg = currentTheme.errorFg;
+            eb.setColor(currentTheme.errorBg);
         }
+        exitBadgeTv.setTextColor(exitFg);
+        eb.setStroke(Math.max(1, (int) d), ColorUtils.setAlphaComponent(exitFg, 0x44));
         exitBadgeTv.setBackground(eb);
 
         // Elapsed timer
@@ -1598,12 +1636,11 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
         // Smart primary action button: Interrupt while running, Re-run once finished
         if (!tab.finished) {
             sessionActionBtn.setText(R.string.terminal_interrupt);
-            sessionActionBtn.setBackgroundColor(currentTheme.lightStatusBar ? 0xFFDC2626 : 0xFF991B1B);
-            sessionActionBtn.setTextColor(Color.WHITE);
+            styleThemedButton(sessionActionBtn, currentTheme.errorBg, currentTheme.errorFg,
+                    ColorUtils.setAlphaComponent(currentTheme.errorFg, 0x55), 1);
         } else {
             sessionActionBtn.setText(R.string.terminal_rerun);
-            sessionActionBtn.setBackgroundColor(currentTheme.accent);
-            sessionActionBtn.setTextColor(Color.WHITE);
+            styleThemedButton(sessionActionBtn, currentTheme.accent, currentTheme.onAccent, currentTheme.accent, 0);
         }
         sessionActionBtn.setVisibility(View.VISIBLE);
     }
@@ -1794,16 +1831,17 @@ public class TerminalActivity extends BaseActivity implements TerminalSessionCli
     }
 
     private void showThemePickerDialog(@Nullable MaterialButton labelBtn) {
-        String[] names = new String[TerminalPrefs.THEMES.length];
+        TerminalPrefs.ThemeSpec[] available = TerminalPrefs.getAvailableThemes(this);
+        String[] names = new String[available.length];
         int checked = 0;
-        for (int i = 0; i < TerminalPrefs.THEMES.length; i++) {
-            names[i] = TerminalPrefs.THEMES[i].name;
-            if (TerminalPrefs.THEMES[i].id.equals(currentTheme.id)) checked = i;
+        for (int i = 0; i < available.length; i++) {
+            names[i] = available[i].name;
+            if (available[i].id.equals(currentTheme.id)) checked = i;
         }
         DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.terminal_choose_theme)
                 .setSingleChoiceItems(names, checked, (dialog, which) -> {
-                    currentTheme = TerminalPrefs.THEMES[which];
+                    currentTheme = available[which];
                     TerminalPrefs.setThemeId(this, currentTheme.id);
                     applyThemeChrome();
                     if (labelBtn != null) {

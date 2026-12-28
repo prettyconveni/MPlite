@@ -73,6 +73,7 @@
         <item name="titleTextColor">?attr/colorOnSurface</item>
         <item name="subtitleTextColor">?attr/colorOnSurfaceVariant</item>
         <item name="navigationIconTint">?attr/colorOnSurface</item>
+        <item name="popupTheme">@style/AppTheme.PopupOverlay</item>
     </style>
 
     <style name="Widget.MPManager.Toolbar.SurfaceContainer" parent="Widget.MPManager.Toolbar">
@@ -399,7 +400,15 @@
 
     <style name="Widget.MPManager.CheckBox" parent="Widget.Material3.CompoundButton.CheckBox" />
 
-    <style name="Widget.MPManager.PopupMenu" parent="Widget.Material3.PopupMenu" />
+    <style name="Widget.MPManager.PopupMenu" parent="Widget.Material3.PopupMenu">
+        <item name="android:popupBackground">@drawable/bg_popup_menu_surface</item>
+        <item name="android:popupElevation">@dimen/mp_elevation_overlay</item>
+    </style>
+
+    <style name="Widget.MPManager.PopupMenu.Overflow" parent="Widget.Material3.PopupMenu.Overflow">
+        <item name="android:popupBackground">@drawable/bg_popup_menu_surface</item>
+        <item name="android:popupElevation">@dimen/mp_elevation_overlay</item>
+    </style>
 
     <style name="Widget.MPManager.Divider" parent="Widget.Material3.MaterialDivider">
         <item name="dividerColor">?attr/colorOutlineVariant</item>

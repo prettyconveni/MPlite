@@ -15,7 +15,8 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatActivity;
+
+import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -40,7 +41,12 @@ import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
  * - {@code .torrent} file/content intents
  * - {@code ACTION_SEND} text links
  */
-public final class MPliteDownloadReceiverActivity extends AppCompatActivity {
+public final class MPliteDownloadReceiverActivity extends BaseActivity {
+
+    @Override
+    protected boolean themeAppliesSystemBars() {
+        return false;
+    }
 
     private static final Pattern URL_PATTERN = Pattern.compile(
             "(?i)((?:https?|ftp|magnet|thunder|ed2k|gopeed):[^\\s<>\"'\\u4e00-\\u9fa5]+)");

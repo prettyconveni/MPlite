@@ -4069,6 +4069,7 @@ Layout Inspector
 <string name="terminal_font_size">字体大小：%1$.1f sp</string>
 <string name="terminal_color_scheme">配色方案：%1$s</string>
 <string name="terminal_choose_theme">选择配色方案</string>
+<string name="terminal_theme_follow_app">跟随应用主题</string>
 <string name="terminal_cursor_style">光标样式：%1$s</string>
 <string name="terminal_cursor_block">方块</string>
 <string name="terminal_cursor_underline">下划线</string>

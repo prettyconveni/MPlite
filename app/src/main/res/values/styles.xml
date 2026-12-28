@@ -38,6 +38,8 @@
         <item name="materialButtonStyle">@style/Widget.MPManager.Button</item>
         <item name="materialButtonOutlinedStyle">@style/Widget.MPManager.Button.Outlined</item>
         <item name="popupMenuStyle">@style/Widget.MPManager.PopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.MPManager.PopupMenu.Overflow</item>
+        <item name="actionBarPopupTheme">@style/AppTheme.PopupOverlay</item>
         <item name="materialSwitchStyle">@style/Widget.MPManager.Switch</item>
         <item name="checkboxStyle">@style/Widget.MPManager.CheckBox</item>
         <item name="materialDividerStyle">@style/Widget.MPManager.Divider</item>
@@ -75,6 +77,8 @@
         <item name="materialButtonStyle">@style/Widget.MPManager.Button</item>
         <item name="materialButtonOutlinedStyle">@style/Widget.MPManager.Button.Outlined</item>
         <item name="popupMenuStyle">@style/Widget.MPManager.PopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.MPManager.PopupMenu.Overflow</item>
+        <item name="actionBarPopupTheme">@style/AppTheme.PopupOverlay</item>
         <item name="materialSwitchStyle">@style/Widget.MPManager.Switch</item>
         <item name="checkboxStyle">@style/Widget.MPManager.CheckBox</item>
         <item name="materialDividerStyle">@style/Widget.MPManager.Divider</item>
@@ -160,7 +164,37 @@
         <item name="android:windowLightNavigationBar">true</item>
     </style>
     <style name="AppTheme.PopupOverlay" parent="ThemeOverlay.Material3">
+        <item name="popupMenuStyle">@style/Widget.MPManager.PopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.MPManager.PopupMenu.Overflow</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:textColorPrimary">?attr/colorOnSurface</item>
+        <item name="android:textColorSecondary">?attr/colorOnSurfaceVariant</item>
+        <item name="tint">?attr/colorOnSurface</item>
+    </style>
+
+    <style name="ThemeOverlay.MPManager.TerminalPopup.Dark" parent="ThemeOverlay.Material3.Dark">
+        <item name="colorSurfaceContainerHigh">#FF232634</item>
+        <item name="colorOnSurface">#FFE6E8F0</item>
+        <item name="colorOnSurfaceVariant">#FFA6ADC8</item>
+        <item name="colorOutlineVariant">#FF3B4058</item>
+        <item name="popupMenuStyle">@style/Widget.MPManager.PopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.MPManager.PopupMenu.Overflow</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:textColorPrimary">?attr/colorOnSurface</item>
+        <item name="android:textColorSecondary">?attr/colorOnSurfaceVariant</item>
+        <item name="tint">?attr/colorOnSurface</item>
+    </style>
+
+    <style name="ThemeOverlay.MPManager.TerminalPopup.Light" parent="ThemeOverlay.Material3.Light">
+        <item name="colorSurfaceContainerHigh">#FFF4F6FA</item>
+        <item name="colorOnSurface">#FF1F2328</item>
+        <item name="colorOnSurfaceVariant">#FF59636E</item>
+        <item name="colorOutlineVariant">#FFD0D7DE</item>
+        <item name="popupMenuStyle">@style/Widget.MPManager.PopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.MPManager.PopupMenu.Overflow</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:textColorPrimary">?attr/colorOnSurface</item>
+        <item name="android:textColorSecondary">?attr/colorOnSurfaceVariant</item>
         <item name="tint">?attr/colorOnSurface</item>
     </style>
     <style name="text_action_popup_animation">
@@ -242,6 +276,8 @@
         <item name="materialButtonStyle">@style/Widget.MPManager.Button</item>
         <item name="materialButtonOutlinedStyle">@style/Widget.MPManager.Button.Outlined</item>
         <item name="popupMenuStyle">@style/Widget.MPManager.PopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.MPManager.PopupMenu.Overflow</item>
+        <item name="actionBarPopupTheme">@style/AppTheme.PopupOverlay</item>
         <item name="materialSwitchStyle">@style/Widget.MPManager.Switch</item>
         <item name="checkboxStyle">@style/Widget.MPManager.CheckBox</item>
         <item name="materialDividerStyle">@style/Widget.MPManager.Divider</item>
@@ -907,7 +943,16 @@
         <item name="android:colorAccent">#FFFFFFFF</item>
     </style>
 
-    <style name="Theme.MPlite.TranslucentInstaller" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="ThemeOverlay.MPlite.TranslucentWindow" parent="android:ThemeOverlay">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+    <style name="Theme.MPlite.TranslucentInstaller" parent="Theme.MyApp.System">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowContentOverlay">@null</item>

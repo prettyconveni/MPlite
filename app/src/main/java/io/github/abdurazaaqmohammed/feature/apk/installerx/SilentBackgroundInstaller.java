@@ -429,9 +429,17 @@ public final class SilentBackgroundInstaller {
             removeOverlayToast(finalWm);
 
             float density = overlayContext.getResources().getDisplayMetrics().density;
+            Context themed = io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry.overlayContext(appContext);
+            int toastBg = com.google.android.material.color.MaterialColors.getColor(
+                    themed != null ? themed : overlayContext,
+                    com.google.android.material.R.attr.colorSurfaceInverse, 0xFF222428);
+            int toastFg = com.google.android.material.color.MaterialColors.getColor(
+                    themed != null ? themed : overlayContext,
+                    com.google.android.material.R.attr.colorOnSurfaceInverse, Color.WHITE);
+            toastBg = androidx.core.graphics.ColorUtils.setAlphaComponent(toastBg, 0xEB);
             TextView tv = new TextView(overlayContext);
             tv.setText(message);
-            tv.setTextColor(Color.WHITE);
+            tv.setTextColor(toastFg);
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             tv.setGravity(Gravity.CENTER);
             int padH = Math.round(20 * density);
@@ -440,7 +448,7 @@ public final class SilentBackgroundInstaller {
             tv.setMaxWidth(Math.round(320 * density));
 
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xE6222428);
+            bg.setColor(toastBg);
             bg.setCornerRadius(24 * density);
             tv.setBackground(bg);
             tv.setElevation(6 * density);

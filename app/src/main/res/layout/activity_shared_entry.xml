@@ -9,7 +9,7 @@
         android:id="@+id/sharedEntryToolbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorSurface"
+        android:background="?attr/colorSurfaceContainer"
         app:navigationIcon="@drawable/ic_close_mt"
         app:title="@string/shared_entry_title"
         app:subtitle="@string/shared_entry_subtitle" />

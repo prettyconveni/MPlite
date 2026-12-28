@@ -4237,6 +4237,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
 <string name="terminal_font_size">Font size: %1$.1f sp</string>
 <string name="terminal_color_scheme">Color scheme: %1$s</string>
 <string name="terminal_choose_theme">Choose color scheme</string>
+<string name="terminal_theme_follow_app">Follow app theme</string>
 <string name="terminal_cursor_style">Cursor style: %1$s</string>
 <string name="terminal_cursor_block">Block</string>
 <string name="terminal_cursor_underline">Underline</string>

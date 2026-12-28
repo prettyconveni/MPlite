@@ -148,7 +148,7 @@ public final class ShellScriptLaunchDialog {
             previewToggle.setText(context.getString(R.string.sh_preview_toggle_show));
             previewToggle.setTextSize(12.5f);
             previewToggle.setTextColor(com.google.android.material.color.MaterialColors.getColor(
-                    dc, androidx.appcompat.R.attr.colorPrimary, 0xFF6750A4));
+                    dc, com.google.android.material.R.attr.colorPrimary, 0xFF6750A4));
             previewToggle.setPadding(0, (int) (10 * d), 0, (int) (4 * d));
             AppFont.applyTo(previewToggle);
             root.addView(previewToggle);
@@ -157,9 +157,15 @@ public final class ShellScriptLaunchDialog {
             previewTv.setText(info.preview);
             previewTv.setTypeface(Typeface.MONOSPACE);
             previewTv.setTextSize(11f);
-            previewTv.setTextColor(0xFFDCE3F0);
+            previewTv.setTextColor(onSurface);
             GradientDrawable codeBg = new GradientDrawable();
-            codeBg.setColor(0xFF161822);
+            codeBg.setColor(com.google.android.material.color.MaterialColors.getColor(
+                    dc, com.google.android.material.R.attr.colorSurfaceContainerHighest,
+                    (onSurface & 0x00FFFFFF) | 0x16000000));
+            codeBg.setStroke(Math.max(1, (int) d),
+                    com.google.android.material.color.MaterialColors.getColor(
+                            dc, com.google.android.material.R.attr.colorOutlineVariant,
+                            (onSurface & 0x00FFFFFF) | 0x28000000));
             codeBg.setCornerRadius(10 * d);
             previewTv.setBackground(codeBg);
             previewTv.setPadding((int) (10 * d), (int) (8 * d), (int) (10 * d), (int) (8 * d));
