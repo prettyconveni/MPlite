@@ -235,6 +235,10 @@ public class FileOpener {
                 return;
             }
         }
+        if (fileName != null && fileName.toLowerCase(Locale.ROOT).endsWith(".sh")) {
+            withReadableCopy(file, readable -> showShellScriptDialog(readable, file, fileName));
+            return;
+        }
         if (FileUtils.isElf(fileName) || FileUtils.isElfFile(file)) {
             withReadableCopy(file, readable -> openElfFileDefault(readable, fileName, file));
             return;
@@ -569,6 +573,11 @@ public class FileOpener {
             actionIds.clear();
             actionNames.clear();
             actionIcons.clear();
+            if (lower.endsWith(".sh")) {
+                actionIds.add("builtin_sh");
+                actionNames.add(context.getString(R.string.sh_execute));
+                actionIcons.add(R.drawable.terminal_24px);
+            }
             for (OpenWithOrder.Option opt : visibleOptions) {
                 if (OpenWithOrder.BUILTIN_DEX_COMPARE.equals(opt.id) && !isCompareDiffName(fileName)) continue;
                 actionIds.add(opt.id);
@@ -982,9 +991,11 @@ public class FileOpener {
                     }
                 });
                 return;
+            case "builtin_sh":
             case "builtin_linux_script":
                 if (file == null) return;
-                withReadableCopy(file, readable -> showShellScriptDialog(readable, file, fileName));
+                withReadableCopy(file, readable ->
+                        showShellScriptDialog(readable, originalFile != null ? originalFile : file, fileName));
                 notifyFileOpened(file);
                 break;
             case BUILTIN_CLASS:
@@ -2441,7 +2452,9 @@ public class FileOpener {
         AppExecutors.io().execute(() -> {
             ProbeResult result = ProbeResult.DEFAULT;
             File sidecarMain = null;
-            if (FileUtils.isElfFile(file)) {
+            if (lowerName.endsWith(".sh")) {
+                result = ProbeResult.DEFAULT;
+            } else if (FileUtils.isElfFile(file)) {
                 result = ProbeResult.ELF;
             } else if (isKernelFile(file, fileName)) {
                 result = ProbeResult.KERNEL;
