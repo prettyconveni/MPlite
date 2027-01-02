@@ -6254,11 +6254,10 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                             || PrivilegeManager.Files.exists(appCtx, folder.getAbsolutePath()));
                     AppExecutors.runOnUiIfAlive(this, () -> {
                         if (reachable) {
-                            loadFolderInPane(folder, true);
                             if (isFile) {
-                                final String itemName = target.getName();
-                                highlightAndFocusItem(true, itemName);
-                                handler.postDelayed(() -> highlightAndFocusItem(true, itemName), 350);
+                                locateFileInPane(target, true, true);
+                            } else {
+                                loadFolderInPaneAsync(folder, true, true, null);
                             }
                             MpFeedback.show(this, rss.getString(R.string.loaded_X, SafFile.displayPathOf(SafFs.wrap(target))), findViewById(R.id.bottomBar));
                         } else {

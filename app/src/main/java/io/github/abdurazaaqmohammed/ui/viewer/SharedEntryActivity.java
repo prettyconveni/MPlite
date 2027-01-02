@@ -12,6 +12,7 @@ import io.github.abdurazaaqmohammed.feature.webpreview.model.DetectionStatus;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
 import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
+import io.github.abdurazaaqmohammed.privilege.internal.ShizukuShell;
 import io.github.abdurazaaqmohammed.re.compare.CompareDexActivity;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
@@ -27,6 +28,7 @@ import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.ProviderInfo;
 import android.database.Cursor;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
@@ -121,6 +123,8 @@ public class SharedEntryActivity extends BaseActivity {
     private volatile boolean cancelled;
     /** Increments for each loaded intent. Old resolver work must stop when it changes. */
     private volatile int loadGeneration;
+    private volatile boolean shizukuRetryAttempted;
+    private final Runnable shizukuBinderRetry = this::onShizukuBinderAvailable;
 
     private ImageView iconView;
     private TextView nameView;
@@ -248,6 +252,10 @@ public class SharedEntryActivity extends BaseActivity {
         saveBtn.setOnClickListener(v -> pickSaveFolder());
 
         loadSharedIntent(getIntent());
+        try {
+            ShizukuShell.onBinderReceived(shizukuBinderRetry);
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
@@ -281,6 +289,7 @@ public class SharedEntryActivity extends BaseActivity {
         selected = 0;
         sourcePackage = null;
         intentMime = null;
+        shizukuRetryAttempted = false;
         progress.setVisibility(View.GONE);
         progress.setIndeterminate(false);
         fileList.removeAllViews();
@@ -337,6 +346,10 @@ public class SharedEntryActivity extends BaseActivity {
         cancelled = true;
         loadGeneration++;
         try {
+            ShizukuShell.removeBinderCallback(shizukuBinderRetry);
+        } catch (Throwable ignored) {
+        }
+        try {
             if (resolveJob != null) resolveJob.cancel(true);
         } catch (Exception ignored) {
         }
@@ -360,26 +373,59 @@ public class SharedEntryActivity extends BaseActivity {
      * maps the content authority back to an installed package.
      */
     private String detectSourcePackage(Intent intent) {
-        // 1. Referrer set by the system chooser, e.g. android-app://com.whatsapp
+        // 1. Prefer the content URI's owning provider package (accurate even when
+        // Android's system chooser replaces the referrer with intentresolver).
+        try {
+            for (Uri uri : uris) {
+                String auth = uri.getAuthority();
+                String cleanAuth = SharedPathResolver.stripUserFromAuthority(auth);
+                if (cleanAuth != null && !cleanAuth.isEmpty()
+                        && !isSystemProviderAuthority(cleanAuth)) {
+                    try {
+                        ProviderInfo pi = getPackageManager().resolveContentProvider(cleanAuth, 0);
+                        if (pi != null && isAppSourcePackage(pi.packageName)) {
+                            return pi.packageName;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    String pkg = packageFromAuthority(cleanAuth);
+                    if (isAppSourcePackage(pkg)) return pkg;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        // 2. Fallback to the share-sheet referrer, ignoring system chooser/resolver.
         try {
             if (Build.VERSION.SDK_INT >= 22) {
                 Uri referrer = getReferrer();
                 if (referrer != null && "android-app".equals(referrer.getScheme())) {
                     String host = referrer.getHost();
-                    if (isInstalledPackage(host)) return host;
+                    if (isAppSourcePackage(host) && isInstalledPackage(host)) return host;
                 }
             }
         } catch (Exception ignored) {
         }
-        // 2. Content authority, e.g. com.whatsapp.provider.media -> com.whatsapp
-        try {
-            for (Uri uri : uris) {
-                String pkg = packageFromAuthority(uri.getAuthority());
-                if (pkg != null) return pkg;
-            }
-        } catch (Exception ignored) {
-        }
         return null;
+    }
+
+    private static boolean isSystemProviderAuthority(String authority) {
+        return authority.startsWith("com.android.")
+                || authority.startsWith("android.")
+                || authority.startsWith("com.google.android.providers.");
+    }
+
+    private boolean isAppSourcePackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        if (pkg.equals(getPackageName())) return false;
+        return !"android".equals(pkg)
+                && !"com.android.intentresolver".equals(pkg)
+                && !"com.android.systemui".equals(pkg)
+                && !"com.miui.resolver".equals(pkg)
+                && !"com.oplus.exsystemservice".equals(pkg)
+                && !"com.oplus.appplatform".equals(pkg)
+                && !"com.coloros.appmanager".equals(pkg)
+                && !"com.huawei.android.internal.app".equals(pkg)
+                && !"com.samsung.android.app.sharelive".equals(pkg);
     }
 
     private boolean isInstalledPackage(String pkg) {
@@ -592,7 +638,19 @@ public class SharedEntryActivity extends BaseActivity {
         // startup toggle and never touched the mode prefs) keeps private
         // data-dir lookups from silently running without the backend.
         try {
-            RootManager.getInstance(this).autoEnableRootIfAvailable();
+            RootManager rm = RootManager.getInstance(this);
+            rm.autoEnableRootIfAvailable();
+            if (!PrivilegeManager.Files.fileOpsOn(this) && rm.isShizukuMode()) {
+                // Brief wait for Shizuku binder warm-up on cold share launches.
+                for (int i = 0; i < 10 && isCurrentLoad(generation); i++) {
+                    if (PrivilegeManager.Files.fileOpsOn(this)) break;
+                    try {
+                        Thread.sleep(50L);
+                    } catch (InterruptedException ignored) {
+                        break;
+                    }
+                }
+            }
         } catch (Exception ignored) {
         }
         // Fast meta first (one indexed query per uri), then the path lookup.
@@ -660,6 +718,54 @@ public class SharedEntryActivity extends BaseActivity {
                     openCompareDex();
                 }
             }
+        });
+    }
+
+    private void onShizukuBinderAvailable() {
+        if (cancelled || shizukuRetryAttempted || isFinishing() || isDestroyed()) return;
+        AppExecutors.runOnUiIfAlive(this, () -> {
+            if (cancelled || shizukuRetryAttempted || isFinishing() || isDestroyed()) return;
+            if (!allDone()) return;
+            List<ItemState> toRetry = new ArrayList<>();
+            for (ItemState item : items) {
+                if (item.resolved != null && item.resolved.otherProfile) continue;
+                if (item.resolved == null || item.resolved.path == null || item.resolved.inaccessible) {
+                    toRetry.add(item);
+                }
+            }
+            if (toRetry.isEmpty()) return;
+            shizukuRetryAttempted = true;
+            for (ItemState item : toRetry) item.resolving = true;
+            renderSelection();
+            renderFileList();
+            final int generation = loadGeneration;
+            final String source = sourcePackage;
+            if (executor == null || executor.isShutdown()) {
+                executor = Executors.newSingleThreadExecutor();
+            }
+            executor.submit(() -> {
+                for (ItemState item : toRetry) {
+                    if (!isCurrentLoad(generation)) return;
+                    SharedPathResolver.Result r;
+                    try {
+                        r = SharedPathResolver.resolve(SharedEntryActivity.this, item.uri, source,
+                                item.name, item.size, () -> !isCurrentLoad(generation));
+                    } catch (Exception e) {
+                        r = new SharedPathResolver.Result();
+                    }
+                    if (!isCurrentLoad(generation)) return;
+                    item.resolved = r;
+                    item.resolving = false;
+                }
+                AppExecutors.runOnUiIfAlive(SharedEntryActivity.this, () -> {
+                    if (!isCurrentLoad(generation)) return;
+                    progress.setVisibility(View.GONE);
+                    progress.setIndeterminate(false);
+                    updateCapabilities();
+                    renderSelection();
+                    renderFileList();
+                });
+            });
         });
     }
 

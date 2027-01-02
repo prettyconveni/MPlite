@@ -940,8 +940,16 @@ public final class AccessManager {
     }
 
     public static ShellSession.ShellResult execute(Context context, String command, int timeout) {
-        Backend backend = active(context);
-        if (backend == Backend.ROOT) return RootManager.getInstance(context).execute(command, timeout);
+        Backend backend = fileBackend(context);
+        if (backend == Backend.ROOT) {
+            return RootManager.getInstance(context).executeFs(command, timeout);
+        }
+        if (backend == Backend.SHIZUKU) {
+            ShizukuShell.Result r = ShizukuShell.exec(command, timeout);
+            return r == null
+                    ? new ShellSession.ShellResult(-1, "", "Shizuku exec failed")
+                    : new ShellSession.ShellResult(r.exitCode, r.stdout, r.stderr);
+        }
         return new ShellSession.ShellResult(-1, "", "No shell backend enabled");
     }
 

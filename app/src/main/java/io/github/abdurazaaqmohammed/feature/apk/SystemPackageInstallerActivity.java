@@ -5,6 +5,7 @@ import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInstaller;
+import android.content.pm.ProviderInfo;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
@@ -32,6 +33,7 @@ import io.github.abdurazaaqmohammed.feature.apk.installerx.InstallerXDialog;
 import io.github.abdurazaaqmohammed.feature.apk.installerx.InstallerXPrefs;
 import io.github.abdurazaaqmohammed.feature.apk.installerx.SilentBackgroundInstaller;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.viewer.SharedPathResolver;
@@ -248,7 +250,12 @@ public class SystemPackageInstallerActivity extends BaseActivity {
         String resolvedOriginPath = null;
         if ("content".equalsIgnoreCase(scheme)) {
             try {
-                SharedPathResolver.Result resolved = SharedPathResolver.resolve(this, uri, null);
+                try {
+                    RootManager.getInstance(this).autoEnableRootIfAvailable();
+                } catch (Exception ignored) {
+                }
+                String sourcePkg = detectSourcePackage(uri);
+                SharedPathResolver.Result resolved = SharedPathResolver.resolve(this, uri, sourcePkg, null);
                 if (resolved != null && !TextUtils.isEmpty(resolved.path) && !resolved.otherProfile) {
                     resolvedOriginPath = resolved.path;
                     if (!resolved.inaccessible) {
@@ -329,7 +336,12 @@ public class SystemPackageInstallerActivity extends BaseActivity {
         }
         // Fallback: resolve underlying on-disk path and stage via root/Shizuku when available.
         try {
-            SharedPathResolver.Result resolved = SharedPathResolver.resolve(this, uri, null);
+            try {
+                RootManager.getInstance(this).autoEnableRootIfAvailable();
+            } catch (Exception ignored) {
+            }
+            String sourcePkg = detectSourcePackage(uri);
+            SharedPathResolver.Result resolved = SharedPathResolver.resolve(this, uri, sourcePkg, null);
             if (resolved != null && !TextUtils.isEmpty(resolved.path) && !resolved.inaccessible) {
                 File direct = new File(resolved.path);
                 if (direct.isFile() && direct.canRead()) {
@@ -340,6 +352,36 @@ public class SystemPackageInstallerActivity extends BaseActivity {
                     if (staged != null && staged.isFile() && staged.canRead()) {
                         return staged;
                     }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    @Nullable
+    private String detectSourcePackage(@NonNull Uri uri) {
+        try {
+            String auth = SharedPathResolver.stripUserFromAuthority(uri.getAuthority());
+            if (!TextUtils.isEmpty(auth)
+                    && !auth.startsWith("com.android.")
+                    && !auth.startsWith("android.")
+                    && !auth.startsWith("com.google.android.providers.")) {
+                ProviderInfo pi = getPackageManager().resolveContentProvider(auth, 0);
+                if (pi != null && !TextUtils.isEmpty(pi.packageName)
+                        && !pi.packageName.equals(getPackageName())) {
+                    return pi.packageName;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            Uri ref = getReferrer();
+            if (ref != null && "android-app".equals(ref.getScheme())) {
+                String host = ref.getHost();
+                if (!TextUtils.isEmpty(host) && !host.equals(getPackageName())
+                        && !"android".equals(host) && !"com.android.intentresolver".equals(host)) {
+                    return host;
                 }
             }
         } catch (Exception ignored) {

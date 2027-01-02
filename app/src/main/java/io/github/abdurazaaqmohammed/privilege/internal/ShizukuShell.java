@@ -91,6 +91,14 @@ public final class ShizukuShell {
         }
     }
 
+    /** Removes a previously registered binder-received callback. */
+    public static void removeBinderCallback(Runnable callback) {
+        if (callback == null) return;
+        synchronized (BINDER_CALLBACKS) {
+            BINDER_CALLBACKS.remove(callback);
+        }
+    }
+
     private static void notifyBinderCallbacks() {
         Runnable[] callbacks;
         synchronized (BINDER_CALLBACKS) {

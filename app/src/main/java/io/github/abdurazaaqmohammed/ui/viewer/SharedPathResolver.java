@@ -14,6 +14,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ProviderInfo;
+import android.content.res.AssetFileDescriptor;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
 import android.database.Cursor;
@@ -58,7 +59,7 @@ public final class SharedPathResolver {
      * This budget is shared by every expensive step (package data dirs + walk)
      * so a no-hit resolution can't stack several full budgets.
      */
-    private static final long DISK_WALK_BUDGET_MS = 5000L;
+    private static final long DISK_WALK_BUDGET_MS = 8000L;
     private static final int DISK_WALK_MAX_DIRS = 4000;
     private static final int DISK_WALK_MAX_DEPTH = 6;
 
@@ -69,7 +70,10 @@ public final class SharedPathResolver {
     private static final String[] LIKELY_DIRS = {
             "Download",
             "Download/WeiXin",
+            "Download/QQ",
+            "Download/Telegram",
             "Tencent/MicroMsg/Download",
+            "Tencent/QQfile_recv",
             "Documents",
             "Pictures",
             "DCIM",
@@ -78,6 +82,18 @@ public final class SharedPathResolver {
             "Android/media",
             "WhatsApp",
             "Telegram",
+    };
+
+    private static final String[] IM_ELEVATED_REL_DIRS = {
+            "Android/data/com.tencent.mm/MicroMsg/Download",
+            "Android/data/com.tencent.mm/MicroMsg",
+            "Android/data/com.tencent.mobileqq/Tencent/QQfile_recv",
+            "Android/data/com.tencent.tim/Tencent/TIMfile_recv",
+            "Android/data/org.telegram.messenger/files",
+            "Android/data/org.telegram.messenger.web/files",
+            "Android/data/tw.nekomimi.nekogram/files",
+            "Android/data/xyz.nextalone.nagram/files",
+            "Android/data/com.radolyn.ayugram/files",
     };
 
     /** Cancellation hook so the activity can stop the walk in onDestroy. */
@@ -217,8 +233,8 @@ public final class SharedPathResolver {
         // root, so arbitrary (also custom) names like /share/... resolve to
         // e.g. /data/data/<pkg>/files instead of falling through to guessing.
         try {
-            String p = resolveFileProviderFromManifest(ctx, uri, sourcePackage);
-            if (p != null) {
+            List<String> candidates = resolveFileProviderFromManifest(ctx, uri, sourcePackage);
+            for (String p : candidates) {
                 if (accept(ctx, p, r) || (r.inaccessible && r.path != null)) {
                     r.potential = false;
                     return r;
@@ -227,15 +243,15 @@ public final class SharedPathResolver {
         } catch (Exception ignored) {
         }
 
-        // 2c. Standard Android FileProvider tag heuristics (e.g.
-        // content://<pkg>.fileprovider/files/...) for apps whose provider
-        // meta-data cannot be read for some reason.
+        // 2c. Standard Android FileProvider tag heuristics & embedded paths.
         try {
-            String p = resolveFileProvider(uri, sourcePackage);
-            log("step2c heuristic FileProvider -> " + p);
-            if (p != null && accept(ctx, p, r)) {
-                r.potential = false;
-                return r;
+            List<String> candidates = resolveFileProvider(ctx, uri, sourcePackage);
+            log("step2c heuristic FileProvider -> " + candidates);
+            for (String p : candidates) {
+                if (accept(ctx, p, r) || (r.inaccessible && r.path != null)) {
+                    r.potential = false;
+                    return r;
+                }
             }
         } catch (Exception ignored) {
         }
@@ -281,15 +297,25 @@ public final class SharedPathResolver {
         } catch (Exception ignored) {
         }
 
-        // 6. The sharing app's own data dirs, searched through the same elevated
-        // backend the file manager uses to browse /data/data. Scoped to one
-        // package, so a name hit here is far more trustworthy than a global
-        // same-name match — it replaces the MediaStore guess above. Skipped when
-        // the source app is unknown or the time budget is already spent.
+        // 6. The sharing app's own data dirs, searched through the elevated
+        // backend (prefer provider owner package over caller/referrer).
+        String effectivePackage = null;
         try {
-            if (PackageGuards.isPackageNameValid(sourcePackage) && !isCancelled(cancel)) {
-                log("step6 searching data dirs of " + sourcePackage);
-                Hit hit = searchPackageDataDirs(ctx, sourcePackage, nameForSearch(uri, r),
+            String providerPkg = resolveProviderPackage(ctx, uri.getAuthority());
+            if (PackageGuards.isPackageNameValid(providerPkg)) {
+                effectivePackage = providerPkg;
+            } else if (PackageGuards.isPackageNameValid(sourcePackage)) {
+                effectivePackage = sourcePackage;
+            }
+        } catch (Exception ignored) {
+            if (PackageGuards.isPackageNameValid(sourcePackage)) {
+                effectivePackage = sourcePackage;
+            }
+        }
+        try {
+            if (PackageGuards.isPackageNameValid(effectivePackage) && !isCancelled(cancel)) {
+                log("step6 searching data dirs of " + effectivePackage);
+                Hit hit = searchPackageDataDirs(ctx, effectivePackage, nameForSearch(uri, r),
                         r.size, cancel, deadline);
                 log("step6 data dir search -> " + (hit == null ? null : hit.path));
                 if (hit != null && accept(ctx, hit.path, r)) {
@@ -299,28 +325,20 @@ public final class SharedPathResolver {
             }
         } catch (Exception ignored) {
         }
-        if (potential != null) {
-            // A same-name candidate already exists; burning seconds walking the
-            // disk for another guess is what made Locate feel slow. Prefer the
-            // indexed candidate and stop.
-            if (accept(ctx, potential.path, r)) {
-                r.potential = true;
-                return r;
-            }
-        }
 
         // 6b. Fast elevated probe for well-known IM protected download dirs
-        // when the caller did not reveal sourcePackage (e.g. WeChat / QQ).
+        // before falling back to a weak same-name MediaStore guess.
         try {
             String name = nameForSearch(uri, r);
             if (name != null && !name.isEmpty() && !isCancelled(cancel)
                     && PrivilegeManager.Files.fileOpsOn(ctx)) {
                 File ext = Environment.getExternalStorageDirectory();
                 if (ext != null) {
-                    List<String> imDirs = new ArrayList<>(2);
-                    imDirs.add(new File(ext, "Android/data/com.tencent.mm/MicroMsg/Download").getAbsolutePath());
-                    imDirs.add(new File(ext, "Android/data/com.tencent.mobileqq/Tencent/QQfile_recv").getAbsolutePath());
-                    Hit hit = searchViaElevatedFind(ctx, imDirs, name, r.size, cancel);
+                    List<String> imDirs = new ArrayList<>(IM_ELEVATED_REL_DIRS.length);
+                    for (String rel : IM_ELEVATED_REL_DIRS) {
+                        imDirs.add(new File(ext, rel).getAbsolutePath());
+                    }
+                    Hit hit = searchViaElevatedFind(ctx, imDirs, name, r.size, cancel, deadline);
                     log("step6b IM elevated find -> " + (hit == null ? null : hit.path));
                     if (hit != null && accept(ctx, hit.path, r)) {
                         r.potential = !hit.sizeMatched;
@@ -329,6 +347,14 @@ public final class SharedPathResolver {
                 }
             }
         } catch (Exception ignored) {
+        }
+
+        if (potential != null) {
+            // A same-name candidate already exists; prefer the indexed candidate.
+            if (accept(ctx, potential.path, r)) {
+                r.potential = true;
+                return r;
+            }
         }
 
         // 7. Last resort: bounded walk of the likely dirs only. Same-name hits
@@ -382,6 +408,170 @@ public final class SharedPathResolver {
 
     // ------------------------------------------------------------------ steps
 
+    public static String stripUserFromAuthority(String authority) {
+        if (authority == null || authority.isEmpty()) return authority;
+        int at = authority.indexOf('@');
+        if (at <= 0) return authority;
+        for (int i = 0; i < at; i++) {
+            char c = authority.charAt(i);
+            if (c < '0' || c > '9') return authority;
+        }
+        return at + 1 < authority.length() ? authority.substring(at + 1) : "";
+    }
+
+    static boolean matchesAuthority(String declaredAuthorities, String target) {
+        if (declaredAuthorities == null || declaredAuthorities.isEmpty()
+                || target == null || target.isEmpty()) {
+            return false;
+        }
+        if (target.equals(declaredAuthorities)) return true;
+        int start = 0;
+        int len = declaredAuthorities.length();
+        while (start < len) {
+            int semi = declaredAuthorities.indexOf(';', start);
+            String part = semi < 0
+                    ? declaredAuthorities.substring(start)
+                    : declaredAuthorities.substring(start, semi);
+            if (target.equals(part.trim())) return true;
+            if (semi < 0) break;
+            start = semi + 1;
+        }
+        return false;
+    }
+
+    static String toRootSearchPath(String path) {
+        if (path == null || path.isEmpty()) return path;
+        if (path.equals("/storage/emulated")) return "/data/media";
+        if (path.startsWith("/storage/emulated/")) {
+            return "/data/media/" + path.substring("/storage/emulated/".length());
+        }
+        return path;
+    }
+
+    private static String urlDecodeOnce(String s) {
+        if (s == null || s.indexOf('%') < 0) return s;
+        try {
+            return java.net.URLDecoder.decode(s.replace("+", "%2B"), "UTF-8");
+        } catch (Exception e) {
+            return s;
+        }
+    }
+
+    static String extractEmbeddedPath(String rawPath) {
+        if (rawPath == null || rawPath.isEmpty()) return null;
+        String found = extractEmbeddedPathSingle(rawPath);
+        if (found != null) return found;
+        String decoded = urlDecodeOnce(rawPath);
+        if (decoded != null && !decoded.equals(rawPath)) {
+            return extractEmbeddedPathSingle(decoded);
+        }
+        return null;
+    }
+
+    private static String extractEmbeddedPathSingle(String path) {
+        if (path == null || path.isEmpty()) return null;
+        int idx = path.indexOf("/storage/emulated/");
+        if (idx >= 0) return path.substring(idx);
+        idx = path.indexOf("/sdcard/");
+        if (idx >= 0) return "/storage/emulated/0/" + path.substring(idx + "/sdcard/".length());
+        idx = path.indexOf("/data/media/");
+        if (idx >= 0) return "/storage/emulated/" + path.substring(idx + "/data/media/".length());
+        idx = path.indexOf("/data/user/");
+        if (idx >= 0) return path.substring(idx);
+        idx = path.indexOf("/data/data/");
+        if (idx >= 0) return path.substring(idx);
+        return null;
+    }
+
+    static String normalizeProcFdRawPath(String raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        if (!raw.startsWith("/")) return null;
+        if (raw.endsWith(" (deleted)")) return null;
+        if (raw.startsWith("/proc/") || raw.startsWith("/dev/") || raw.startsWith("/sys/")
+                || raw.startsWith("/memfd:") || raw.startsWith("/anon_inode:")
+                || raw.startsWith("pipe:") || raw.startsWith("socket:")) {
+            return null;
+        }
+        String path = raw;
+        if (path.startsWith("/data_mirror/data_ce/null/")) {
+            return "/data/user/" + path.substring("/data_mirror/data_ce/null/".length());
+        }
+        if (path.startsWith("/data_mirror/data_de/null/")) {
+            return "/data/user_de/" + path.substring("/data_mirror/data_de/null/".length());
+        }
+        if (path.startsWith("/data/media/")) {
+            String rest = path.substring("/data/media/".length());
+            int slash = rest.indexOf('/');
+            if (slash > 0) {
+                return "/storage/emulated/" + rest;
+            }
+            return path;
+        }
+        if (path.equals("/storage/self/primary")) {
+            return "/storage/emulated/0";
+        }
+        if (path.startsWith("/storage/self/primary/")) {
+            return "/storage/emulated/0/" + path.substring("/storage/self/primary/".length());
+        }
+        if (path.startsWith("/sdcard/")) {
+            return "/storage/emulated/0/" + path.substring("/sdcard/".length());
+        }
+        String[] prefixes = {
+                "/mnt/pass_through/",
+                "/mnt/user/",
+                "/mnt/installer/",
+                "/mnt/androidwritable/"
+        };
+        for (String prefix : prefixes) {
+            if (path.startsWith(prefix)) {
+                String rest = path.substring(prefix.length());
+                int uidSlash = rest.indexOf('/');
+                if (uidSlash > 0) {
+                    String afterUid = rest.substring(uidSlash + 1);
+                    if (afterUid.startsWith("emulated/")) {
+                        return "/storage/" + afterUid;
+                    }
+                    if (afterUid.equals("self/primary")) {
+                        return "/storage/emulated/0";
+                    }
+                    if (afterUid.startsWith("self/primary/")) {
+                        return "/storage/emulated/0/" + afterUid.substring("self/primary/".length());
+                    }
+                    if (afterUid.equals("primary")) {
+                        return "/storage/emulated/0";
+                    }
+                    if (afterUid.startsWith("primary/")) {
+                        return "/storage/emulated/0/" + afterUid.substring("primary/".length());
+                    }
+                    if (!prefix.equals("/mnt/installer/") && !prefix.equals("/mnt/androidwritable/")) {
+                        int volSlash = afterUid.indexOf('/');
+                        if (volSlash > 0) {
+                            String vol = afterUid.substring(0, volSlash);
+                            if (!"emulated".equals(vol) && !"self".equals(vol)) {
+                                return "/storage/" + afterUid;
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+        }
+        if (path.startsWith("/mnt/media_rw/")) {
+            String after = path.substring("/mnt/media_rw/".length());
+            if (after.startsWith("emulated/")) {
+                return "/storage/" + after;
+            }
+            int volSlash = after.indexOf('/');
+            if (volSlash > 0) {
+                String vol = after.substring(0, volSlash);
+                if (!"emulated".equals(vol)) {
+                    return "/storage/" + after;
+                }
+            }
+        }
+        return path;
+    }
+
     private static String resolveDocument(Context ctx, Uri uri, Result r) {
         String doc;
         try {
@@ -390,12 +580,16 @@ public final class SharedPathResolver {
             return null;
         }
         if (doc == null) return null;
-        String authority = uri.getAuthority();
+        String authority = stripUserFromAuthority(uri.getAuthority());
 
         if ("com.android.externalstorage.documents".equals(authority)) {
             int colon = doc.indexOf(':');
             String volume = colon < 0 ? "primary" : doc.substring(0, colon);
             String rel = colon < 0 ? "" : doc.substring(colon + 1);
+            if ("home".equalsIgnoreCase(volume)) {
+                File docs = new File(Environment.getExternalStorageDirectory(), "Documents");
+                return (rel.isEmpty() ? docs : new File(docs, rel)).getAbsolutePath();
+            }
             File base = "primary".equalsIgnoreCase(volume)
                     ? Environment.getExternalStorageDirectory()
                     : new File("/storage/" + volume);
@@ -404,13 +598,59 @@ public final class SharedPathResolver {
         }
         if ("com.android.providers.downloads.documents".equals(authority)) {
             if (doc.startsWith("raw:")) return doc.substring(4);
-            // msf:/msd: ids carry no numeric row — fall through to name lookup.
+            if (doc.startsWith("msf:") || doc.startsWith("msd:")) {
+                boolean isFile = doc.startsWith("msf:");
+                String idStr = doc.substring(4);
+                try {
+                    long id = Long.parseLong(idStr);
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        Uri[] collections = isFile
+                                ? new Uri[]{
+                                        MediaStore.Files.getContentUri("external"),
+                                        MediaStore.Downloads.EXTERNAL_CONTENT_URI}
+                                : new Uri[]{
+                                        MediaStore.Files.getContentUri("external")};
+                        for (Uri col : collections) {
+                            Uri content = ContentUris.withAppendedId(col, id);
+                            String p = queryDataColumn(ctx, content);
+                            if (p != null) return p;
+                            p = resolveViaRelativePath(ctx, content, r);
+                            if (p != null) return p;
+                            p = queryPathById(ctx, col, id, r);
+                            if (p != null) return p;
+                        }
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+                return null;
+            }
             try {
                 long id = Long.parseLong(doc);
-                Uri content = ContentUris.withAppendedId(
-                        Uri.parse("content://downloads/public_downloads"), id);
-                String p = queryDataColumn(ctx, content);
-                if (p != null) return p;
+                String[] downloadBases = {
+                        "content://downloads/public_downloads",
+                        "content://downloads/my_downloads",
+                        "content://downloads/all_downloads"
+                };
+                for (String base : downloadBases) {
+                    Uri content = ContentUris.withAppendedId(Uri.parse(base), id);
+                    String p = queryDataColumn(ctx, content);
+                    if (p != null) return p;
+                }
+                if (Build.VERSION.SDK_INT >= 29) {
+                    Uri[] collections = {
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                            MediaStore.Files.getContentUri("external")
+                    };
+                    for (Uri col : collections) {
+                        Uri content = ContentUris.withAppendedId(col, id);
+                        String p = queryDataColumn(ctx, content);
+                        if (p != null) return p;
+                        p = resolveViaRelativePath(ctx, content, r);
+                        if (p != null) return p;
+                        p = queryPathById(ctx, col, id, r);
+                        if (p != null) return p;
+                    }
+                }
             } catch (NumberFormatException ignored) {
             }
             return null;
@@ -420,20 +660,60 @@ public final class SharedPathResolver {
             if (colon > 0) {
                 String type = doc.substring(0, colon);
                 String id = doc.substring(colon + 1);
-                Uri collection = mediaCollectionFor(type);
-                if (collection != null) {
-                    try {
-                        Uri content = ContentUris.withAppendedId(collection, Long.parseLong(id));
+                try {
+                    long numId = Long.parseLong(id);
+                    List<Uri> collections = new ArrayList<>(2);
+                    Uri primary = mediaCollectionFor(type);
+                    if (primary != null) collections.add(primary);
+                    if (Build.VERSION.SDK_INT >= 29
+                            && ("document".equals(type) || "download".equals(type) || "file".equals(type))) {
+                        Uri files = MediaStore.Files.getContentUri("external");
+                        if (!collections.contains(files)) collections.add(files);
+                    }
+                    for (Uri collection : collections) {
+                        Uri content = ContentUris.withAppendedId(collection, numId);
                         String p = queryDataColumn(ctx, content);
                         if (p != null) return p;
                         // _data is null on Android 10+; reuse the relative-path step.
-                        return resolveViaRelativePath(ctx, content, r);
-                    } catch (NumberFormatException ignored) {
+                        p = resolveViaRelativePath(ctx, content, r);
+                        if (p != null) return p;
                     }
+                } catch (NumberFormatException ignored) {
                 }
             }
         }
         return null;
+    }
+
+    private static String queryPathById(Context ctx, Uri collection, long id, Result r) {
+        if (Build.VERSION.SDK_INT < 29) return null;
+        String[] projection = {
+                MediaStore.MediaColumns.DATA,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.RELATIVE_PATH,
+        };
+        try (Cursor c = ctx.getContentResolver().query(
+                collection, projection, MediaStore.MediaColumns._ID + "=?",
+                new String[]{String.valueOf(id)}, null)) {
+            if (c == null || !c.moveToFirst()) return null;
+            int dataIdx = c.getColumnIndex(MediaStore.MediaColumns.DATA);
+            if (dataIdx >= 0) {
+                String p = c.getString(dataIdx);
+                if (p != null && !p.isEmpty()) return p;
+            }
+            int nameIdx = c.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME);
+            int relIdx = c.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH);
+            String name = nameIdx >= 0 ? c.getString(nameIdx) : r.displayName;
+            String rel = relIdx >= 0 ? c.getString(relIdx) : null;
+            if (name == null || name.isEmpty()) return null;
+            File ext = Environment.getExternalStorageDirectory();
+            if (ext == null) return null;
+            File candidate = (rel == null || rel.isEmpty())
+                    ? new File(ext, name) : new File(new File(ext, rel), name);
+            return candidate.getAbsolutePath();
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private static Uri mediaCollectionFor(String type) {
@@ -448,92 +728,143 @@ public final class SharedPathResolver {
         return null;
     }
 
-    private static String resolveFileProvider(Uri uri, String sourcePackage) {
-        if (uri == null) return null;
+    private static List<String> resolveFileProvider(Context ctx, Uri uri, String sourcePackage) {
+        List<String> out = new ArrayList<>();
+        if (uri == null) return out;
         String path = uri.getPath();
-        if (path == null || path.isEmpty()) return null;
-        int extIdx = path.indexOf("/storage/emulated/");
-        if (extIdx >= 0) return path.substring(extIdx);
-        int sdIdx = path.indexOf("/sdcard/");
-        if (sdIdx >= 0) {
-            File ext = Environment.getExternalStorageDirectory();
-            if (ext != null) return new File(ext, path.substring(sdIdx + "/sdcard/".length())).getAbsolutePath();
+        if (path != null && !path.isEmpty()) {
+            String embedded = extractEmbeddedPath(path);
+            if (embedded != null) addUnique(out, embedded);
         }
-        String auth = uri.getAuthority();
-        if (auth == null || !auth.contains("provider")) return null;
-        String pkg = sourcePackage;
-        if (pkg == null || pkg.isEmpty()) {
-            pkg = packageFromAuthority(auth);
+        // Check common query params that carry raw file paths.
+        String[] queryKeys = {"path", "file", "filepath", "filePath", "uri"};
+        for (String key : queryKeys) {
+            try {
+                String val = uri.getQueryParameter(key);
+                if (val == null || val.isEmpty()) continue;
+                String embedded = extractEmbeddedPath(val);
+                if (embedded != null) addUnique(out, embedded);
+            } catch (Exception ignored) {
+            }
         }
-        if (pkg == null || pkg.isEmpty()) return null;
+        if (path == null || path.isEmpty()) return out;
 
-        if (path.startsWith("/")) path = path.substring(1);
+        String cleanAuth = stripUserFromAuthority(uri.getAuthority());
+        String pkg = resolveProviderPackage(ctx, cleanAuth);
+        if (pkg == null || pkg.isEmpty()) pkg = sourcePackage;
+        if (pkg == null || pkg.isEmpty()) pkg = packageFromAuthority(cleanAuth);
 
-        int slash = path.indexOf('/');
-        if (slash < 0) return null;
-        String rootTag = path.substring(0, slash);
-        String relPath = path.substring(slash + 1);
+        String trimmed = path.startsWith("/") ? path.substring(1) : path;
+        int slash = trimmed.indexOf('/');
+        if (slash < 0) return out;
+        String rootTag = trimmed.substring(0, slash);
+        String relPath = trimmed.substring(slash + 1);
+        if (relPath.isEmpty()) return out;
 
-        // Standard Android FileProvider tag mappings:
-        // <files-path> -> /data/data/<pkg>/files or /data/user/0/<pkg>/files
-        // <cache-path> -> /data/data/<pkg>/cache
-        // <external-files-path> -> /storage/emulated/0/Android/data/<pkg>/files
-        // <external-cache-path> -> /storage/emulated/0/Android/data/<pkg>/cache
-        // <external-path> -> /storage/emulated/0
-        // <root-path> -> /
-        File baseDir = null;
-        if ("files".equals(rootTag) || "files_path".equals(rootTag) || "my_files".equals(rootTag)) {
-            baseDir = new File("/data/user/0/" + pkg + "/files");
-        } else if ("cache".equals(rootTag) || "cache_path".equals(rootTag) || "my_cache".equals(rootTag)) {
-            baseDir = new File("/data/user/0/" + pkg + "/cache");
-        } else if ("external_files".equals(rootTag) || "external-files-path".equals(rootTag) || "external_files_path".equals(rootTag)) {
-            baseDir = new File(Environment.getExternalStorageDirectory(), "Android/data/" + pkg + "/files");
-        } else if ("external_cache".equals(rootTag) || "external-cache-path".equals(rootTag) || "external_cache_path".equals(rootTag)) {
-            baseDir = new File(Environment.getExternalStorageDirectory(), "Android/data/" + pkg + "/cache");
-        } else if ("external".equals(rootTag) || "external-path".equals(rootTag) || "external_path".equals(rootTag)
-                || "external_storage_root".equals(rootTag) || "external-storage".equals(rootTag) || "sdcard".equals(rootTag)) {
-            baseDir = Environment.getExternalStorageDirectory();
-        } else if ("storage".equals(rootTag) && relPath.startsWith("emulated/")) {
-            baseDir = new File("/storage");
-        } else if ("root".equals(rootTag) || "root-path".equals(rootTag) || "root_path".equals(rootTag)) {
-            baseDir = new File("/");
+        File ext = Environment.getExternalStorageDirectory();
+        if (pkg != null && !pkg.isEmpty()) {
+            String tagLower = rootTag.toLowerCase(Locale.ROOT);
+            File baseDir = null;
+            if ("files".equals(tagLower) || "files_path".equals(tagLower) || "my_files".equals(tagLower)) {
+                baseDir = new File("/data/user/0/" + pkg + "/files");
+                addUnique(out, new File("/data/user_de/0/" + pkg + "/files", relPath).getAbsolutePath());
+            } else if ("cache".equals(tagLower) || "cache_path".equals(tagLower) || "my_cache".equals(tagLower)) {
+                baseDir = new File("/data/user/0/" + pkg + "/cache");
+                addUnique(out, new File("/data/user_de/0/" + pkg + "/cache", relPath).getAbsolutePath());
+            } else if ("external_files".equals(tagLower) || "external-files".equals(tagLower)
+                    || "external-files-path".equals(tagLower) || "external_files_path".equals(tagLower)
+                    || "my_external_files".equals(tagLower) || "beta_external_files_path".equals(tagLower)) {
+                if (ext != null) baseDir = new File(ext, "Android/data/" + pkg + "/files");
+            } else if ("external_cache".equals(tagLower) || "external-cache".equals(tagLower)
+                    || "external-cache-path".equals(tagLower) || "external_cache_path".equals(tagLower)) {
+                if (ext != null) baseDir = new File(ext, "Android/data/" + pkg + "/cache");
+            } else if ("external_media".equals(tagLower) || "external-media".equals(tagLower)
+                    || "external-media-path".equals(tagLower) || "external_media_path".equals(tagLower)) {
+                if (ext != null) baseDir = new File(ext, "Android/media/" + pkg);
+            } else if ("external".equals(tagLower) || "external-path".equals(tagLower) || "external_path".equals(tagLower)
+                    || "external_storage".equals(tagLower) || "external_storage_root".equals(tagLower)
+                    || "external-storage".equals(tagLower) || "external-storage-path".equals(tagLower)
+                    || "sdcard".equals(tagLower) || "sdcard_root".equals(tagLower)
+                    || "beta_external_path".equals(tagLower)) {
+                baseDir = ext;
+            } else if ("storage".equals(tagLower) && relPath.startsWith("emulated/")) {
+                baseDir = new File("/storage");
+            } else if ("root".equals(tagLower) || "root-path".equals(tagLower) || "root_path".equals(tagLower)
+                    || "root_files".equals(tagLower) || "all_files".equals(tagLower)
+                    || "device_root".equals(tagLower)) {
+                baseDir = new File("/");
+            }
+            if (baseDir != null) {
+                addUnique(out, new File(baseDir, relPath).getAbsolutePath());
+            }
         }
-
-        if (baseDir != null) {
-            File target = new File(baseDir, relPath);
-            return target.getAbsolutePath();
+        if (ext != null) {
+            String[] knownExtPrefixes = {
+                    "Android/data/", "Android/media/", "Download/", "DCIM/", "Pictures/",
+                    "Documents/", "Movies/", "Music/", "Tencent/", "MicroMsg/",
+                    "Telegram/", "WhatsApp/"
+            };
+            for (String pfx : knownExtPrefixes) {
+                if (relPath.startsWith(pfx)) {
+                    addUnique(out, new File(ext, relPath).getAbsolutePath());
+                    break;
+                }
+            }
         }
-        return null;
+        return out;
+    }
+
+    private static void addUnique(List<String> list, String value) {
+        if (value == null || value.isEmpty() || list.contains(value)) return;
+        list.add(value);
+    }
+
+    private static String resolveProviderPackage(Context ctx, String authority) {
+        String cleanAuth = stripUserFromAuthority(authority);
+        if (cleanAuth == null || cleanAuth.isEmpty()) return null;
+        if (cleanAuth.startsWith("com.android.") || cleanAuth.startsWith("android.")
+                || cleanAuth.startsWith("com.google.android.providers.")) {
+            return null;
+        }
+        if (ctx != null) {
+            try {
+                ProviderInfo pi = ctx.getPackageManager().resolveContentProvider(cleanAuth, 0);
+                if (pi != null && pi.packageName != null && !pi.packageName.isEmpty()) {
+                    if (!pi.packageName.equals(ctx.getPackageName())) {
+                        return pi.packageName;
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return packageFromAuthority(cleanAuth);
     }
 
     /**
      * Resolves a {@code content://<authority>/<name>/<rel>} FileProvider uri by
      * reading the sharing app's own {@code FILE_PROVIDER_PATHS} meta-data, the
-     * same xml the provider itself uses. This is what makes app-private
-     * locations ({@code /data/data/<pkg>/files/...}, custom cache roots, …)
-     * resolvable without guessing: every declared
-     * {@code <files-path name="share" path="out" />} style entry maps a uri
-     * prefix to a concrete filesystem root.
-     *
-     * @return absolute path candidate, or null when the authority is not a
-     *         FileProvider-style provider we can inspect
+     * same xml the provider itself uses.
      */
-    private static String resolveFileProviderFromManifest(Context ctx, Uri uri, String sourcePackage) {
-        if (uri == null || !"content".equalsIgnoreCase(uri.getScheme())) return null;
-        String auth = uri.getAuthority();
-        if (auth == null || auth.isEmpty()) return null;
+    private static List<String> resolveFileProviderFromManifest(Context ctx, Uri uri, String sourcePackage) {
+        List<String> candidates = new ArrayList<>();
+        if (uri == null || !"content".equalsIgnoreCase(uri.getScheme())) return candidates;
+        String auth = stripUserFromAuthority(uri.getAuthority());
+        if (auth == null || auth.isEmpty()) return candidates;
         String pkg = sourcePackage;
         ProviderInfo provider = null;
         try {
             PackageManager pm = ctx.getPackageManager();
-            if (pkg != null && !pkg.isEmpty()) {
+            try {
+                provider = pm.resolveContentProvider(auth, PackageManager.GET_META_DATA);
+            } catch (Exception ignored) {
+            }
+            if (provider == null && pkg != null && !pkg.isEmpty()) {
                 provider = findProviderForAuthority(pm, pkg, auth);
             }
             if (provider == null) {
-                // Unknown source: scan installed providers for the authority.
                 for (ProviderInfo pi : pm.queryContentProviders(null, 0,
                         PackageManager.GET_META_DATA)) {
-                    if (pi != null && auth.equals(pi.authority)) {
+                    if (pi != null && matchesAuthority(pi.authority, auth)) {
                         provider = pi;
                         break;
                     }
@@ -541,9 +872,9 @@ public final class SharedPathResolver {
             }
         } catch (Exception e) {
             log("manifest provider lookup failed: " + e);
-            return null;
+            return candidates;
         }
-        if (provider == null || provider.metaData == null) return null;
+        if (provider == null || provider.metaData == null) return candidates;
 
         int xmlId = 0;
         for (String key : FILE_PROVIDER_META_KEYS) {
@@ -553,22 +884,44 @@ public final class SharedPathResolver {
             }
             if (xmlId != 0) break;
         }
-        if (xmlId == 0) return null;
+        if (xmlId == 0) {
+            try {
+                for (String key : provider.metaData.keySet()) {
+                    if (key == null) continue;
+                    if (key.endsWith("FILE_PROVIDER_PATHS") || key.endsWith("PROVIDER_PATHS")) {
+                        int val = provider.metaData.getInt(key, 0);
+                        if (val != 0) {
+                            xmlId = val;
+                            break;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        if (xmlId == 0) return candidates;
 
         String path = uri.getPath();
-        if (path == null || path.isEmpty()) return null;
+        if (path == null || path.isEmpty()) return candidates;
         if (path.startsWith("/")) path = path.substring(1);
         int slash = path.indexOf('/');
-        if (slash <= 0) return null;
-        String prefix = path.substring(0, slash);
-        String rest = path.substring(slash + 1);
+        if (slash <= 0) return candidates;
 
         try {
             Resources res = ctx.getPackageManager()
                     .getResourcesForApplication(provider.packageName);
             List<PathEntry> entries = parseProviderPaths(res.getXml(xmlId));
             for (PathEntry entry : entries) {
-                if (!prefix.equals(entry.name) && !prefix.equals(entry.tag)) continue;
+                String matchName = null;
+                if (entry.name != null && !entry.name.isEmpty()
+                        && path.startsWith(entry.name + "/")) {
+                    matchName = entry.name;
+                } else if (entry.tag != null && !entry.tag.isEmpty()
+                        && path.startsWith(entry.tag + "/")) {
+                    matchName = entry.tag;
+                }
+                if (matchName == null) continue;
+                String rest = path.substring(matchName.length() + 1);
                 String base = baseForTag(ctx, provider.packageName, entry);
                 if (base == null) continue;
                 StringBuilder rel = new StringBuilder();
@@ -576,16 +929,26 @@ public final class SharedPathResolver {
                     rel.append(entry.path);
                     if (rel.charAt(rel.length() - 1) != '/') rel.append('/');
                 }
-                if (rest != null && !rest.isEmpty()) rel.append(rest);
+                if (!rest.isEmpty()) rel.append(rest);
                 String candidate = new File(base, rel.toString()).getAbsolutePath();
                 log("manifest provider hit: " + candidate);
-                return candidate;
+                addUnique(candidates, candidate);
+                if ("files-path".equals(entry.tag) || "cache-path".equals(entry.tag)) {
+                    String sub = "files-path".equals(entry.tag) ? "files" : "cache";
+                    File deBase = new File("/data/user_de/0/" + provider.packageName, sub);
+                    if (entry.root != null && !entry.root.isEmpty()) {
+                        deBase = new File(deBase, entry.root);
+                    }
+                    addUnique(candidates, new File(deBase, rel.toString()).getAbsolutePath());
+                }
             }
-            log("manifest provider parsed, but no entry matches uri prefix '" + prefix + "'");
+            if (candidates.isEmpty()) {
+                log("manifest provider parsed, but no entry matches uri path '" + path + "'");
+            }
         } catch (Exception e) {
             log("manifest provider parse failed: " + e);
         }
-        return null;
+        return candidates;
     }
 
     /** Keys apps use to declare their provider paths xml. */
@@ -602,7 +965,7 @@ public final class SharedPathResolver {
                             | PackageManager.GET_META_DATA);
             if (pi != null && pi.providers != null) {
                 for (ProviderInfo p : pi.providers) {
-                    if (p != null && authority.equals(p.authority)) return p;
+                    if (p != null && matchesAuthority(p.authority, authority)) return p;
                 }
             }
         } catch (Exception ignored) {
@@ -681,7 +1044,7 @@ public final class SharedPathResolver {
                 break;
             case "external-media-path":
                 base = new File(Environment.getExternalStorageDirectory(),
-                        "Android/data/" + pkg + "/media");
+                        "Android/media/" + pkg);
                 break;
             default:
                 // Custom tags only make sense when they carry a root attribute.
@@ -785,40 +1148,39 @@ public final class SharedPathResolver {
         } catch (Exception e) {
             elevated = false;
         }
-        List<String> bases = new ArrayList<>(4);
-        // External Android/data/<pkg> first: apps like WeChat/QQ store downloaded
-        // attachments here rather than inside /data/user/0/<pkg> which has thousands
-        // of internal directories that would exhaust the budget first.
+        AccessManager.Backend backend = AccessManager.fileBackend(ctx);
+        List<String> extBases = new ArrayList<>(2);
         try {
             File ext = Environment.getExternalStorageDirectory();
-            if (ext != null) bases.add(new File(ext, "Android/data/" + pkg).getAbsolutePath());
+            if (ext != null) {
+                extBases.add(new File(ext, "Android/data/" + pkg).getAbsolutePath());
+                extBases.add(new File(ext, "Android/media/" + pkg).getAbsolutePath());
+            }
         } catch (Exception ignored) {
         }
-        bases.add("/data/user/0/" + pkg);
-        bases.add("/data/user_de/0/" + pkg);
-        // /data/data/<pkg> is the same directory as /data/user/0/<pkg> on
-        // modern Android; walking both doubled the elevated work for nothing.
-        bases.add("/data/data/" + pkg);
+        List<String> privateBases = new ArrayList<>(2);
+        privateBases.add("/data/user/0/" + pkg);
+        privateBases.add("/data/user_de/0/" + pkg);
 
         if (elevated && !isCancelled(cancel)) {
-            List<String> findTargets = new ArrayList<>(bases.size());
-            boolean userZeroSeen = false;
-            for (String b : bases) {
-                if (b.startsWith("/data/user/0/")) userZeroSeen = true;
-                else if (b.equals("/data/data/" + pkg) && userZeroSeen) continue;
-                findTargets.add(b);
+            // Stage A: external Android/data + Android/media first (fast, works on both Root & Shizuku).
+            Hit extHit = searchViaElevatedFind(ctx, extBases, name, size, cancel, deadline);
+            if (extHit != null) return extHit;
+            // Stage B: private /data/user{,_de}/0/<pkg> (Root only; Shizuku uid 2000 cannot read it).
+            if (backend == AccessManager.Backend.ROOT && !isCancelled(cancel)
+                    && System.currentTimeMillis() < deadline) {
+                Hit privHit = searchViaElevatedFind(ctx, privateBases, name, size, cancel, deadline);
+                if (privHit != null) return privHit;
             }
-            // Single elevated find round-trip: root uses stat-batched findWithRoot,
-            // non-root elevated backends (e.g. Shizuku) use searchViaElevatedFind.
-            Hit fastHit = (AccessManager.active(ctx) == AccessManager.Backend.ROOT)
-                    ? findWithRoot(ctx, findTargets, name, size, deadline)
-                    : searchViaElevatedFind(ctx, findTargets, name, size, cancel);
-            if (fastHit != null) return fastHit;
         }
 
+        List<String> walkBases = new ArrayList<>(extBases.size() + privateBases.size());
+        walkBases.addAll(extBases);
+        if (backend == AccessManager.Backend.ROOT) {
+            walkBases.addAll(privateBases);
+        }
         int[] visited = {0};
-        boolean userZeroReachable = false;
-        for (String base : bases) {
+        for (String base : walkBases) {
             if (isCancelled(cancel) || System.currentTimeMillis() > deadline) return null;
             boolean reachable;
             try {
@@ -827,10 +1189,7 @@ public final class SharedPathResolver {
                 reachable = false;
             }
             if (!reachable) continue;
-            // Without an elevated backend only the external dir is listable.
             if (!elevated && base.startsWith("/data/")) continue;
-            if (base.startsWith("/data/user/0/")) userZeroReachable = true;
-            else if (base.equals("/data/data/" + pkg) && userZeroReachable) continue;
             Hit hit = searchElevatedTree(ctx, base, name, size, cancel, deadline, visited);
             if (hit != null) return hit;
         }
@@ -838,48 +1197,47 @@ public final class SharedPathResolver {
     }
 
     private static Hit searchViaElevatedFind(Context ctx, List<String> bases, String name,
-                                             long size, Cancel cancel) {
+                                             long size, Cancel cancel, long deadline) {
         if (bases == null || bases.isEmpty() || name == null || name.isEmpty() || isCancelled(cancel)) {
             return null;
         }
+        long remainingMs = deadline - System.currentTimeMillis();
+        if (remainingMs <= 0) return null;
+        int timeoutSec = (int) Math.min(8, Math.max(2, (remainingMs + 999) / 1000));
+        boolean isRoot = AccessManager.fileBackend(ctx) == AccessManager.Backend.ROOT;
         try {
             String escapedName = ShellQuote.escapeShellArg(escapeFindPattern(name));
             StringBuilder script = new StringBuilder("for b in");
             for (String base : bases) {
                 if (base == null || base.isEmpty()) continue;
-                script.append(' ').append(ShellQuote.escapeShellArg(base));
+                String target = isRoot ? toRootSearchPath(base) : base;
+                script.append(' ').append(ShellQuote.escapeShellArg(target));
             }
-            script.append("; do [ -d \"$b\" ] && find \"$b\" -maxdepth 8 -type f -name ")
+            script.append("; do [ -d \"$b\" ] || continue; find \"$b\" -maxdepth 8 -type f -name ")
                     .append(escapedName)
-                    .append(" 2>/dev/null; done | head -n 20 | while IFS= read -r p; do ")
+                    .append(" 2>/dev/null; done | head -n 30 | while IFS= read -r p; do ")
                     .append("[ -z \"$p\" ] && continue; ")
-                    .append("s=$(stat -c '%s' \"$p\" 2>/dev/null || wc -c < \"$p\" 2>/dev/null || echo 0); ")
-                    .append("printf '%s|%s\\n' \"$s\" \"$p\"; ")
-                    .append("done");
-            ShellSession.ShellResult res = PrivilegeManager.Files.execute(ctx, script.toString(), 6);
-            if (res == null || !res.isSuccess() || res.output() == null) return null;
-            Hit nameMatch = null;
-            for (String line : res.output().split("\n")) {
-                if (isCancelled(cancel)) return nameMatch;
-                String trimmed = line.trim();
-                if (trimmed.isEmpty()) continue;
-                int sep = trimmed.indexOf('|');
-                if (sep <= 0) continue;
-                long foundSize = -1L;
-                try {
-                    foundSize = Long.parseLong(trimmed.substring(0, sep).trim());
-                } catch (Exception ignored) {
-                }
-                String path = trimmed.substring(sep + 1);
-                if (path.isEmpty() || isOwnStagingDir(ctx, path)) continue;
-                if (size > 0 && foundSize == size) {
-                    return new Hit(path, true);
-                }
-                if (nameMatch == null) {
-                    nameMatch = new Hit(path, false);
-                }
+                    .append("s=$(stat -c '%s' \"$p\" 2>/dev/null || wc -c < \"$p\" 2>/dev/null || echo -1); ")
+                    .append("printf '%s::%s\\n' \"$s\" \"$p\"; ");
+            if (size > 0) {
+                script.append("[ \"$s\" = \"").append(size).append("\" ] && break; ");
             }
-            return nameMatch;
+            script.append("done; true");
+            ShellSession.ShellResult res = PrivilegeManager.Files.execute(ctx, script.toString(), timeoutSec);
+            if (res == null || res.output() == null || res.output().isEmpty()) return null;
+            StringBuilder normalized = new StringBuilder(res.output().length());
+            for (String line : res.output().split("\n")) {
+                int sep = line.indexOf("::");
+                if (sep <= 0) continue;
+                String rawSize = line.substring(0, sep).trim();
+                String rawPath = line.substring(sep + 2).trim();
+                if (rawPath.isEmpty()) continue;
+                String normPath = normalizeProcFdRawPath(rawPath);
+                if (normPath == null) normPath = rawPath;
+                if (isOwnStagingDir(ctx, normPath)) continue;
+                normalized.append(rawSize).append("::").append(normPath).append('\n');
+            }
+            return hitFromStatOutput(normalized.toString(), size);
         } catch (Exception ignored) {
             return null;
         }
@@ -895,36 +1253,6 @@ public final class SharedPathResolver {
             sb.append(c);
         }
         return sb.toString();
-    }
-
-    /**
-     * Single-shot {@code find} through the root shell over the given base
-     * dirs. Returns a hit as soon as a size-matched path shows up; without a
-     * usable size the first same-name path wins. Null when the shell finds
-     * nothing or fails, which sends the caller to the ordinary walk.
-     */
-    private static Hit findWithRoot(Context ctx, List<String> bases, String name, long size,
-                                    long deadline) {
-        long remainingMs = deadline - System.currentTimeMillis();
-        if (remainingMs <= 0) return null;
-        // Cap the shell wait at the shared walk budget so one item cannot
-        // stall resolveAll() for 15 s past its deadline.
-        int timeoutSec = (int) Math.min(15, Math.max(1, (remainingMs + 999) / 1000));
-        StringBuilder cmd = new StringBuilder("find");
-        for (String base : bases) cmd.append(' ').append(shellQuote(base));
-        cmd.append(" -type f -name ").append(shellQuote(escapeFindPattern(name)));
-        cmd.append(" -exec stat -c %s::%n {} +");
-        try {
-            long started = System.currentTimeMillis();
-            ShellSession.ShellResult r = RootManager.getInstance(ctx).execute(cmd.toString(), timeoutSec);
-            // A kill at the timeout can truncate output before a better
-            // (size-matched) hit; treat elapsed-at-cap as failure and let
-            // the ordinary walk decide with the full tree.
-            if (System.currentTimeMillis() - started >= timeoutSec * 1000L) return null;
-            return hitFromStatOutput(r.output(), size);
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     /** Parses {@code stat -c %s::%n} lines into the best hit: size match first, else first name match. */
@@ -1027,29 +1355,48 @@ public final class SharedPathResolver {
         }
         String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=?";
         String[] args = {name};
-        String[] projection = {
-                MediaStore.MediaColumns.DATA,
-                MediaStore.MediaColumns.SIZE,
-                MediaStore.MediaColumns.DATE_MODIFIED,
-        };
+        String[] projection = Build.VERSION.SDK_INT >= 29
+                ? new String[]{
+                        MediaStore.MediaColumns.DATA,
+                        MediaStore.MediaColumns.RELATIVE_PATH,
+                        MediaStore.MediaColumns.SIZE,
+                        MediaStore.MediaColumns.DATE_MODIFIED,
+                }
+                : new String[]{
+                        MediaStore.MediaColumns.DATA,
+                        MediaStore.MediaColumns.SIZE,
+                        MediaStore.MediaColumns.DATE_MODIFIED,
+                };
+        boolean elevated = false;
+        try {
+            elevated = PrivilegeManager.Files.fileOpsOn(ctx);
+        } catch (Exception ignored) {
+        }
+        File ext = Environment.getExternalStorageDirectory();
         Hit best = null;
         for (Uri collection : collections) {
-            // Newest row first: when size cannot confirm anything, the most
-            // recently modified same-name file is the likeliest match (the
-            // first-found rule used to hand back any ancient copy).
             try (Cursor c = ctx.getContentResolver().query(
                     collection, projection, selection, args,
                     MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
-                if (c == null || c.getColumnIndex(MediaStore.MediaColumns.DATA) < 0) continue;
+                if (c == null) continue;
                 int dataIdx = c.getColumnIndex(MediaStore.MediaColumns.DATA);
+                int relIdx = Build.VERSION.SDK_INT >= 29
+                        ? c.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH) : -1;
                 int sizeIdx = c.getColumnIndex(MediaStore.MediaColumns.SIZE);
                 while (c.moveToNext()) {
-                    String p = c.getString(dataIdx);
+                    String p = dataIdx >= 0 ? c.getString(dataIdx) : null;
+                    if ((p == null || p.isEmpty()) && relIdx >= 0 && ext != null) {
+                        String rel = c.getString(relIdx);
+                        if (rel != null && !rel.isEmpty()) {
+                            p = new File(new File(ext, rel), name).getAbsolutePath();
+                        }
+                    }
                     if (p == null || p.isEmpty()) continue;
                     if (size > 0 && sizeIdx >= 0 && c.getLong(sizeIdx) == size) {
-                        if (new File(p).exists()) return new Hit(p, true);
-                        // Size confirms the row but the file is gone; keep it
-                        // as a better-than-nothing candidate for this collection.
+                        if (new File(p).exists()
+                                || (elevated && PrivilegeManager.Files.elevatedExists(ctx, p))) {
+                            return new Hit(p, true);
+                        }
                         if (best == null) best = new Hit(p, false);
                     } else if (best == null) {
                         best = new Hit(p, false);
@@ -1248,7 +1595,22 @@ public final class SharedPathResolver {
         if (ctx == null || uri == null || !"content".equalsIgnoreCase(uri.getScheme())) {
             return null;
         }
-        try (ParcelFileDescriptor pfd = ctx.getContentResolver().openFileDescriptor(uri, "r")) {
+        ParcelFileDescriptor pfd = null;
+        AssetFileDescriptor afd = null;
+        try {
+            try {
+                pfd = ctx.getContentResolver().openFileDescriptor(uri, "r");
+            } catch (Throwable ignored) {
+            }
+            if (pfd == null) {
+                try {
+                    afd = ctx.getContentResolver().openAssetFileDescriptor(uri, "r");
+                    if (afd != null) {
+                        pfd = afd.getParcelFileDescriptor();
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
             if (pfd == null) return null;
             int fd = pfd.getFd();
             if (fd < 0) return null;
@@ -1270,67 +1632,20 @@ public final class SharedPathResolver {
             return normalizeProcFdPath(ctx, raw);
         } catch (Throwable ignored) {
             return null;
+        } finally {
+            try {
+                if (afd != null) afd.close();
+                else if (pfd != null) pfd.close();
+            } catch (Throwable ignored) {
+            }
         }
     }
 
     private static String normalizeProcFdPath(Context ctx, String raw) {
-        if (raw == null || raw.isEmpty()) return null;
-        if (!raw.startsWith("/")) return null;
-        if (raw.endsWith(" (deleted)")) return null;
-        if (raw.startsWith("/proc/") || raw.startsWith("/dev/") || raw.startsWith("/sys/")
-                || raw.startsWith("/memfd:") || raw.startsWith("/anon_inode:")
-                || raw.startsWith("pipe:") || raw.startsWith("socket:")) {
-            return null;
-        }
-        if (isOwnStagingDir(ctx, raw)) return null;
-
-        String path = raw;
-        if (path.startsWith("/data/media/")) {
-            String rest = path.substring("/data/media/".length());
-            int slash = rest.indexOf('/');
-            if (slash > 0) {
-                path = "/storage/emulated/" + rest;
-            }
-        } else {
-            String[] prefixes = {
-                    "/mnt/pass_through/",
-                    "/mnt/user/",
-                    "/mnt/installer/",
-                    "/mnt/androidwritable/"
-            };
-            for (String prefix : prefixes) {
-                if (path.startsWith(prefix)) {
-                    String rest = path.substring(prefix.length());
-                    int uidSlash = rest.indexOf('/');
-                    if (uidSlash > 0) {
-                        String afterUid = rest.substring(uidSlash + 1);
-                        if (afterUid.startsWith("emulated/")) {
-                            path = "/storage/" + afterUid;
-                        } else if (!prefix.equals("/mnt/installer/") && !prefix.equals("/mnt/androidwritable/")) {
-                            int volSlash = afterUid.indexOf('/');
-                            if (volSlash > 0) {
-                                String vol = afterUid.substring(0, volSlash);
-                                if (!"emulated".equals(vol) && new File("/storage/" + vol).isDirectory()) {
-                                    path = "/storage/" + afterUid;
-                                }
-                            }
-                        }
-                    }
-                    break;
-                }
-            }
-            if (path.startsWith("/mnt/media_rw/")) {
-                String after = path.substring("/mnt/media_rw/".length());
-                int volSlash = after.indexOf('/');
-                if (volSlash > 0) {
-                    String vol = after.substring(0, volSlash);
-                    if (!"emulated".equals(vol) && new File("/storage/" + vol).isDirectory()) {
-                        path = "/storage/" + after;
-                    }
-                }
-            }
-        }
-        return isOwnStagingDir(ctx, path) ? null : path;
+        String path = normalizeProcFdRawPath(raw);
+        if (path == null || path.isEmpty()) return null;
+        if (isOwnStagingDir(ctx, raw) || isOwnStagingDir(ctx, path)) return null;
+        return path;
     }
 
     /**
@@ -1397,6 +1712,8 @@ public final class SharedPathResolver {
         if (path == null || path.isEmpty()) return false;
         if (path.startsWith("/data/")
                 || path.equals("/data")
+                || path.startsWith("/data_mirror/")
+                || path.equals("/data_mirror")
                 || path.startsWith("/config/")
                 || path.startsWith("/sys/")
                 || path.startsWith("/proc/")) {

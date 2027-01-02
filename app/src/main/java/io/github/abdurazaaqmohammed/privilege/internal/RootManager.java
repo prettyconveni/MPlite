@@ -675,7 +675,8 @@ public class RootManager {
         if (!isRootAvailable()) return false;
         RootEntry nativeStat = NativeRootManager.stat(context, path);
         if (nativeStat != null) return nativeStat.isDirectory();
-        ShellResult result = executeFs("( [ -d " + ShellQuote.escapeShellArg(path) + " ] || [ -d " + ShellQuote.escapeShellArg(path) + "/ ] ) && echo yes || echo no", 15);
+        String aliased = emulatedAlias(path);
+        ShellResult result = executeFs("( [ -d " + ShellQuote.escapeShellArg(aliased) + " ] || [ -d " + ShellQuote.escapeShellArg(aliased) + "/ ] ) && echo yes || echo no", 15);
         return result.isSuccess() && result.output() != null && result.output().trim().equals("yes");
     }
 
